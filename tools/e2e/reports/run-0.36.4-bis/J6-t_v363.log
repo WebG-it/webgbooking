@@ -1,0 +1,67 @@
+PASS R1 light desktop: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 light desktop: the event name is there and the state says Confirmed
+PASS R3 light desktop: long date with weekday, day, month and year
+PASS R4 light desktop: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 light desktop: length, place and the address the confirmation goes to
+PASS R6 light desktop: the server's own sentence is still there
+PASS R7 light desktop: no sideways scroll
+PASS R8 light desktop: the start shown is the start the server stored (same zone as the site)
+PASS R1 light phone: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 light phone: the event name is there and the state says Confirmed
+PASS R3 light phone: long date with weekday, day, month and year
+PASS R4 light phone: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 light phone: length, place and the address the confirmation goes to
+PASS R6 light phone: the server's own sentence is still there
+PASS R7 light phone: no sideways scroll
+PASS R8 light phone: the start shown is the start the server stored (same zone as the site)
+PASS R1 dark desktop: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 dark desktop: the event name is there and the state says Confirmed
+PASS R3 dark desktop: long date with weekday, day, month and year
+PASS R4 dark desktop: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 dark desktop: length, place and the address the confirmation goes to
+PASS R6 dark desktop: the server's own sentence is still there
+PASS R7 dark desktop: no sideways scroll
+PASS R8 dark desktop: the start shown is the start the server stored (same zone as the site)
+PASS R1 dark phone: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 dark phone: the event name is there and the state says Confirmed
+PASS R3 dark phone: long date with weekday, day, month and year
+PASS R4 dark phone: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 dark phone: length, place and the address the confirmation goes to
+PASS R6 dark phone: the server's own sentence is still there
+PASS R7 dark phone: no sideways scroll
+PASS R8 dark phone: the start shown is the start the server stored (same zone as the site)
+PASS R9 phone event: how it takes place says "I will call you on" and the number given; 30 min
+PASS R10 manual confirmation: the summary says "Waiting for confirmation", the sentence says the request was sent, the mail line says we will write
+PASS R11 no email address or phone number in the plugin log
+PASS R12 string RC_CONFIRMED exists in it-IT and en-GB
+PASS R12 string RC_PENDING exists in it-IT and en-GB
+PASS R12 string RC_CALL exists in it-IT and en-GB
+PASS R12 string RC_MAIL exists in it-IT and en-GB
+PASS R12 string RC_MAIL_WAIT exists in it-IT and en-GB
+PASS R12 string RS_FROM exists in it-IT and en-GB
+PASS R12 string RS_TO exists in it-IT and en-GB
+PASS R12 string RS_STEPS exists in it-IT and en-GB
+PASS R12 string RESCHEDULE_CONFIRM exists in it-IT and en-GB
+PASS R13 the button of the management page is called "Conferma la nuova data" / "Confirm the new date"
+PASS M1 light desktop: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 light desktop: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 light desktop: the confirmation shows what it is now and what it becomes
+PASS M4 light desktop: no sideways scroll
+PASS M5 confirming moves the booking (date or time changed in the database), the page says rescheduled and shows the new date
+PASS M6 the Google event is moved (a PATCH with the new start)
+PASS M7 the Sheet row follows (new date and time in the same row)
+PASS M8 the customer got the "moved" email
+PASS M1 light phone: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 light phone: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 light phone: the confirmation shows what it is now and what it becomes
+PASS M4 light phone: no sideways scroll
+PASS M1 dark desktop: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 dark desktop: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 dark desktop: the confirmation shows what it is now and what it becomes
+PASS M4 dark desktop: no sideways scroll
+PASS M1 dark phone: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 dark phone: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 dark phone: the confirmation shows what it is now and what it becomes
+PASS M4 dark phone: no sideways scroll
+PASS M9 a booking WAITING for confirmation shows the same block and can be moved; it stays pending
+RESULT pass=66 fail=0

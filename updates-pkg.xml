@@ -14,7 +14,7 @@
         <downloads>
             <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webgbooking/main/dist/pkg_webgbooking-0.36.4.zip</downloadurl>
         </downloads>
-        <sha256>4d1bf7b7eeaad6420cff43ed7eb130540a0a0544f25d731bde32ce993e8ee055</sha256>
+        <sha256>36ee724b0fa8f7a63865c3871a6526a13e23f3016792c1c203d99d5d7e4f3888</sha256>
         <tags>
             <tag>stable</tag>
         </tags>
