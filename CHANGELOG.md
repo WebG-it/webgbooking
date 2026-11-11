@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.36.4, 11-11-2026 (pacchetto, componente e plugin): correzioni di compatibilita' e di sicurezza, nessuna novita' visibile
+
+Solo pulizia del codice richiesta dai controlli settimanali (KB #683, #688, #689). Niente cambia per chi prenota e per chi gestisce le prenotazioni.
+
+1. **API deprecata tolta (#683).** Le liste Prenotazioni e Tipi di evento dell'admin leggevano lo stato con `View::get('State')`, chiamata legacy che sparisce nelle versioni future di Joomla. Ora usano `getModel()->getState()`: stesso oggetto, i template leggono `$this->state` come prima.
+2. **Dichiarato il minimo di PHP (#688).** La voce dell'update server indica `php_minimum` 8.2 (quello gia' scritto nel README): un sito con PHP piu' vecchio non riceve piu' l'avviso di un aggiornamento che non potrebbe usare. Joomla 5 e 6 restano i soli target. Controllato prima del rilascio: l'unico sito con WebG Booking installato (webg.it) gira su PHP 8.4.
+3. **Input filtrati (#689).** I parametri `code` e `state` del ritorno OAuth di Google, `ev` (token dell'elemento) e `form` (token firmato) non si leggono piu' "grezzi" ma con `getString()`. I valori veri (stesso alfabeto) non cambiano; un valore passato come lista (`code[]=`, `form[]=`) prima dava un errore PHP, ora viene scartato come token non valido. La firma Stripe resta letta sui byte esatti del corpo: e' obbligatorio per verificarla (falso positivo motivato dello scanner).
+4. **Cosa cambia per chi usa gia' il prodotto: niente.** Nessuna modifica di schema, Opzioni, permessi o testi. Non serve svuotare la cache.
+
 ## 0.36.3, 27-10-2026 (pacchetto, componente e plugin): la conferma dice cosa hai prenotato, e il pulsante per spostare l'appuntamento si vede
 
 Due richieste di Marco. Prove in `tools/e2e/t_v363.py` (clic veri in Chrome, chiaro e scuro, computer e 375 px).
