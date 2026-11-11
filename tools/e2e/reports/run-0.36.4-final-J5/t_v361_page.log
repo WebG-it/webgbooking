@@ -1,0 +1,32 @@
+PASS P1 event light desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 event light desktop: no sideways scroll
+PASS P1 index light desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 index light desktop: no sideways scroll
+PASS P1 notfound light desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 notfound light desktop: no sideways scroll
+PASS P1 event light phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 event light phone: no sideways scroll
+PASS P1 index light phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 index light phone: no sideways scroll
+PASS P1 notfound light phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 notfound light phone: no sideways scroll
+PASS P3 light phone 375x640 with the form open: the page is taller than the window, starts at the top (top>=0, not centred), scrolls, no sideways scroll
+STEP HEIGHTS (card px) desktop? phone 375x640: calendar 683, times 683, form 799
+STEP HEIGHTS (card px) desktop 1100x900: calendar 597, times 597, form 714; top of the card [151.3, 151.5, 93]
+PASS P5 the card does not shrink going from the calendar to the times, so it does not jump (same top, +-2 px); it may only grow for the form
+PASS P1 event dark desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 event dark desktop: no sideways scroll
+PASS P1 index dark desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 index dark desktop: no sideways scroll
+PASS P1 notfound dark desktop: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 notfound dark desktop: no sideways scroll
+PASS P1 event dark phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 event dark phone: no sideways scroll
+PASS P1 index dark phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 index dark phone: no sideways scroll
+PASS P1 notfound dark phone: low content is centred, distance above = distance below (+-3 px), left = right
+PASS P2 notfound dark phone: no sideways scroll
+PASS P3 dark phone 375x640 with the form open: the page is taller than the window, starts at the top (top>=0, not centred), scrolls, no sideways scroll
+PASS P4 long index light phone: taller than the window, starts at the top, no sideways scroll
+PASS P4 long index dark phone: taller than the window, starts at the top, no sideways scroll
+RESULT pass=29 fail=0

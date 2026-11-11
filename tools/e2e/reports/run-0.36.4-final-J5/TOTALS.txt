@@ -1,0 +1,35 @@
+t_core RESULT pass=30 fail=7 exit=0
+t_flow  exit=0
+t_rem RESULT pass=23 fail=0 exit=0
+t_lazy RESULT pass=1 fail=0 exit=0
+t_hooks RESULT pass=3 fail=0 exit=0
+t_admin RESULT pass=8 fail=0 exit=0
+t_lang RESULT pass=2 fail=0 exit=0
+t_lock RESULT pass=2 fail=0 exit=0
+t_pay RESULT pass=56 fail=0 exit=0
+t_pay_admin RESULT pass=22 fail=0 exit=0
+t_fix RESULT pass=87 fail=0 exit=0
+t_v331 RESULT pass=17 fail=0 exit=0
+t_google RESULT pass=22 fail=0 exit=0
+t_v332 RESULT pass=16 fail=0 exit=0
+t_v340 RESULT pass=72 fail=0 exit=0
+t_v341 RESULT pass=67 fail=0 exit=0
+t_v342 RESULT pass=27 fail=0 exit=0
+t_v343 RESULT pass=36 fail=0 exit=0
+t_mail RESULT pass=53 fail=0 exit=0
+t_v350 RESULT pass=135 fail=0 exit=0
+t_v351 RESULT pass=61 fail=0 exit=0
+t_v352 RESULT pass=35 fail=0 exit=0
+t_v352_admin RESULT pass=52 fail=0 exit=0
+t_v352_mail RESULT pass=42 fail=0 exit=0
+t_v352_pay RESULT pass=13 fail=0 exit=0
+t_v352_tz RESULT pass=43 fail=2 exit=0
+t_v353 RESULT pass=52 fail=0 exit=0
+t_v360 RESULT pass=99 fail=0 exit=0
+t_v360_upgrade RESULT pass=51 fail=0 exit=0
+t_v361 RESULT pass=48 fail=0 exit=0
+t_v361_page RESULT pass=29 fail=0 exit=0
+t_v361_upgrade RESULT pass=16 fail=0 exit=0
+t_v362 RESULT pass=39 fail=0 exit=0
+t_v363 RESULT pass=66 fail=0 exit=0
+FINISHED

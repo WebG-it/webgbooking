@@ -1,0 +1,49 @@
+PASS N1 the conversion (instant of a wall time in a zone, and back) matches zoneinfo for 576 cases: 9 zones x 11 dates around the clock changes of 29/03, 25/10, 01/11 x 6 times
+FAIL V1 Europe/Rome: the zone menu is under the calendar, with a label, and the zone of the browser is selected | {'v': 'Europe/London', 't': 'Greenwich Mean Time (10:00)', 'n': 159, 'l': 'Time zone'}
+PASS V1b Europe/Rome: the option reads "<name of the zone> (hh:mm)" with the time it is there now, and there are many zones to choose from
+PASS V1c the "Eastern" group of the menu stands for America/New_York (not Detroit), named like the emails name it (Eastern Standard Time)
+FAIL V2 Europe/Rome 2026-11: the days the visitor can choose are exactly the days that have a slot in THEIR zone (20) | (['2026-11-11', '2026-11-12', '2026-11-13', '2026-11-14', '2026-11-15', '2026-11-16'], 0, 20)
+FAIL V3 Europe/Rome 2026-11: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included) | [('2026-11-11', [], ['11:30', '12:00', '12:30', '13:00']), ('2026-11-12', ['08:00', '08:30', '09:00', '09:30'], ['09:00', '09:30', '10:00', '10:30']), ('2026-11-13', ['08:00', '08:30', '09:00', '09:30'], ['09:00', '09:30', '10:00', '10:30'])]
+FAIL V2 Europe/Rome 2026-12: the days the visitor can choose are exactly the days that have a slot in THEIR zone (11) | (['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06'], 0, 11)
+FAIL V3 Europe/Rome 2026-12: the times of each day, checked for 11 days, are the converted site slots (days that change across midnight included) | [('2026-12-01', [], ['09:00', '09:30', '10:00', '10:30']), ('2026-12-02', [], ['09:00', '09:30', '10:00', '10:30']), ('2026-12-03', [], ['09:00', '09:30', '10:00', '10:30'])]
+PASS V4 Europe/Rome: booked through the page (2026-11-11 12:00), the answer is shown
+FAIL V4b Europe/Rome: the stored booking is the very instant the visitor picked (2026-11-11 12:00 there), the zone is stored | (['2026-11-11', '13:00', 'Europe/London'], '2026-11-11T13:00:00+01:00', '2026-11-11', '12:00')
+FAIL V1 America/New_York: the zone menu is under the calendar, with a label, and the zone of the browser is selected | {'v': 'Europe/London', 't': 'Greenwich Mean Time (10:00)', 'n': 159, 'l': 'Time zone'}
+PASS V1b America/New_York: the option reads "<name of the zone> (hh:mm)" with the time it is there now, and there are many zones to choose from
+PASS V2 America/New_York 2026-11: the days the visitor can choose are exactly the days that have a slot in THEIR zone (20)
+FAIL V3 America/New_York 2026-11: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included) | [('2026-11-11', ['10:30', '11:00', '11:30', '12:30'], ['05:30', '06:00', '06:30', '07:30']), ('2026-11-12', ['08:00', '08:30', '09:00', '09:30'], ['03:00', '03:30', '04:00', '04:30']), ('2026-11-13', ['08:00', '08:30', '09:00', '09:30'], ['03:00', '03:30', '04:00', '04:30'])]
+PASS V2 America/New_York 2026-12: the days the visitor can choose are exactly the days that have a slot in THEIR zone (11)
+FAIL V3 America/New_York 2026-12: the times of each day, checked for 11 days, are the converted site slots (days that change across midnight included) | [('2026-12-01', ['08:00', '08:30', '09:00', '09:30'], ['03:00', '03:30', '04:00', '04:30']), ('2026-12-02', ['08:00', '08:30', '09:00', '09:30'], ['03:00', '03:30', '04:00', '04:30']), ('2026-12-03', ['08:00', '08:30', '09:00', '09:30'], ['03:00', '03:30', '04:00', '04:30'])]
+PASS V4 America/New_York: booked through the page (2026-11-11 12:30), the answer is shown
+FAIL V4b America/New_York: the stored booking is the very instant the visitor picked (2026-11-11 12:30 there), the zone is stored | (['2026-11-11', '13:30', 'Europe/London'], '2026-11-11T07:30:00-05:00', '2026-11-11', '12:30')
+PASS V1 Europe/London: the zone menu is under the calendar, with a label, and the zone of the browser is selected
+PASS V1b Europe/London: the option reads "<name of the zone> (hh:mm)" with the time it is there now, and there are many zones to choose from
+PASS V2 Europe/London 2026-11: the days the visitor can choose are exactly the days that have a slot in THEIR zone (20)
+PASS V3 Europe/London 2026-11: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included)
+PASS V2 Europe/London 2026-12: the days the visitor can choose are exactly the days that have a slot in THEIR zone (11)
+PASS V3 Europe/London 2026-12: the times of each day, checked for 11 days, are the converted site slots (days that change across midnight included)
+PASS V4 Europe/London: booked through the page (2026-11-11 13:00), the answer is shown
+PASS V4b Europe/London: the stored booking is the very instant the visitor picked (2026-11-11 13:00 there), the zone is stored
+FAIL V1 Asia/Tokyo: the zone menu is under the calendar, with a label, and the zone of the browser is selected | {'v': 'Europe/London', 't': 'Greenwich Mean Time (10:01)', 'n': 159, 'l': 'Time zone'}
+PASS V1b Asia/Tokyo: the option reads "<name of the zone> (hh:mm)" with the time it is there now, and there are many zones to choose from
+PASS V2 Asia/Tokyo 2026-11: the days the visitor can choose are exactly the days that have a slot in THEIR zone (20)
+FAIL V3 Asia/Tokyo 2026-11: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included) | [('2026-11-11', ['10:30', '11:00', '11:30', '13:30'], ['19:30', '20:00', '20:30', '22:30']), ('2026-11-12', ['08:00', '08:30', '09:00', '09:30'], ['00:00', '00:30', '01:00', '01:30']), ('2026-11-13', ['08:00', '08:30', '09:00', '09:30'], ['00:00', '00:30', '01:00', '01:30'])]
+FAIL V2 Asia/Tokyo 2026-12: the days the visitor can choose are exactly the days that have a slot in THEIR zone (12) | (['2026-12-12'], 11, 12)
+FAIL V3 Asia/Tokyo 2026-12: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included) | [('2026-12-01', ['08:00', '08:30', '09:00', '09:30'], ['00:00', '00:30', '01:00', '01:30']), ('2026-12-02', ['08:00', '08:30', '09:00', '09:30'], ['00:00', '00:30', '01:00', '01:30']), ('2026-12-03', ['08:00', '08:30', '09:00', '09:30'], ['00:00', '00:30', '01:00', '01:30'])]
+PASS V4 Asia/Tokyo: booked through the page (2026-11-11 13:30), the answer is shown
+FAIL V4b Asia/Tokyo: the stored booking is the very instant the visitor picked (2026-11-11 13:30 there), the zone is stored | (['2026-11-11', '14:30', 'Europe/London'], '2026-11-11T22:30:00+09:00', '2026-11-11', '13:30')
+FAIL V1 Asia/Kolkata: the zone menu is under the calendar, with a label, and the zone of the browser is selected | {'v': 'Europe/London', 't': 'Greenwich Mean Time (10:01)', 'n': 159, 'l': 'Time zone'}
+PASS V1b Asia/Kolkata: the option reads "<name of the zone> (hh:mm)" with the time it is there now, and there are many zones to choose from
+PASS V2 Asia/Kolkata 2026-11: the days the visitor can choose are exactly the days that have a slot in THEIR zone (20)
+FAIL V3 Asia/Kolkata 2026-11: the times of each day, checked for 12 days, are the converted site slots (days that change across midnight included) | [('2026-11-11', ['10:30', '11:00', '11:30', '14:00'], ['16:00', '16:30', '17:00', '19:30']), ('2026-11-12', ['08:00', '08:30', '09:00', '09:30'], ['13:30', '14:00', '14:30', '15:00']), ('2026-11-13', ['08:00', '08:30', '09:00', '09:30'], ['13:30', '14:00', '14:30', '15:00'])]
+PASS V2 Asia/Kolkata 2026-12: the days the visitor can choose are exactly the days that have a slot in THEIR zone (11)
+FAIL V3 Asia/Kolkata 2026-12: the times of each day, checked for 11 days, are the converted site slots (days that change across midnight included) | [('2026-12-01', ['08:00', '08:30', '09:00', '09:30'], ['13:30', '14:00', '14:30', '15:00']), ('2026-12-02', ['08:00', '08:30', '09:00', '09:30'], ['13:30', '14:00', '14:30', '15:00']), ('2026-12-03', ['08:00', '08:30', '09:00', '09:30'], ['13:30', '14:00', '14:30', '15:00'])]
+PASS V4 Asia/Kolkata: booked through the page (2026-11-11 14:00), the answer is shown
+FAIL V4b Asia/Kolkata: the stored booking is the very instant the visitor picked (2026-11-11 14:00 there), the zone is stored | (['2026-11-11', '15:00', 'Europe/London'], '2026-11-11T19:30:00+05:30', '2026-11-11', '14:00')
+Traceback (most recent call last):
+  File "C:\Users\galam\AppData\Local\Temp\claude\8307a9189a7685c1\349c2d62-432c-440b-9141-ef5dcd2108e1\scratchpad\webgbooking\tools\e2e\t_v352_tz.py", line 199, in <module>
+    ev = json.loads(ch.js("document.querySelector('[data-wgb]').getAttribute('data-wgb')"))['ev']
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\galam\AppData\Local\Programs\Python\Python311\Lib\json\__init__.py", line 339, in loads
+    raise TypeError(f'the JSON object must be str, bytes or bytearray, '
+TypeError: the JSON object must be str, bytes or bytearray, not NoneType

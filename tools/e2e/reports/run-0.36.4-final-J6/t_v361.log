@@ -1,0 +1,49 @@
+PASS A1 booking made and the empty tab got a header row first, then the booking (2 rows)
+PASS A2 header has 15 labels, in the language of the plugin, the last one is the id
+PASS A3 the data row keeps A..N as before and carries the booking id in column O
+PASS A4 a second booking: no second header, one more row at the bottom
+PASS A5 header labels are read from the .ini (it-IT and en-GB both define all 15)
+PASS B1 row 1 already had content: no header written, the old rows are untouched
+PASS B2 the booking is appended after them with its id
+PASS C0 five bookings, header + five rows
+PASS C1 the customer cancels from the email page: Joomla says cancelled and the row (same place) says cancelled
+PASS C2 the panel cancels two at once: both rows say cancelled, other rows untouched
+PASS C3 cancelling from the detail page rewrites the row too
+PASS C4 completed -> row says completed
+PASS C5 no-show -> row says no-show
+PASS C6 confirm -> row says confirmed
+PASS C7 a booking waiting for confirmation is in the sheet as pending
+PASS C8 "Confirm and tell the customer" -> the row says confirmed
+PASS C9 reschedule: the row has the new date and time, same row, same id
+PASS D1 deleting two bookings removes exactly their two rows, the header and the other rows stay in order
+PASS D2 deleting a cancelled booking removes its row too (the cancelled row was kept until then)
+PASS D3 Google down while deleting: the booking is gone, the row removal is queued (never lost, never blocking)
+PASS D4 the task removes the queued row once Google answers
+PASS E1 the booking has no row (or an old row without id): cancelling works, the sheet is not changed, no row appended
+PASS E2 no error is recorded, nothing is marked for a retry
+PASS E3 no write at all was sent to Sheets (only reads)
+PASS E4 deleting it is fine too, the old row stays
+PASS F1 the Sheets API is off: the booking is made all the same (confirmed, event, mail)
+PASS F2 the step is left to retry, the kind of problem is recorded (not Google's text)
+PASS F3 the Google page says it clearly: Google Sheets API not enabled in the Cloud project, enable it
+PASS F4 no raw Google text on screen (no project number, no console link, no reason code)
+PASS F5 the section is open so the message is seen
+PASS F6 API enabled: the task writes the waiting row (header + row), the warning goes away
+PASS F7 the Google page has no Sheets warning any more
+PASS G1 Google errors during the cancel: the customer still sees "cancelled", Joomla says cancelled, the calendar event is removed, the mail goes
+PASS G2 the row is marked "to rewrite" in fx_steps and still says confirmed in the sheet
+PASS G3 a retry before the backoff has passed does not hammer Google (still marked, still confirmed)
+PASS G4 Google still failing for two calls: the retry fails again, tries counted, still marked
+PASS G5 Google answers again: the task rewrites the row (cancelled) and clears the mark
+PASS G6 after ten failed tries the mark becomes "failed" and the staff gets one mail
+PASS H1 after another row was removed, a change still lands on the right row (found by id, no remembered row number)
+PASS H2 every rewrite of a row is preceded by a fresh read of column O (the row is looked up at each write)
+PASS I1 the scope list is exactly the same as before: openid email, calendar.events, calendar.readonly, spreadsheets
+PASS I2 the only scopes named anywhere in the code are the same three, no Drive
+PASS I3 no call to the Drive API in the whole run
+PASS K1 deleting three bookings at once: three rows gone with ONE batch of removals (not one round trip each), the fourth row stays
+PASS K2 a Sheet is set but Google is disconnected: the booking is deleted, the removal waits in the queue (never silently forgotten), the row is still there
+PASS K3 Google connected again: the task removes the row and empties the queue
+PASS K4 the id column is read as raw values (a formatted column cannot hide a row)
+PASS J1 copy off (no sheet configured): no call to Sheets at all, cancel works
+RESULT pass=48 fail=0

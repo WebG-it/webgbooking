@@ -1,0 +1,9 @@
+PASS A0 booking made
+Traceback (most recent call last):
+  File "C:\Users\galam\AppData\Local\Temp\claude\8307a9189a7685c1\349c2d62-432c-440b-9141-ef5dcd2108e1\scratchpad\webgbooking\tools\e2e\t_flow.py", line 53, in <module>
+    oid = last_id()
+          ^^^^^^^^^
+  File "C:\Users\galam\AppData\Local\Temp\claude\8307a9189a7685c1\349c2d62-432c-440b-9141-ef5dcd2108e1\scratchpad\webgbooking\tools\e2e\wgbtest.py", line 235, in last_id
+    return int(sql('SELECT MAX(id) FROM joom_webgbooking_bookings') or 0)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ValueError: invalid literal for int() with base 10: 'NULL'

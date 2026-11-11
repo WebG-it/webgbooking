@@ -1,0 +1,5 @@
+lazy response: {"success":true,"message":null,"messages":null,"data":[]}
+PASS lazy scheduler (plain web request, no cron) sent the 1h reminder
+0	34	2026-11-11 09:45:36
+0	WebG Booking: send appointment reminders	0.067
+RESULT pass=1 fail=0

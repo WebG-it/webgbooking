@@ -1,0 +1,40 @@
+PASS a1 an empty tab: saving the sheet writes the header in row 1 (15 labels), nothing else
+PASS a2 the panel says the header was written
+PASS a3 the sheet is saved in the database
+PASS a4 saving AGAIN adds nothing (still one row), the panel says the header is already there
+PASS a5 the first booking after that goes under the header: no second header, id in column O
+PASS b English header already in row 1: nothing changes (rows identical), no write was sent
+PASS b Italian header already in row 1: nothing changes (rows identical), no write was sent
+PASS c1 new rows (with id): ONE row inserted on top, header in it, every data row identical and in the same order below
+PASS c2 new rows (with id): the panel says a row was added on top and the bookings were left as they were
+PASS c3 new rows (with id): saving again adds no second row
+PASS c1 old rows (no id, 14 cells): ONE row inserted on top, header in it, every data row identical and in the same order below
+PASS c2 old rows (no id, 14 cells): the panel says a row was added on top and the bookings were left as they were
+PASS c3 old rows (no id, 14 cells): saving again adds no second row
+PASS c1 date as Sheets stores it (a serial number): ONE row inserted on top, header in it, every data row identical and in the same order below
+PASS c2 date as Sheets stores it (a serial number): the panel says a row was added on top and the bookings were left as they were
+PASS c3 date as Sheets stores it (a serial number): saving again adds no second row
+PASS c4 (before) a booking sits under an old row, no header
+PASS c5 the header goes on top of both, the booking row is intact
+PASS c6 cancelling it afterwards still finds its row by id after the shift
+PASS d1 a header written by the user in row 1: nothing is touched
+PASS d2 the panel says the header was not written and why (warning), the sheet is saved
+PASS d3 a text that is not a date in A1, no id in O1: left alone
+PASS e1 the header goes in the tab that was chosen, not in the other one
+PASS e2 an empty row 1 with data below (an interrupted insert): the header fills row 1, nothing else moves
+PASS f 403 API not enabled: the sheet is saved all the same
+PASS f 403 API not enabled: a clear message says the header could not be written now (try again), the data is untouched
+PASS f 403 API not enabled: no Google text on screen (no project number, console link, reason code, status text)
+PASS f 403 API not enabled: saving again once Google answers writes the header (one row on top)
+PASS f 503: the sheet is saved all the same
+PASS f 503: a clear message says the header could not be written now (try again), the data is untouched
+PASS f 503: no Google text on screen (no project number, console link, reason code, status text)
+PASS f 503: saving again once Google answers writes the header (one row on top)
+PASS f 403 denied: the sheet is saved all the same
+PASS f 403 denied: a clear message says the header could not be written now (try again), the data is untouched
+PASS f 403 denied: no Google text on screen (no project number, console link, reason code, status text)
+PASS f 403 denied: saving again once Google answers writes the header (one row on top)
+PASS g1 the scope list is exactly the 0.36.1 one (no new scope, no Drive)
+PASS g2 turning the copy off (empty field) writes nothing and reads nothing on Sheets
+PASS g3 no call to the Drive API
+RESULT pass=39 fail=0

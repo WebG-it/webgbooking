@@ -1,0 +1,4 @@
+PASS booking ok
+PASS webhook POST has location, duration, event
+PASS Sheet row keeps the first 11 columns and APPENDS location, duration, event (0.36.1: an empty tab gets a header row first, and the booking id closes the row as column O)
+RESULT pass=3 fail=0

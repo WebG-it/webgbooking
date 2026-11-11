@@ -1,0 +1,17 @@
+PASS U0 the published 0.36.0 package installs
+PASS U1 the installed version is 0.36.0
+PASS U2 the 0.36.0 code wrote its two rows the old way: no header, 14 cells, no id
+PASS U3 the newest package (0.36.4) installs over it
+PASS U4 the installed version is 0.36.4
+PASS U5 comp identical before and after the update (nothing lost, no schema change)
+PASS U5 plug identical before and after the update (nothing lost, no schema change)
+PASS U5 google identical before and after the update (nothing lost, no schema change)
+PASS U5 bookings identical before and after the update (nothing lost, no schema change)
+PASS U5 cols identical before and after the update (nothing lost, no schema change)
+PASS U6 the kv store only lost nothing (keys before are all still there)
+PASS U7 the Sheet is exactly as it was
+PASS U8 an old booking (row without id) is cancelled by the customer as always, the Sheet is not changed, no retry marked, no error
+PASS U9 ... and no write at all went to Sheets
+PASS U10 a booking after the update is appended under the old rows, 15 cells, id in column O, still NO header (row 1 already had content)
+PASS U11 the new booking follows its cancellation in the Sheet, the old rows are untouched
+RESULT pass=16 fail=0

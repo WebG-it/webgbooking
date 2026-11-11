@@ -1,0 +1,39 @@
+PASS asset cache-buster in the rendered page equals the installed package version (0.36.4)
+PASS tokens present (form + ev)
+PASS widget cfg: hour duration 60 / choice
+PASS widget cfg: half duration 30 / phone
+PASS widget cfg: default falls back to plugin duration 30 / meet / no redirect
+PASS 60 min element: last slot 17:00, first 09:00
+PASS 30 min element: last slot 17:30
+PASS default element (30 min global): last slot 17:30
+PASS tampered ev falls back to global defaults (30 min)
+PASS missing ev (old cached page) falls back to global defaults
+PASS hour/phone booking ok
+FAIL row: duration 60, buffers 15/15, phone, event name, no meeting url | {'id': '378', 'booking_date': '2026-11-14', 'booking_time': '10:00', 'status': 'confirmed', 'duration_min': '30', 'buffer_before': '0', 'buffer_after': '0', 'location': 'meet', 'event_name': '', 'meeting_url': 'https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'google_event_id': 'bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'reminders_sent': '[]'}
+FAIL Google event created WITHOUT Meet | {'summary': 'WebG Booking - Libero Uno', 'description': 'Appointment: Appointment (30 minutes)\nGoogle Meet: https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b\n\nReschedule or cancel the appointment: http://localhost:8095/index.php?option=com_ajax&group=system&plugin=webgbooking&format=html&action=manage&token=88d10a2b2f730ed9f8bc2be1cd3a48e7', 'location': 'Google Meet: https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'start': {'dateTime': '2026-11-14T10:00:00', 'timeZone': 'Europe/Rome'}, 'end': {'dateTime': '2026-11-14T10:30:00', 'timeZone': 'Europe/Rome'}, 'attendees': [{'email': 'free@example.invalid'}], 'transparency': 'opaque', 'status': 'confirmed', 'conferenceData': {'createRequest': {'requestId': 'wgb-dcc91a1713d47815', 'conferenceSolutionKey': {'type': 'hangoutsMeet'}}}, 'id': 'bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'hangoutLink': 'https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b'}
+FAIL Google event: 60 min; this booking has a guest, so the customer number is NOT in title, place or description (the business calls) | {'summary': 'WebG Booking - Libero Uno', 'description': 'Appointment: Appointment (30 minutes)\nGoogle Meet: https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b\n\nReschedule or cancel the appointment: http://localhost:8095/index.php?option=com_ajax&group=system&plugin=webgbooking&format=html&action=manage&token=88d10a2b2f730ed9f8bc2be1cd3a48e7', 'location': 'Google Meet: https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'start': {'dateTime': '2026-11-14T10:00:00', 'timeZone': 'Europe/Rome'}, 'end': {'dateTime': '2026-11-14T10:30:00', 'timeZone': 'Europe/Rome'}, 'attendees': [{'email': 'free@example.invalid'}], 'transparency': 'opaque', 'status': 'confirmed', 'conferenceData': {'createRequest': {'requestId': 'wgb-dcc91a1713d47815', 'conferenceSolutionKey': {'type': 'hangoutsMeet'}}}, 'id': 'bk9277c8656e4633e2462b6c604ac71a6bb12b044b', 'hangoutLink': 'https://meet.google.com/mock-bk9277c8656e4633e2462b6c604ac71a6bb12b044b'}
+PASS emails sent (customer, guest, staff)
+FAIL customer email says "we call you at X", no Meet button
+FAIL customer email has no meet link / no Google Meet button
+FAIL ics: LOCATION is the call, DTEND 60 min after DTSTART
+FAIL guest email does not reveal the customer phone
+PASS staff email mentions the phone call and number
+PASS reminders pre-marked: 24h not sent for a booking in 3 days? (24h still ahead => not marked)
+PASS after 10:00-11:00 (buf 15/15), 60-min slots: 09:00, 10:00, 10:30, 11:00 gone
+PASS 30-min slots: 09:00 ok, 09:30..11:00 gone (existing buffers), 11:30 ok
+PASS overlapping 30-min booking at 10:30 is REJECTED (different start, same time range)
+PASS booking inside the 15-min buffer is rejected
+PASS adjacent 09:00-09:30 booking accepted (gap >= buffer)
+PASS phone-call element without phone rejected
+PASS phone-call element with junk phone rejected
+PASS phone-call element with 2-digit phone rejected
+PASS choice element, customer picks phone, no phone -> rejected
+PASS choice element, customer picks Meet, no phone -> accepted
+PASS Meet booking stores location meet + Meet link from Google
+PASS Google event has conferenceData for Meet booking, 60 min
+PASS invalid posted location on a choice element falls back to Meet (accepted)
+PASS fixed phone element ignores a posted location=meet (still phone)
+PASS 8 parallel bookings of the same slot -> exactly 1 stored
+PASS racing 16:00(60min) vs 16:30(30min): never two overlapping bookings stored
+
+RESULT pass=30 fail=7

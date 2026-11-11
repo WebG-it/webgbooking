@@ -1,0 +1,67 @@
+PASS R1 light desktop: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 light desktop: the event name is there and the state says Confirmed
+PASS R3 light desktop: long date with weekday, day, month and year
+PASS R4 light desktop: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 light desktop: length, place and the address the confirmation goes to
+PASS R6 light desktop: the server's own sentence is still there
+PASS R7 light desktop: no sideways scroll
+PASS R8 light desktop: the start shown is the start the server stored (same zone as the site)
+PASS R1 light phone: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 light phone: the event name is there and the state says Confirmed
+PASS R3 light phone: long date with weekday, day, month and year
+PASS R4 light phone: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 light phone: length, place and the address the confirmation goes to
+PASS R6 light phone: the server's own sentence is still there
+PASS R7 light phone: no sideways scroll
+PASS R8 light phone: the start shown is the start the server stored (same zone as the site)
+PASS R1 dark desktop: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 dark desktop: the event name is there and the state says Confirmed
+PASS R3 dark desktop: long date with weekday, day, month and year
+PASS R4 dark desktop: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 dark desktop: length, place and the address the confirmation goes to
+PASS R6 dark desktop: the server's own sentence is still there
+PASS R7 dark desktop: no sideways scroll
+PASS R8 dark desktop: the start shown is the start the server stored (same zone as the site)
+PASS R1 dark phone: after the booking the thank-you holds a summary (event, date, time, length, place, email)
+PASS R2 dark phone: the event name is there and the state says Confirmed
+PASS R3 dark phone: long date with weekday, day, month and year
+PASS R4 dark phone: start - end with the name of the zone in brackets, end = start + 60 minutes
+PASS R5 dark phone: length, place and the address the confirmation goes to
+PASS R6 dark phone: the server's own sentence is still there
+PASS R7 dark phone: no sideways scroll
+PASS R8 dark phone: the start shown is the start the server stored (same zone as the site)
+PASS R9 phone event: how it takes place says "I will call you on" and the number given; 30 min
+PASS R10 manual confirmation: the summary says "Waiting for confirmation", the sentence says the request was sent, the mail line says we will write
+PASS R11 no email address or phone number in the plugin log
+PASS R12 string RC_CONFIRMED exists in it-IT and en-GB
+PASS R12 string RC_PENDING exists in it-IT and en-GB
+PASS R12 string RC_CALL exists in it-IT and en-GB
+PASS R12 string RC_MAIL exists in it-IT and en-GB
+PASS R12 string RC_MAIL_WAIT exists in it-IT and en-GB
+PASS R12 string RS_FROM exists in it-IT and en-GB
+PASS R12 string RS_TO exists in it-IT and en-GB
+PASS R12 string RS_STEPS exists in it-IT and en-GB
+PASS R12 string RESCHEDULE_CONFIRM exists in it-IT and en-GB
+PASS R13 the button of the management page is called "Conferma la nuova data" / "Confirm the new date"
+PASS M1 light desktop: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 light desktop: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 light desktop: the confirmation shows what it is now and what it becomes
+PASS M4 light desktop: no sideways scroll
+PASS M5 confirming moves the booking (date or time changed in the database), the page says rescheduled and shows the new date
+PASS M6 the Google event is moved (a PATCH with the new start)
+PASS M7 the Sheet row follows (new date and time in the same row)
+PASS M8 the customer got the "moved" email
+FAIL M1 light phone: the reschedule block says what to do (pick a day and a time, then the button)
+FAIL M2 light phone: after a day and a time are chosen a "Confirm the new date" button is on screen | {'hasDay': True, 'hasSlot': True, 'slotTxt': '13:00', 'hasForm': True, 'done': True, 'alertTxt': 'Booking confirmed! You will receive an email with the details: I will call you on the number you gave, on the chosen day and time.', 'recap': 'Telefonata veloce\nConfirmed\nWednesday, 11 November 2026\n13:00 - 13:30 (Central European Standard Time)\n30 min\nI will call you on +39 333 999 8888\nThe confirmation goes to anna@example.invalid', 'title': 'Telefonata veloce', 'status': 'Confirmed', 'rows': ['Wednesday, 11 November 2026', '13:00 - 13:30 (Central European Standard Time)', '30 min', 'I will call you on +39 333 999 8888', 'The confirmation goes to anna@example.invalid'], 'sw': 1100, 'vw': 1100, 'vh': 900, 'sh': 900, 'cardTop': 152, 'cardBottom': 749, 'cfg': {'locale': 'en-GB', 'form': 'v2.XzyeDnp+Tp713DI852x2axKRsr+7dMUPDIvPZqrpVAm6fkfzxLBTLRiUu7v5YU7JHUjnxtzM1mHMF85Likzf/hIuI4vWzdjL8H+3p55C71n07wrYFDsrKJsqGtTsw80xK7iqMMqMrrwTCHCtCNuNE7h9hL4aeSLzzhBhupm5NyQHIWJWE7ZICl8DcE1ln+hjJVmuSje3KV+Mwmvba9TTOBRwOHLm3hhRcd5XVf5bZYCynayowWHJ7prPOIaiayrg3k3vgy0rROBaxWXGBgPFYKyatkxQMXl+J75PSNi6JqVK0A+4mSqNYe2UsooGiwEXW/5fEvJIL6zVliB7rTX8YWx4sxJigmfv8ccLwLeTUlK/mw3AphYV3nt9pB5O/egShdIYcoS3u+tJDM0ndRdrUsGUJS/i4+Q4IrR5dMGS/HdbcWZTKNf2U2/WtEnWnG0gZt7033ZJiMavW7doFY+eXHxiHnIRndW1wjW5jvvSFVS96OyeApjiwylF9Vib/hvDfE7ZerweRjU63xTn5kVNfkdomY0QAFB6LG6C/AQ2rVbRuWYC/0j7ImbBFv4EZWNnVq7zWLNC7urfvv9D74XZoJju3MukibIMli0DhffcpDzgKsqml5lZ4jPmc5NzvuVLUAgH8DrKKLaJizy26Ap6J/TYygeCo0fWmgDOHJ2JXBdMIqKTE/4zQLSF/LbWfL9hdutlF2ZeaFK68RKyOqTw0HpcHvdOYpOhIIeBMNGUzxvg3XjYyZSFK8fc5byD+jbuSsM0b0szBYNiAnHai8b3zkoxxZK/RsqKHGATJBrffMeVkLBarEasYhIHjArBuXnLTrW2h9pp.f78f34d0260e88a0a0e63dc07e3c542663205008aa04c3dc681d82a528c8198b', 'ev': 'eyJ3cyI6bnVsbCwid2UiOm51bGwsIndkIjpudWxsLCJudCI6bnVsbCwid24iOm51bGwsImR1ciI6MzAsImJiIjpudWxsLCJiYSI6bnVsbCwibG9jIjoicGhvbmUiLCJuYW1lIjoiVGVsZWZvbmF0YSB2ZWxvY2UiLCJldCI6MzgsInYiOjEsImlhdCI6MTc5NDM5MTg2N30=.67fd5355f21b7cf0828665a8590936c54a4d73394ec9413d173057452b550497', 'location': 'phone', 'redirectUrl': '', 'priceInvalid': False, 'price': None, 'cols': 3, 'slotStyle': 'default', 'slotSize': '', 'btnStyle': 'primary', 'allowGuest': True, 'customFields': [], 'showNewsletter': False, 'analyticsEvent': '', 'accent': '', 'workStart': '09:00', 'workEnd': '18:00', 'interval': 30, 'duration': 30, 'title': 'Telefonata veloce', 'workDays': [0, 1, 2, 3, 4, 5, 6], 'minNotice': 0, 'window': 30, 'ajaxUrl': '/index.php?option=com_ajax&group=system&plugin=webgbooking&format=json', 'siteTz': 'Europe/Rome', 'labels': {'stepDay': 'Choose a day', 'stepTime': 'Choose a time', 'stepDetails': 'Your details', 'back': 'Back', 'noSlots': 'No availability on this day', 'fName': 'Name', 'fEmail': 'Email', 'fPhone': 'Phone', 'fNotes': 'Notes', 'fGuest': 'Invite a guest (email, optional)', 'fNewsletter': 'Subscribe me to the newsletter', 'emailNote': "You'll receive a confirmation email with the link to join the call on the selected day.", 'emailNotePhone': 'You will get a confirmation email. I will call you on the number you gave, on the chosen day and time.', 'locChoice': 'How would you like to meet?', 'locMeet': 'Google Meet', 'locPhone': 'I will call you by phone', 'fPhoneNeeded': 'Phone (I will call you on this number)', 'phoneReq': 'A valid phone number is needed for the phone call.', 'minShort': 'min', 'payNow': 'Pay %s and book', 'payNote': 'You pay securely on Stripe. The slot is reserved for %d minutes; the booking is confirmed after the payment.', 'payRedirecting': 'Taking you to the payment…', 'priceInvalid': 'The price of this event is not configured correctly: bookings are paused.', 'calUnavailable': 'The calendar cannot be reached right now: please try again in a few minutes.', 'privacy': 'I accept the privacy policy', 'privacyHtml': '', 'phoneHint': 'I will call you on this number at the chosen time.', 'tzLabel': 'Time zone', 'bookNow': 'Book now', 'required': 'Please fill in the required fields.', 'demo': 'Slots come from your availability settings. Conflicts with existing appointments apply once a calendar is connected.', 'done': 'Booked! (demo)', 'rcConfirmed': 'Confirmed', 'rcPending': 'Waiting for confirmation', 'rcCall': 'I will call you on %s', 'rcMail': 'The confirmation goes to %s', 'rcMailWait': 'We will write to %s as soon as it is confirmed', 'sending': 'Sending…', 'bookErr': 'Could not complete the booking. Please try again.', 'prevMonth': 'Previous month', 'nextMonth': 'Next month', 'loading': 'Loading…'}}, 'siteTz': 'Europe/Rome', 'brTz': 'Europe/Rome'}
+FAIL M3 light phone: the confirmation shows what it is now and what it becomes
+PASS M4 light phone: no sideways scroll
+PASS M1 dark desktop: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 dark desktop: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 dark desktop: the confirmation shows what it is now and what it becomes
+PASS M4 dark desktop: no sideways scroll
+PASS M1 dark phone: the reschedule block says what to do (pick a day and a time, then the button)
+PASS M2 dark phone: after a day and a time are chosen a "Confirm the new date" button is on screen
+PASS M3 dark phone: the confirmation shows what it is now and what it becomes
+PASS M4 dark phone: no sideways scroll
+PASS M9 a booking WAITING for confirmation shows the same block and can be moved; it stays pending
+RESULT pass=63 fail=3
