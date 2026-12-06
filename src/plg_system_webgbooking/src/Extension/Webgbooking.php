@@ -5599,54 +5599,25 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Available "HH:MM" slots for one day, given pre-fetched busy intervals. */
     private function computeDay(string $dayStr, \DateTimeZone $tz, array $busy, int $now, array $c, array $local = []): array
     {
-        $slots = [];
+        // One candidate (the site calendar) with one window (the working hours): the pure engine does the rest.
+        $win = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($c['start'], 60), $c['start'] % 60), $tz))->getTimestamp(),
+                (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $c['end'] . ' minutes')->getTimestamp(),
+                (int) $c['start'], (int) $c['end']];
+        $in = new \WebG\Plugin\System\Webgbooking\Availability\DayInput(
+            $dayStr,
+            $tz,
+            $now,
+            (int) $c['dur'],
+            (int) $c['iv'],
+            (int) $c['bufBefore'],
+            (int) $c['bufAfter'],
+            (int) $c['notice'],
+            (int) $c['window'],
+            $c['days'],
+            ['site' => new \WebG\Plugin\System\Webgbooking\Availability\Candidate([$win], $busy, $local, 1)]
+        );
 
-        // Working day and booking window are enforced HERE too, so they bind book/reschedule/slots and not only the
-        // month view (a hand-made request for a Sunday or for next year used to pass).
-        $dayStart = (new \DateTime($dayStr . ' 00:00:00', $tz))->getTimestamp();
-        $maxTs    = (new \DateTime('today', $tz))->modify('+' . (int) $c['window'] . ' days')->getTimestamp();
-        if ($dayStart > $maxTs || !\in_array((int) (new \DateTime($dayStr . ' 00:00:00', $tz))->format('w'), $c['days'], true)) {
-            return [];
-        }
-
-        for ($m = $c['start']; $m + $c['dur'] <= $c['end']; $m += $c['iv']) {
-            $hh = intdiv($m, 60);
-            $mm = $m % 60;
-            $slotStart = (new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, $hh, $mm), $tz))->getTimestamp();
-            $slotEnd   = $slotStart + $c['dur'] * 60;
-
-            if ($slotStart < $now + $c['notice']) {
-                continue;
-            }
-
-            // Buffer padding around the slot keeps a gap before/after other events.
-            $winStart = $slotStart - $c['bufBefore'];
-            $winEnd   = $slotEnd + $c['bufAfter'];
-            $conflict = false;
-            foreach ($busy as $b) {
-                if ($winStart < $b[1] && $winEnd > $b[0]) {
-                    $conflict = true;
-                    break;
-                }
-            }
-
-            // Existing bookings: the padded new slot must clear their raw time, and their own buffers must
-            // clear the raw new slot (the gap is the larger of the two buffers, not their sum).
-            if (!$conflict) {
-                foreach ($local as $b) {
-                    if (($winStart < $b[1] && $winEnd > $b[0]) || ($slotStart < $b[1] + $b[3] && $slotEnd > $b[0] - $b[2])) {
-                        $conflict = true;
-                        break;
-                    }
-                }
-            }
-
-            if (!$conflict) {
-                $slots[] = sprintf('%02d:%02d', $hh, $mm);
-            }
-        }
-
-        return $slots;
+        return \WebG\Plugin\System\Webgbooking\Availability\Engine::slots($in)['site'];
     }
 
     /** Slots for a single day (used as a fallback by the widget). */
