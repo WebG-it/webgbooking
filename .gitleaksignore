@@ -1,0 +1,5 @@
+# Falsi positivi della scansione segreti (gitleaks), uno per riga con l'impronta esatta.
+# 06-12-2026: token di gestione di una prenotazione di prova (id 378) su localhost:8095 con Google simulato,
+# nel log e2e del collaudo 0.36.4 su J5. Non apre niente di reale.
+3a3312831643f15a4120d919733e47938969a405:tools/e2e/reports/run-0.36.4-final-J5/t_core.log:generic-api-key:13
+3a3312831643f15a4120d919733e47938969a405:tools/e2e/reports/run-0.36.4-final-J5/t_core.log:generic-api-key:14
