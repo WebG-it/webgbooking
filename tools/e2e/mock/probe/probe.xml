@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<extension type="plugin" group="webgbooking" method="upgrade">
+    <name>plg_webgbooking_probe</name>
+    <author>WebG</author>
+    <creationDate>2026-12-06</creationDate>
+    <copyright>(C) 2026 Marco Galassi / WebG</copyright>
+    <license>GNU General Public License version 2 or later</license>
+    <version>1.0.0</version>
+    <description>Test kit only: a package plugin of the group webgbooking that logs every typed event and behaves as /tmp/wgb_probe.cfg says. Never shipped.</description>
+    <namespace path="src">WebG\Plugin\Webgbooking\Probe</namespace>
+    <files>
+        <folder plugin="probe">services</folder>
+        <folder>src</folder>
+    </files>
+</extension>

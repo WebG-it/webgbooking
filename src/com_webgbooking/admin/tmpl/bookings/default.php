@@ -48,6 +48,7 @@ $payInfo = static function ($i): string {
     return $amt . ' · ' . $lbl;
 };
 ?>
+<?php echo class_exists(\WebG\Plugin\System\Webgbooking\Service\AdminMenu::class) ? \WebG\Plugin\System\Webgbooking\Service\AdminMenu::render() : ''; // entries the packages add ?>
 <?php foreach ((array) $this->alerts as $al) : ?>
     <div class="alert alert-<?php echo htmlspecialchars((string) $al[0], ENT_QUOTES, 'UTF-8'); ?>" role="alert"><?php echo htmlspecialchars((string) $al[1], ENT_QUOTES, 'UTF-8'); ?></div>
 <?php endforeach; ?>

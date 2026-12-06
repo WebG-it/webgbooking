@@ -24,6 +24,7 @@ $listOrder = $this->escape($this->state->get('list.ordering', 'ordering'));
 $listDirn  = $this->escape($this->state->get('list.direction', 'ASC'));
 $loc       = ['meet' => 'COM_WEBGBOOKING_ET_LOC_MEET', 'phone' => 'COM_WEBGBOOKING_ET_LOC_PHONE', 'choice' => 'COM_WEBGBOOKING_ET_LOC_CHOICE'];
 ?>
+<?php echo class_exists(\WebG\Plugin\System\Webgbooking\Service\AdminMenu::class) ? \WebG\Plugin\System\Webgbooking\Service\AdminMenu::render() : ''; // entries the packages add ?>
 <form action="<?php echo Route::_('index.php?option=com_webgbooking&view=eventtypes'); ?>" method="post" name="adminForm" id="adminForm">
     <p class="text-muted"><?php echo Text::_('COM_WEBGBOOKING_ET_INTRO'); ?></p>
     <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>

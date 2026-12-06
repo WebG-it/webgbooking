@@ -39,6 +39,7 @@ use WebG\Plugin\System\Webgbooking\Booking\Settings;
 use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
+use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
@@ -344,8 +345,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_SLOT_TAKEN')]);
             }
 
-            $row   = null;
-            $taken = false;
+            $row     = null;
+            $taken   = false;
+            $refusal = null;
             try {
                 $vslots = $this->computeDay($date, $vtz, $busy, $vnow, $cfg, $this->localBookings($date, $vnext, $vtz));
 
@@ -408,10 +410,20 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         $row->currency       = strtoupper(substr((string) ($price['cur'] ?? 'EUR'), 0, 3));
                         $row->hold_until     = Factory::getDate('+' . $this->holdMinutes() . ' minutes')->toSql();
                     }
-                    $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                    // the packages may refuse (message) or fill operator / location / resource of the new row
+                    $refusal = Events::beforeBook($row, $date, $time);
+                    if ($refusal !== null) {
+                        $row = null;
+                    } else {
+                        $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                    }
                 }
             } finally {
                 $this->releaseLock($db, $lockName);
+            }
+
+            if ($refusal !== null) {
+                $this->respond(['ok' => false, 'message' => $refusal]);
             }
 
             if ($taken || $row === null) {
@@ -439,6 +451,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $db->updateObject('#__webgbooking_bookings', $upd, 'id');
                 // What the return page needs after the stored config has been cleared (no personal data).
                 $this->kvSet('ret:' . $session['id'], (string) json_encode(['redirect' => (string) ($actions['redirect'] ?? ''), 'analytics' => (string) ($actions['analytics'] ?? '')]));
+                Events::afterBook($row, 'web');
 
                 $this->respond(['ok' => true, 'redirect' => (string) $session['url'], 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_REDIRECTING')]);
             }
@@ -451,6 +464,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_FX_THREW', (int) $row->id));
                 $db->setQuery($db->getQuery(true)->update($db->quoteName('#__webgbooking_bookings'))->set($db->quoteName('fx_state') . ' = ' . $db->quote('retry'))->where($db->quoteName('id') . ' = ' . (int) $row->id)->where($db->quoteName('fx_state') . ' != ' . $db->quote('done')))->execute();
             }
+            Events::afterBook($row, 'web');
 
             $this->respond([
                 'ok'      => true,
@@ -1784,6 +1798,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return 'already';
         }
 
+        $prevStatus          = (string) $row->status;
         $row->status         = $outcome === 'confirmed' ? 'confirmed' : 'needs_review';
         $row->payment_status = 'paid';
         $row->paid_at        = $now;
@@ -1793,6 +1808,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $row->review_why = $why;
             $this->notifyPaymentReview($row, $amountOk ? 'slot' : 'amount');
             $this->notifyLatePayment($row, $why);        // the customer hears it at once, not only the staff
+            Events::afterStatusChange($row, $prevStatus, 'web');
 
             return $amountOk ? 'review' : 'mismatch';
         }
@@ -1811,6 +1827,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             } catch (\Throwable $e2) {
             }
         }
+
+        Events::afterStatusChange($row, $prevStatus, 'web');
 
         return 'confirmed';
     }
@@ -1944,6 +1962,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     $row->status = 'expired';
                     $row->payment_status = 'expired';
                     $this->fireHook($row, 'booking.expired');
+                    Events::afterStatusChange($row, 'awaiting_payment', 'web');
                 }
                 $n += (int) $db->getAffectedRows();
             }
@@ -2034,6 +2053,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         $row->status = 'expired';
                         $row->payment_status = 'expired';
                         $this->fireHook($row, 'booking.expired');
+                        Events::afterStatusChange($row, 'awaiting_payment', 'web');
                     }
                     $result = 'expired';
                 }
@@ -5614,10 +5634,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             (int) $c['notice'],
             (int) $c['window'],
             $c['days'],
-            ['site' => new \WebG\Plugin\System\Webgbooking\Availability\Candidate([$win], $busy, $local, 1)]
+            // the packages may remove or reorder candidates (no listener: the list stays as it is)
+            Events::candidates($dayStr, ['site' => new \WebG\Plugin\System\Webgbooking\Availability\Candidate([$win], $busy, $local, 1)])
         );
 
-        return \WebG\Plugin\System\Webgbooking\Availability\Engine::slots($in)['site'];
+        return Events::slotsFilter($dayStr, \WebG\Plugin\System\Webgbooking\Availability\Engine::slots($in))['site'] ?? [];
     }
 
     /** Slots for a single day (used as a fallback by the widget). */
@@ -6108,6 +6129,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->sendStaffTrace($row, 'confirmed_admin');
             $this->fireHook($row, 'booking.confirmed', ['confirmed_by' => 'staff']);
             $this->sheetSync((int) $row->id);
+            Events::afterStatusChange($row, 'pending', 'staff');
 
             return ['status' => 'ok', 'mail' => $mail];
         } catch (\Throwable $e) {
@@ -6133,6 +6155,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $row->prev_status = $row->status;
         $row->status      = 'cancelled';
         $row->seq         = $seq;
+        Events::afterCancel($row, (string) $row->prev_status, $byAdmin ? 'staff' : 'web');
 
         // A booking that never got paid was never confirmed to the customer: just release the hold.
         if (\in_array($row->prev_status ?? '', ['awaiting_payment', 'expired', 'needs_review'], true) && ($row->payment_status ?? '') !== 'paid') {
@@ -6322,6 +6345,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->notify($row, true);
             $this->fireHook($row, 'booking.rescheduled', ['previous_date' => $prevDate, 'previous_time' => $prevTime]);
             $this->sheetSync((int) $row->id);
+            Events::afterReschedule($row, (string) $prevDate, (string) $prevTime, 'web');
 
             $rv = $this->custView($row);
             $this->respond([
@@ -6333,6 +6357,29 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             ]);
         } catch (\Throwable $e) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
+        }
+    }
+
+    /**
+     * The admin changed the status of some bookings in plain mode (completed, no-show ...): tell the packages.
+     *
+     * @param   array<int,string>  $previous  booking id => status before the change
+     */
+    public function adminStatusChanged(array $previous): void
+    {
+        try {
+            $ids = array_values(array_filter(array_map('intval', array_keys($previous)), static fn($i) => $i > 0));
+            if (!$ids) {
+                return;
+            }
+            $db   = Factory::getContainer()->get(DatabaseInterface::class);
+            $rows = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->whereIn($db->quoteName('id'), $ids))->loadObjectList();
+            foreach ($rows as $r) {
+                if ((string) $previous[(int) $r->id] !== (string) $r->status) {
+                    Events::afterStatusChange($r, (string) $previous[(int) $r->id], 'staff');
+                }
+            }
+        } catch (\Throwable $e) {
         }
     }
 

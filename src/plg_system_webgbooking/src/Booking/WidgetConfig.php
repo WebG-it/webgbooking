@@ -24,6 +24,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use WebG\Plugin\System\Webgbooking\Extension\Webgbooking;
+use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class WidgetConfig
 {
@@ -406,6 +407,16 @@ final class WidgetConfig
                 'loading'     => Text::_('PLG_SYSTEM_WEBGBOOKING_LOADING'),
             ],
         ];
+        // The steps of the flow: the packages may add, remove or reorder them. Without a change the configuration is
+        // exactly what it always was (no "steps" key), so nothing visible moves.
+        $steps = Events::stepList([
+            ['id' => 'day', 'label' => $cfg['labels']['stepDay']],
+            ['id' => 'time', 'label' => $cfg['labels']['stepTime']],
+            ['id' => 'details', 'label' => $cfg['labels']['stepDetails']],
+        ]);
+        if ($steps !== null) {
+            $cfg['steps'] = $steps;
+        }
         if (!empty($opts['unavailable'])) {
             // The saved event type this element points to was deleted or unpublished: say so instead of guessing.
             $cfg['unavailable'] = Text::_('PLG_SYSTEM_WEBGBOOKING_ETYPE_GONE');
