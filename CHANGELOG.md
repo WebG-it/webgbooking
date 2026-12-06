@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.37.0-dev1, 06-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e3-events`, non pubblicata nell'update server: nessun sito la riceve da "Trova aggiornamenti". Porta un numero suo perche' una build con il codice nuovo non si presenti come 0.36.4. La 0.37.0 vera, con le note complete, la sostituisce: Joomla considera 0.37.0-dev1 piu' vecchia di 0.37.0, quindi l'aggiornamento passa da solo.
+
+Contiene, rispetto a 0.36.4: il motore di disponibilita' separato dal plugin (stessi orari di prima) e gli eventi per i pacchetti Advance, il servizio licenza e l'opzione "Settore" per le etichette (predefinito Generico). Per chi prenota e per chi gestisce non cambia niente di visibile.
+
 ## 0.36.4, 11-11-2026 (pacchetto, componente e plugin): correzioni di compatibilita' e di sicurezza, nessuna novita' visibile
 
 Solo pulizia del codice richiesta dai controlli settimanali (KB #683, #688, #689). Niente cambia per chi prenota e per chi gestisce le prenotazioni.

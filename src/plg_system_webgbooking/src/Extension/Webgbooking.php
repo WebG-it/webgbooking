@@ -44,7 +44,7 @@ use WebG\Plugin\System\Webgbooking\Service\Events;
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
-    public const ASSET_VER = '0.36.4';
+    public const ASSET_VER = '0.37.0-dev1';
 
     protected $autoloadLanguage = true;
 
