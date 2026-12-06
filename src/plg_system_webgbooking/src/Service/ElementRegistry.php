@@ -44,7 +44,7 @@ final class ElementRegistry
                 if (isset($out[$el['name']])) {
                     continue; // a package never takes the place of an element that exists
                 }
-                $on  = Licence::isOn($el['pack']);
+                $on  = Licence::isActive($el['pack']);
                 $out[$el['name']] = [
                     'name'   => $el['name'],
                     'path'   => $on ? $el['path'] : self::placeholderFile($el['name'], $yoothemeDir),

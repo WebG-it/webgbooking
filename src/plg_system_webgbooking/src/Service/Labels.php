@@ -19,7 +19,7 @@ use WebG\Plugin\System\Webgbooking\Booking\Settings;
  * %customers%, %location%, %locations%, %resource%, %resources%, %service%, %services%) and Labels::text() fills them with
  * the words of the chosen "sector": generic (operator, customer, location, resource, service), clinic, barber, courses,
  * or custom (the five names, singular and plural, set in the Options). The sector "generic" is the default: nothing changes
- * for a site that never touches it. The presets are in the language files (COM_WEBGBOOKING_LABEL_<SECTOR>_<WORD>[S]).
+ * for a site that never touches it. The presets are in the language files (COM_WEBGBOOKING_LABEL_<SECTOR>_<WORD>[S], in the language files of the component).
  */
 final class Labels
 {
@@ -106,7 +106,10 @@ final class Labels
     private static function loadLanguage(): void
     {
         try {
-            Factory::getApplication()->getLanguage()->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
+            $l = Factory::getApplication()->getLanguage();
+            // the presets are in the language files of the component (installed in administrator/components/com_webgbooking/language, found from the site as well)
+            $l->load('com_webgbooking', JPATH_ADMINISTRATOR . '/components/com_webgbooking');
+            $l->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
         } catch (\Throwable $e) {
         }
     }

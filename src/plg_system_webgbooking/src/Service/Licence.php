@@ -48,7 +48,7 @@ final class Licence
     }
 
     /** Is the package on? Only a valid licence turns it on. */
-    public static function isOn(string $pack): bool
+    public static function isActive(string $pack): bool
     {
         return self::status($pack)['state'] === self::VALID;
     }
@@ -56,7 +56,7 @@ final class Licence
     /** The package's functions are read only (nothing configurable changes, bookings stay visible). */
     public static function readOnly(string $pack): bool
     {
-        return !self::isOn($pack);
+        return !self::isActive($pack);
     }
 
     /**

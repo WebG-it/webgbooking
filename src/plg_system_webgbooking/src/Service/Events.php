@@ -12,6 +12,7 @@ namespace WebG\Plugin\System\Webgbooking\Service;
 
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\Database\DatabaseInterface;
 use WebG\Plugin\System\Webgbooking\Availability\Candidate;
@@ -51,6 +52,20 @@ final class Events
         }
     }
 
+    /** One line in the log of the component (logs/webgbooking.php), same file as the rest of the plugin. */
+    public static function log(string $message): void
+    {
+        static $ready = false;
+        try {
+            if (!$ready) {
+                Log::addLogger(['text_file' => 'webgbooking.php'], Log::ALL, ['webgbooking']);
+                $ready = true;
+            }
+            Log::add('listener of a package failed in ' . $message, Log::WARNING, 'webgbooking');
+        } catch (\Throwable $e) {
+        }
+    }
+
     /** Send an event; the event comes back (changed or not). Failures of a listener are swallowed. */
     public static function dispatch(AbstractEvent $event): AbstractEvent
     {
@@ -60,6 +75,8 @@ final class Events
         try {
             Factory::getApplication()->getDispatcher()->dispatch($event->getName(), $event);
         } catch (\Throwable $e) {
+            // never the data of a booking: only which event and what the exception says
+            self::log($event->getName() . ': ' . mb_substr($e->getMessage(), 0, 300));
         }
 
         return $event;

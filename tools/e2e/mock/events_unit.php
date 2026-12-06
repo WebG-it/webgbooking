@@ -25,11 +25,11 @@ $arg = json_decode($argv[2] ?? 'null', true);
 $out = null;
 switch ($op) {
     case 'caps':
-        $out = ['all' => S\Capabilities::all(), 'declared' => S\Capabilities::declared(), 'off' => S\Capabilities::packsOff()];
+        $out = ['all' => S\Capabilities::all(), 'declared' => S\Capabilities::declared(), 'off' => S\Capabilities::packsOff(), 'limits' => S\Capabilities::limits()];
         break;
     case 'licence':
         $out = S\Licence::status((string) $arg);
-        $out['on'] = S\Licence::isOn((string) $arg);
+        $out['on'] = S\Licence::isActive((string) $arg);
         $out['readOnly'] = S\Licence::readOnly((string) $arg);
         $out['public'] = S\Licence::publicBookingWhenOff();
         break;

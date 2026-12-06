@@ -39,12 +39,27 @@ final class Capabilities
     {
         $on = [];
         foreach (self::declared() as $pack => $caps) {
-            if (Licence::isOn($pack)) {
+            if (Licence::isActive($pack)) {
                 $on = array_merge($on, $caps);
             }
         }
 
         return array_values(array_unique($on));
+    }
+
+    /**
+     * What the site may have right now: without a package one operator, one location, no resource (null = no limit).
+     * "operators.multi", "locations.multi" and "resources" lift the limits.
+     *
+     * @return  array{operators:?int,locations:?int,resources:?int}
+     */
+    public static function limits(): array
+    {
+        return [
+            'operators' => self::has('operators.multi') ? null : 1,
+            'locations' => self::has('locations.multi') ? null : 1,
+            'resources' => self::has('resources') ? null : 0,
+        ];
     }
 
     public static function has(string $capability): bool
@@ -55,7 +70,7 @@ final class Capabilities
     /** Packs installed but off (expired, unknown): their functions are read only. @return string[] */
     public static function packsOff(): array
     {
-        return array_values(array_filter(array_keys(self::declared()), static fn($p) => !Licence::isOn((string) $p)));
+        return array_values(array_filter(array_keys(self::declared()), static fn($p) => !Licence::isActive((string) $p)));
     }
 
     public static function reset(): void

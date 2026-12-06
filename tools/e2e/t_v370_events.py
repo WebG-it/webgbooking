@@ -77,7 +77,7 @@ base_cfg = cfg_page('def')
 check('A1 no package listening: the month has slots and the widget has no "steps" key', bool(base_month) and 'steps' not in base_cfg, list(base_cfg)[:5])
 check('A2 no package: nothing is logged (the probe is off)', log_read() == [])
 u = unit('caps')
-check('A3 no package: no capability, no pack off', u.get('all') == [] and u.get('off') == [] and u.get('declared') == [], u)
+check('A3 no package: no capability, no pack off, limits one operator / one location / no resource', u.get('all') == [] and u.get('off') == [] and u.get('declared') == [] and u.get('limits') == {'operators': 1, 'locations': 1, 'resources': 0}, u)
 u = unit('licence', 'studio')
 check('A4 no licence plugin: the state is unknown, the package is off, public booking continues', u.get('state') == 'unknown' and u.get('on') is False and u.get('readOnly') is True and u.get('public') is True, u)
 u = unit('elements')
@@ -212,6 +212,8 @@ reset_env()
 cfg_set({'throw_after': True})
 r = book('def', D, '16:00', email='throws@example.invalid')
 check('E10 a package that throws in an After event: the booking still works and is stored', r.get('ok') is True and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='throws@example.invalid'") == '1', r)
+lg = jx("cat /var/www/html/administrator/logs/webgbooking.php 2>/dev/null; cat /var/www/html/logs/webgbooking.php 2>/dev/null")
+check('E10b the failure is in the log with the event name and the message, and no data of the customer', 'listener of a package failed in onWebgbookingAfterBook: probe misbehaves' in lg and 'throws@example.invalid' not in lg and 'Mario' not in lg, lg[-300:])
 cfg_set({})
 
 # ------------------------------------------------------------------ F. StepList
@@ -236,7 +238,7 @@ V = lambda p, **k: dict({'state': 'valid', 'pack': p, 'domain': 'x.test', 'expir
 cfg_set({'caps': {'studio': ['operators.multi', 'resources', 'Bad Cap'], 'clinica': ['waitlist']},
          'licence': {'studio': V('studio'), 'clinica': {'state': 'expired', 'pack': 'clinica', 'expires': '2026-11-01'}}})
 u = unit('caps')
-check('H1 capabilities: only those of a package with a valid licence are on (studio yes, clinica expired no), bad names dropped, the pack off is listed', u.get('all') == ['operators.multi', 'resources'] and u.get('off') == ['clinica'] and u.get('declared', {}).get('clinica') == ['waitlist'], u)
+check('H1 capabilities: only those of a package with a valid licence are on (studio yes, clinica expired no), bad names dropped, the pack off is listed', u.get('all') == ['operators.multi', 'resources'] and u.get('off') == ['clinica'] and u.get('declared', {}).get('clinica') == ['waitlist'] and u.get('limits') == {'operators': None, 'locations': 1, 'resources': None}, u)
 for state, expect in [('grace', 'expired'), ('expired', 'expired'), ('unknown', 'unknown'), ('banana', 'unknown')]:
     cfg_set({'licence': {'studio': {'state': state, 'pack': 'studio', 'grace_until': '2099-01-01'}}})
     u = unit('licence', 'studio')

@@ -106,7 +106,7 @@ old_xml = git_show('release-0.35.3', 'src/plg_system_webgbooking/webgbooking.xml
 old_names = [n for n in field_names(old_xml) if n not in ('email_note',)]
 new_names = field_names(cfg_xml)
 check('S1 the component Options hold every field the plugin had (%d fields), none lost, none renamed' % len(old_names), bool(old_names) and set(old_names) <= set(new_names), sorted(set(old_names) - set(new_names)))
-check('S1b ... the only new field is the permissions box', set(new_names) - set(old_names) <= {'rules', 'email_note'}, sorted(set(new_names) - set(old_names)))
+check('S1b ... the only new fields are the permissions box and (0.37.0) the sector and its custom words', set(new_names) - set(old_names) <= {'rules', 'email_note', 'sector'} | {'label_' + w + p for w in ('operator', 'customer', 'location', 'resource', 'service') for p in ('', 's')}, sorted(set(new_names) - set(old_names)))
 check('S2 the plugin has no option of its own: one note with the link to the Options', field_names(plg_xml) == ['moved'] and 'type="componentlink"' in plg_xml)
 ty = field_types(cfg_xml)
 check('S3 the footer text is an editor (type footereditor, an editor field with the line breaks kept), the secrets are still secret fields', ty.get('mail_footer') == 'footereditor' and ty.get('stripe_sk') == 'secret' and ty.get('brevo_key') == 'secret' and ty.get('whp1_headers') == 'secretarea', (ty.get('mail_footer'), ty.get('stripe_sk')))
