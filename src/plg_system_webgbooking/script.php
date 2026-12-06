@@ -142,6 +142,20 @@ return new class () implements InstallerScriptInterface {
                 'cust_cfg'              => 'MEDIUMTEXT NULL',
                 // 0.34.3: why a paid booking needs review (slot / past / unknown / amount): the customer pages and emails say it
                 'review_why'            => 'VARCHAR(16) NULL',
+                // 0.37.0: who, where, with what, and the absolute instants (UTC, without buffers) for the overlap queries; all NULL for old rows until the migration fills them
+                'operator_id'           => 'INT UNSIGNED NULL',
+                'location_id'           => 'INT UNSIGNED NULL',
+                'resource_id'           => 'INT UNSIGNED NULL',
+                'service_id'            => 'INT UNSIGNED NULL',
+                'start_utc'             => 'DATETIME NULL',
+                'end_utc'               => 'DATETIME NULL',
+                'origin'                => 'VARCHAR(10) NULL',
+                'internal_notes'        => 'TEXT NULL',
+                'attendance'            => 'VARCHAR(12) NULL',
+                'sync_state'            => 'VARCHAR(10) NULL',
+                'resource_event_id'     => 'VARCHAR(255) NULL',
+                'session_id'            => 'INT UNSIGNED NULL',
+                'seats'                 => 'SMALLINT NOT NULL DEFAULT 1',
             ];
             foreach ($newCols as $name => $def) {
                 try {
@@ -155,7 +169,8 @@ return new class () implements InstallerScriptInterface {
             }
 
             // Index to find a booking from a Stripe session id (webhook / return page) and the unpaid holds.
-            foreach (['idx_stripe_session' => ['stripe_session_id(100)'], 'idx_status_hold' => ['status', 'hold_until'], 'idx_fx' => ['fx_state', 'fx_last'], 'idx_ip' => ['ip_hash', 'created']] as $ix => $cols) {
+            foreach (['idx_stripe_session' => ['stripe_session_id(100)'], 'idx_status_hold' => ['status', 'hold_until'], 'idx_fx' => ['fx_state', 'fx_last'], 'idx_ip' => ['ip_hash', 'created'],
+                'idx_operator_start' => ['operator_id', 'start_utc'], 'idx_resource_start' => ['resource_id', 'start_utc'], 'idx_location_start' => ['location_id', 'start_utc'], 'idx_session' => ['session_id']] as $ix => $cols) {
                 try {
                     $has = $db->setQuery('SHOW INDEX FROM ' . $db->quoteName('#__webgbooking_bookings') . ' WHERE Key_name = ' . $db->quote($ix))->loadResult();
                     if (!$has) {
@@ -270,6 +285,9 @@ return new class () implements InstallerScriptInterface {
                 }
             }
 
+            // 0.37.0: structure (locations, resources, operators), schedules, exceptions, scoped staff, and the service columns of the event types
+            $this->createStructure($db, $problems);
+
             if ($type === 'install') {
                 $db->setQuery(
                     $db->getQuery(true)
@@ -299,6 +317,23 @@ return new class () implements InstallerScriptInterface {
             $problems[] = 'options: ' . $e->getMessage();
         }
 
+        // 0.37.0: the default location and operator, who and where on every existing booking, the absolute start and end (nothing visible changes)
+        try {
+            $mig = JPATH_PLUGINS . '/system/webgbooking/src/Booking/Migration0370.php';
+            if (!is_file($mig)) {
+                throw new \RuntimeException('Migration0370.php');
+            }
+            require_once $mig;
+            $app = Factory::getApplication();
+            \WebG\Plugin\System\Webgbooking\Booking\Migration0370::run(
+                Factory::getContainer()->get(DatabaseInterface::class),
+                (string) $app->get('sitename', ''),
+                (string) ($app->get('offset') ?: 'UTC')
+            );
+        } catch (\Throwable $e) {
+            $problems[] = 'migration 0.37.0: ' . $e->getMessage();
+        }
+
         // Not silent any more: a failed ALTER means the plugin would run against a table that lacks columns.
         if ($problems) {
             try {
@@ -312,6 +347,78 @@ return new class () implements InstallerScriptInterface {
         }
 
         return true;
+    }
+
+    /**
+     * 0.37.0 schema (plan, paragraphs 2.1 to 2.3). Every statement stands alone: one that fails is reported and the others still run.
+     * `#__webgbooking_sessions` and the Google channels table are NOT created here: they belong to later releases.
+     *
+     * @param   string[]  $problems  collected errors
+     */
+    private function createStructure(DatabaseInterface $db, array &$problems): void
+    {
+        $n   = static fn(string $c): string => $db->quoteName($c);
+        $std = ') DEFAULT CHARSET=utf8mb4';
+        $tables = [
+            'locations' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('title') . ' VARCHAR(190) NOT NULL,' . $n('slug') . ' VARCHAR(120) NOT NULL,'
+                . $n('address') . ' VARCHAR(255) NULL,' . $n('phone') . ' VARCHAR(60) NULL,' . $n('email') . ' VARCHAR(190) NULL,' . $n('timezone') . ' VARCHAR(64) NULL,'
+                . $n('hours') . ' TEXT NULL,' . $n('state') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,' . $n('is_default') . ' TINYINT NOT NULL DEFAULT 0,'
+                . 'PRIMARY KEY (' . $n('id') . '),UNIQUE KEY ' . $n('uq_slug') . ' (' . $n('slug') . '),KEY ' . $n('idx_state') . ' (' . $n('state') . ',' . $n('ordering') . ')',
+            'resources' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('location_id') . ' INT UNSIGNED NULL,' . $n('title') . ' VARCHAR(190) NOT NULL,' . $n('slug') . ' VARCHAR(120) NOT NULL,'
+                . $n('type') . ' VARCHAR(20) NULL,' . $n('capacity') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,' . $n('google_calendar_id') . ' VARCHAR(190) NULL,' . $n('color') . ' VARCHAR(20) NULL,'
+                . $n('state') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,'
+                . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_location') . ' (' . $n('location_id') . ',' . $n('state') . '),KEY ' . $n('idx_slug') . ' (' . $n('slug') . ')',
+            'operators' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('title') . ' VARCHAR(190) NOT NULL,' . $n('slug') . ' VARCHAR(120) NOT NULL,' . $n('user_id') . ' INT UNSIGNED NULL,'
+                . $n('email') . ' VARCHAR(190) NULL,' . $n('phone') . ' VARCHAR(60) NULL,' . $n('color') . ' VARCHAR(20) NULL,' . $n('bio') . ' TEXT NULL,' . $n('image') . ' VARCHAR(255) NULL,'
+                . $n('google_write_calendar') . ' VARCHAR(190) NULL,' . $n('google_read_calendars') . ' TEXT NULL,' . $n('use_site_hours') . ' TINYINT NOT NULL DEFAULT 1,'
+                . $n('state') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,' . $n('is_default') . ' TINYINT NOT NULL DEFAULT 0,'
+                . 'PRIMARY KEY (' . $n('id') . '),UNIQUE KEY ' . $n('uq_slug') . ' (' . $n('slug') . '),KEY ' . $n('idx_state') . ' (' . $n('state') . ',' . $n('ordering') . '),KEY ' . $n('idx_user') . ' (' . $n('user_id') . ')',
+            // the values are text in the same format as the event type (null = the service's own value), so one reader serves both
+            'service_operator' => $n('service_id') . ' INT UNSIGNED NOT NULL,' . $n('operator_id') . ' INT UNSIGNED NOT NULL,' . $n('duration') . ' VARCHAR(6) NULL,'
+                . $n('buffer_before') . ' VARCHAR(6) NULL,' . $n('buffer_after') . ' VARCHAR(6) NULL,' . $n('price_amount') . ' VARCHAR(30) NULL,' . $n('price_currency') . ' VARCHAR(3) NULL,'
+                . $n('visible') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,'
+                . 'PRIMARY KEY (' . $n('service_id') . ',' . $n('operator_id') . '),KEY ' . $n('idx_operator') . ' (' . $n('operator_id') . ')',
+            'service_resource' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('service_id') . ' INT UNSIGNED NOT NULL,' . $n('resource_type') . ' VARCHAR(20) NULL,'
+                . $n('resource_id') . ' INT UNSIGNED NULL,' . $n('qty') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,'
+                . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_service') . ' (' . $n('service_id') . ')',
+            // minutes are minutes from midnight in the time zone of the location
+            'schedules' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('operator_id') . ' INT UNSIGNED NOT NULL,' . $n('weekday') . ' TINYINT UNSIGNED NOT NULL,'
+                . $n('start_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('end_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('location_id') . ' INT UNSIGNED NULL,' . $n('resource_id') . ' INT UNSIGNED NULL,'
+                . $n('valid_from') . ' DATE NULL,' . $n('valid_to') . ' DATE NULL,'
+                . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_operator_day') . ' (' . $n('operator_id') . ',' . $n('weekday') . ')',
+            'exceptions' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('scope') . " VARCHAR(10) NOT NULL DEFAULT 'site'," . $n('scope_id') . ' INT UNSIGNED NULL,'
+                . $n('date_from') . ' DATE NOT NULL,' . $n('date_to') . ' DATE NOT NULL,' . $n('start_min') . ' SMALLINT UNSIGNED NULL,' . $n('end_min') . ' SMALLINT UNSIGNED NULL,'
+                . $n('kind') . " VARCHAR(8) NOT NULL DEFAULT 'closed'," . $n('location_id') . ' INT UNSIGNED NULL,' . $n('resource_id') . ' INT UNSIGNED NULL,' . $n('note') . ' VARCHAR(255) NULL,'
+                . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_scope') . ' (' . $n('scope') . ',' . $n('scope_id') . ',' . $n('date_from') . ',' . $n('date_to') . ')',
+            'staff' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('user_id') . ' INT UNSIGNED NOT NULL,' . $n('scope') . " VARCHAR(10) NOT NULL DEFAULT 'all',"
+                . $n('scope_id') . ' INT UNSIGNED NULL,' . $n('level') . " VARCHAR(8) NOT NULL DEFAULT 'view',"
+                . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_user') . ' (' . $n('user_id') . ')',
+        ];
+        foreach ($tables as $name => $body) {
+            try {
+                $db->setQuery('CREATE TABLE IF NOT EXISTS ' . $n('#__webgbooking_' . $name) . ' (' . $body . $std)->execute();
+            } catch (\Throwable $e) {
+                $problems[] = 'table ' . $name . ': ' . $e->getMessage();
+            }
+        }
+
+        // the event type is the service: same table, same name, four new columns
+        $svcCols = [
+            'kind'     => "VARCHAR(12) NOT NULL DEFAULT 'appointment'",
+            'grid_step' => 'VARCHAR(6) NULL',
+            'any_mode' => 'VARCHAR(8) NULL',
+            'category' => 'VARCHAR(120) NULL',
+        ];
+        foreach ($svcCols as $name => $def) {
+            try {
+                $has = $db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_eventtypes') . ' LIKE ' . $db->quote($name))->loadResult();
+                if (!$has) {
+                    $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_eventtypes') . ' ADD COLUMN ' . $n($name) . ' ' . $def)->execute();
+                }
+            } catch (\Throwable $e) {
+                $problems[] = 'eventtypes column ' . $name . ': ' . $e->getMessage();
+            }
+        }
     }
 
     /**
