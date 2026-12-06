@@ -31,6 +31,8 @@ use Joomla\Event\DispatcherInterface;
 use Joomla\Event\Event;
 use Joomla\Event\Priority;
 use Joomla\Event\SubscriberInterface;
+use WebG\Plugin\System\Webgbooking\Availability\Candidate;
+use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Booking\DirectPage;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
 use WebG\Plugin\System\Webgbooking\Booking\FooterText;
@@ -44,7 +46,7 @@ use WebG\Plugin\System\Webgbooking\Service\Events;
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
-    public const ASSET_VER = '0.37.0-dev1';
+    public const ASSET_VER = '0.37.0-dev2';
 
     protected $autoloadLanguage = true;
 
@@ -280,8 +282,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $vnow  = (new \DateTime('now', $vtz))->getTimestamp();
             $vnext = (new \DateTime($date . ' 00:00:00', $vtz))->modify('+1 day')->format('Y-m-d');
             $cfg   = $this->slotConfig($ev);
-            $busy  = $this->googleBusy($date, $vnext, $vtz, false); // fresh network call BEFORE taking the lock
-            if ($busy === null) {
+            // who can take it (one operator = the single calendar of always), and what each of them has busy, fresh, BEFORE taking the lock
+            $serviceId = (int) ($actions['etype'] ?? 0);
+            $cands     = array_slice($this->planCands($serviceId, $date), 0, 3);
+            $busyBy    = $this->candBusy($cands, $date, $vnext, $vtz, false);
+            if ($busyBy === null) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
 
@@ -337,21 +342,37 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $rem['root'] = Uri::root();
             $startTs = (new \DateTime($date . ' ' . $time . ':00', $vtz))->getTimestamp();
 
-            // Re-validate the slot server-side and insert it under a per-day lock: working rules + Google busy
-            // + every existing booking (with ITS duration and buffers) + insert are one atomic step, so two
-            // visitors can never get the same (or an overlapping) slot (TOCTOU / double booking).
-            $lockName = $this->lockName($db, $date);
-            if (!$this->acquireLock($db, $lockName)) {
-                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_SLOT_TAKEN')]);
+            // Re-validate the slot server-side and insert it under a lock per operator and day: working rules + Google busy
+            // + every existing booking of that operator (with ITS duration and buffers) + insert are one atomic step, so two
+            // visitors can never get the same (or an overlapping) slot (TOCTOU / double booking). Two operators do not wait for each other.
+            // With several candidates ("any") the first one that is still free at that time is taken, at most three are tried.
+            $chosen = null;
+            $locks  = [];
+            foreach ($cands as $ci => $cand) {
+                $names = $this->candLocks($db, $date, (int) $cand['id']);
+                // the last (or only) candidate is waited for as long as always; one that is not the last only briefly, the next may be free
+                if (!Planner::acquire($db, $names, $ci === \count($cands) - 1 ? Planner::LOCK_WAIT : 1)) {
+                    continue;
+                }
+                try {
+                    $free = \in_array($time, $this->computeDay($date, $vtz, $busyBy[$cand['key']], $vnow, $cfg, $this->localBookings($date, $vnext, $vtz, 0, (int) $cand['id']), $cand['key']), true);
+                } catch (\Throwable $e) {
+                    Planner::release($db, $names);
+                    throw $e;
+                }
+                if ($free) {
+                    $chosen = $cand;
+                    $locks  = $names;
+                    break;
+                }
+                Planner::release($db, $names);
             }
 
             $row     = null;
             $taken   = false;
             $refusal = null;
             try {
-                $vslots = $this->computeDay($date, $vtz, $busy, $vnow, $cfg, $this->localBookings($date, $vnext, $vtz));
-
-                if (!\in_array($time, $vslots, true)) {
+                if ($chosen === null) {
                     $taken = true;
                 } else {
                     $row = (object) [
@@ -410,16 +431,41 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         $row->currency       = strtoupper(substr((string) ($price['cur'] ?? 'EUR'), 0, 3));
                         $row->hold_until     = Factory::getDate('+' . $this->holdMinutes() . ' minutes')->toSql();
                     }
+                    // who, where and when in absolute time (the columns of 0.37.0), always written together with the local date and time
+                    if ((int) $chosen['id'] > 0 && Planner::hasColumn($db, 'operator_id')) {
+                        $row->operator_id = (int) $chosen['id'];
+                    }
+                    $locId = Planner::defaultLocationId($db);
+                    if ($locId > 0 && Planner::hasColumn($db, 'location_id')) {
+                        $row->location_id = $locId;
+                    }
+                    if ($serviceId > 0 && Planner::hasColumn($db, 'service_id')) {
+                        $row->service_id = $serviceId;
+                    }
+                    if (Planner::hasColumn($db, 'origin')) {
+                        $row->origin = 'web';
+                    }
+                    foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $ev['dur']) as $col => $val) {
+                        $row->$col = $val;
+                    }
                     // the packages may refuse (message) or fill operator / location / resource of the new row
                     $refusal = Events::beforeBook($row, $date, $time);
                     if ($refusal !== null) {
                         $row = null;
                     } else {
-                        $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                        // a package may have given the booking another operator or a resource: their locks too, before the INSERT
+                        $more = array_values(array_diff($this->candLocks($db, $date, (int) ($row->operator_id ?? 0), (int) ($row->resource_id ?? 0)), $locks));
+                        if ($more && !Planner::acquire($db, $more)) {
+                            $row   = null;
+                            $taken = true;
+                        } else {
+                            $locks = array_merge($locks, $more);
+                            $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                        }
                     }
                 }
             } finally {
-                $this->releaseLock($db, $lockName);
+                Planner::release($db, $locks);
             }
 
             if ($refusal !== null) {
@@ -514,7 +560,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                             $cfg = WidgetConfig::eventCfg(EventTypes::props($row)) + $cfg;
                         }
 
-                        return $this->resolveEvent($cfg);
+                        $ev = $this->resolveEvent($cfg);
+                        if (!empty($cfg['et'])) {
+                            $ev['svc'] = (int) $cfg['et']; // the service, for the operators who can take it (not part of the signed token)
+                        }
+
+                        return $ev;
                     }
                 }
             }
@@ -883,6 +934,72 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return 'wgb:' . substr(md5((string) $this->getApplication()->get('db') . '|' . $db->getPrefix() . '|' . $date), 0, 24);
     }
 
+    /**
+     * Who can take a booking of this service, in the order they are tried: the candidates of the planner. One operator (every site
+     * that has not configured more) gives the single candidate "site", exactly the calendar of before.
+     *
+     * @return  list<array{id:int,key:string,cal:?array}>
+     */
+    private function planCands(int $serviceId, string $date = ''): array
+    {
+        try {
+            $db    = Factory::getContainer()->get(DatabaseInterface::class);
+            $cands = Planner::candidates(Planner::operators($db, $serviceId));
+            if (\count($cands) > 1 && $serviceId > 0) {
+                $row   = EventTypes::get($serviceId);
+                $cands = Planner::order($db, $cands, (string) ($row->any_mode ?? 'first'), $date);
+            }
+
+            return $cands;
+        } catch (\Throwable $e) {
+            return [['id' => 0, 'key' => 'site', 'cal' => null]];
+        }
+    }
+
+    /** The candidate of a stored booking (its operator, a booking from before the migration is the default operator's). */
+    private function candOfRow($db, object $row): array
+    {
+        $id = Planner::operatorOfRow($db, $row);
+        foreach (Planner::candidates(Planner::operators($db, (int) ($row->service_id ?? 0))) as $c) {
+            if ((int) $c['id'] === $id) {
+                return $c;
+            }
+        }
+
+        return Planner::candidateOfId($db, $id);
+    }
+
+    /** Names of the locks a booking of this operator (and resource) needs on this day, sorted. */
+    private function candLocks($db, string $date, int $operatorId, int $resourceId = 0): array
+    {
+        return Planner::lockNames((string) $this->getApplication()->get('db') . '|' . $db->getPrefix(), $date, $operatorId, $resourceId);
+    }
+
+    /**
+     * What each candidate has busy in Google, by candidate key. One call per different set of calendars (every operator that reads the
+     * calendars of the Google row shares one call). null = a calendar could not be read: nobody is offered (fail closed).
+     *
+     * @return  array<string,array>|null
+     */
+    private function candBusy(array $cands, string $from, string $toExclusive, \DateTimeZone $tz, bool $cache): ?array
+    {
+        $by   = [];
+        $memo = [];
+        foreach ($cands as $c) {
+            $k = (string) json_encode($c['cal']);
+            if (!isset($memo[$k])) {
+                $b = $this->googleBusy($from, $toExclusive, $tz, $cache, $c['cal']);
+                if ($b === null) {
+                    return null;
+                }
+                $memo[$k] = $b;
+            }
+            $by[$c['key']] = $memo[$k];
+        }
+
+        return $by;
+    }
+
     /** Named lock (MySQL/MariaDB GET_LOCK). On other drivers there is no lock and we proceed (best effort). */
     private function acquireLock($db, string $name): bool
     {
@@ -1049,26 +1166,16 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /**
      * Existing, non-cancelled bookings around [from, toExclusive) as [startTs, endTs, bufferBeforeSec, bufferAfterSec].
      * Each one blocks overlapping slots using ITS OWN duration and buffers, so events of different length coexist.
+     * $operatorId > 0: only the bookings of that operator (and the ones with no operator at all); 0: every booking.
      */
-    private function localBookings(string $from, string $toExclusive, \DateTimeZone $tz, int $excludeId = 0): array
+    private function localBookings(string $from, string $toExclusive, \DateTimeZone $tz, int $excludeId = 0, int $operatorId = 0): array
     {
         try {
             $db   = Factory::getContainer()->get(DatabaseInterface::class);
-            $lo   = (new \DateTime($from . ' 00:00:00', $tz))->modify('-1 day')->format('Y-m-d');
-            $hi   = (new \DateTime($toExclusive . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
-            $rows = $db->setQuery(
-                $db->getQuery(true)
-                    ->select('*')
-                    ->from($db->quoteName('#__webgbooking_bookings'))
-                    ->where($db->quoteName('status') . ' NOT IN (' . $db->quote('cancelled') . ',' . $db->quote('expired') . ',' . $db->quote('needs_review') . ')')
-                    // an unpaid hold blocks the slot only while it has not lapsed
-                    ->where('(' . $db->quoteName('status') . ' != ' . $db->quote('awaiting_payment') . ' OR ' . $db->quoteName('hold_until') . ' >= ' . $db->quote(Factory::getDate()->toSql()) . ')')
-                    ->where($db->quoteName('booking_date') . ' >= ' . $db->quote($lo))
-                    ->where($db->quoteName('booking_date') . ' <= ' . $db->quote($hi))
-            )->loadObjectList();
+            $rows = Planner::bookingRows($db, $from, $toExclusive, $tz, Factory::getDate()->toSql(), $operatorId);
 
             $out = [];
-            foreach ($rows ?: [] as $r) {
+            foreach ($rows as $r) {
                 if ($excludeId > 0 && (int) $r->id === $excludeId) {
                     continue;
                 }
@@ -1735,8 +1842,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $outcome    = 'confirmed';
         $why        = '';
 
-        $lockName = $this->lockName($db, $row->booking_date);
-        if (!$this->acquireLock($db, $lockName)) {
+        $cand  = $this->candOfRow($db, $row);
+        $locks = $this->candLocks($db, (string) $row->booking_date, (int) $cand['id'], (int) ($row->resource_id ?? 0));
+        if (!Planner::acquire($db, $locks)) {
             return 'busy';
         }
         try {
@@ -1749,12 +1857,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $cfg['notice'] = 0; // only conflicts matter here, the customer already paid for this slot
                 $cfg['window'] = 3650;
                 $cfg['days']   = [0, 1, 2, 3, 4, 5, 6];
-                $busy = $this->googleBusy($row->booking_date, $next, $tz, false);
+                $busy = $this->googleBusy($row->booking_date, $next, $tz, false, $cand['cal']);
                 if ($busy === null) {
                     $outcome = 'review'; // cannot prove the slot is free: a person decides
                     $why     = 'unknown';
                 } else {
-                    $slots = $this->computeDay($row->booking_date, $tz, $busy, 0, $cfg, $this->localBookings($row->booking_date, $next, $tz, (int) $row->id));
+                    $slots = $this->computeDay($row->booking_date, $tz, $busy, 0, $cfg, $this->localBookings($row->booking_date, $next, $tz, (int) $row->id, (int) $cand['id']), $cand['key']);
                     if (!\in_array($row->booking_time, $slots, true)) {
                         $outcome = 'review';
                         $why     = 'slot';
@@ -1781,6 +1889,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (\is_array($plan)) {
                 $set[] = $db->quoteName('reminders_sent') . ' = ' . $db->quote((string) json_encode($this->pastOffsets($plan, $startTs, $nowT)));
             }
+            // a hold made before the upgrade has no absolute start yet: written now, with the same arithmetic as the migration
+            if (empty($row->start_utc)) {
+                foreach (Planner::utcRange($db, (string) $row->booking_date, (string) $row->booking_time, $tz, $this->rowDuration($row)) as $col => $val) {
+                    $set[] = $db->quoteName($col) . ' = ' . $db->quote($val);
+                }
+            }
             $db->setQuery(
                 $db->getQuery(true)
                     ->update($db->quoteName('#__webgbooking_bookings'))
@@ -1791,7 +1905,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             )->execute();
             $claimed = (int) $db->getAffectedRows() === 1;
         } finally {
-            $this->releaseLock($db, $lockName);
+            Planner::release($db, $locks);
         }
 
         if (!$claimed) {
@@ -5617,12 +5731,29 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** Available "HH:MM" slots for one day, given pre-fetched busy intervals. */
-    private function computeDay(string $dayStr, \DateTimeZone $tz, array $busy, int $now, array $c, array $local = []): array
+    private function computeDay(string $dayStr, \DateTimeZone $tz, array $busy, int $now, array $c, array $local = [], string $key = 'site'): array
     {
-        // One candidate (the site calendar) with one window (the working hours): the pure engine does the rest.
+        return $this->engineDay($dayStr, $tz, $now, $c, [$key => $this->dayCandidate($dayStr, $tz, $c, $busy, $local)])[$key] ?? [];
+    }
+
+    /** One candidate with one window (the working hours of the site): its busy times and its bookings. */
+    private function dayCandidate(string $dayStr, \DateTimeZone $tz, array $c, array $busy, array $local): Candidate
+    {
         $win = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($c['start'], 60), $c['start'] % 60), $tz))->getTimestamp(),
                 (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $c['end'] . ' minutes')->getTimestamp(),
                 (int) $c['start'], (int) $c['end']];
+
+        return new Candidate([$win], $busy, $local, 1);
+    }
+
+    /**
+     * The pure engine for the candidates of one day: slots by candidate key, after the packages had their say.
+     *
+     * @param   array<string,Candidate>  $cmap
+     * @return  array<string,string[]>
+     */
+    private function engineDay(string $dayStr, \DateTimeZone $tz, int $now, array $c, array $cmap): array
+    {
         $in = new \WebG\Plugin\System\Webgbooking\Availability\DayInput(
             $dayStr,
             $tz,
@@ -5635,10 +5766,39 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             (int) $c['window'],
             $c['days'],
             // the packages may remove or reorder candidates (no listener: the list stays as it is)
-            Events::candidates($dayStr, ['site' => new \WebG\Plugin\System\Webgbooking\Availability\Candidate([$win], $busy, $local, 1)])
+            Events::candidates($dayStr, $cmap)
         );
 
-        return Events::slotsFilter($dayStr, \WebG\Plugin\System\Webgbooking\Availability\Engine::slots($in))['site'] ?? [];
+        return Events::slotsFilter($dayStr, \WebG\Plugin\System\Webgbooking\Availability\Engine::slots($in));
+    }
+
+    /** What the visitor is offered when several candidates can take the booking: any time at which at least one is free. One candidate: its list as it is. */
+    private function unionSlots(array $by): array
+    {
+        if (\count($by) === 1) {
+            return array_values((array) reset($by));
+        }
+        $all = [];
+        foreach ($by as $slots) {
+            foreach ((array) $slots as $t) {
+                $all[$t] = true;
+            }
+        }
+        $times = array_map('strval', array_keys($all));
+        sort($times, SORT_STRING);
+
+        return $times;
+    }
+
+    /** Slots of one day for the candidates of a service, from the busy times and bookings already read. */
+    private function candSlots(string $dayStr, \DateTimeZone $tz, int $now, array $c, array $cands, array $busyBy, array $localBy): array
+    {
+        $cmap = [];
+        foreach ($cands as $cand) {
+            $cmap[$cand['key']] = $this->dayCandidate($dayStr, $tz, $c, $busyBy[$cand['key']] ?? [], $localBy[$cand['key']] ?? []);
+        }
+
+        return $this->unionSlots($this->engineDay($dayStr, $tz, $now, $c, $cmap));
     }
 
     /** Slots for a single day (used as a fallback by the widget). */
@@ -5652,12 +5812,17 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $tz   = new \DateTimeZone($this->siteTz());
             $now  = (new \DateTime('now', $tz))->getTimestamp();
             $next = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
-            $busy = $this->googleBusy($date, $next, $tz);
-            if ($busy === null) {
+            $cands  = $this->planCands((int) ($ev['svc'] ?? 0), $date);
+            $busyBy = $this->candBusy($cands, $date, $next, $tz, true);
+            if ($busyBy === null) {
                 $this->respond(['slots' => [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
+            $localBy = [];
+            foreach ($cands as $cand) {
+                $localBy[$cand['key']] = $this->localBookings($date, $next, $tz, 0, (int) $cand['id']);
+            }
 
-            $this->respond(['slots' => $this->computeDay($date, $tz, $busy, $now, $this->slotConfig($ev), $this->localBookings($date, $next, $tz))]);
+            $this->respond(['slots' => $this->candSlots($date, $tz, $now, $this->slotConfig($ev), $cands, $busyBy, $localBy)]);
         } catch (\Throwable $e) {
             $this->respond(['slots' => []]);
         }
@@ -5689,11 +5854,15 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             $busyTo = (clone $last)->modify('+1 day')->format('Y-m-d');
-            $busy   = $this->googleBusy($cur->format('Y-m-d'), $busyTo, $tz);
-            if ($busy === null) {
+            $cands  = $this->planCands((int) ($ev['svc'] ?? 0), $cur->format('Y-m-d'));
+            $busyBy = $this->candBusy($cands, $cur->format('Y-m-d'), $busyTo, $tz, true);
+            if ($busyBy === null) {
                 $this->respond(['days' => (object) [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
-            $local  = $this->localBookings($cur->format('Y-m-d'), $busyTo, $tz);
+            $localBy = [];
+            foreach ($cands as $cand) {
+                $localBy[$cand['key']] = $this->localBookings($cur->format('Y-m-d'), $busyTo, $tz, 0, (int) $cand['id']);
+            }
 
             $days = [];
 
@@ -5702,7 +5871,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $dayStr = $cur->format('Y-m-d');
 
                 if ($dts + 86400 > $now && $dts <= $maxTs && \in_array((int) $cur->format('w'), $c['days'], true)) {
-                    $slots = $this->computeDay($dayStr, $tz, $busy, $now, $c, $local);
+                    $slots = $this->candSlots($dayStr, $tz, $now, $c, $cands, $busyBy, $localBy);
                     if ($slots) {
                         $days[$dayStr] = $slots;
                     }
@@ -5826,7 +5995,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * timeout, API error): callers must then fail CLOSED (offer nothing) instead of treating the calendar as empty.
      * A short cache (90 s per range) spares the Google quota; $cache=false forces a fresh read (used to confirm a booking).
      */
-    private function googleBusy(string $from, string $toExclusive, \DateTimeZone $tz, bool $cache = true): ?array
+    private function googleBusy(string $from, string $toExclusive, \DateTimeZone $tz, bool $cache = true, ?array $calendars = null): ?array
     {
         try {
             $db = Factory::getContainer()->get(DatabaseInterface::class);
@@ -5840,6 +6009,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             $reads = json_decode((string) ($g->read_calendars ?? ''), true);
             $reads = \is_array($reads) && $reads ? $reads : [$g->calendar_id ?: 'primary'];
+            if ($calendars) {
+                $reads = array_values($calendars); // the operator's own calendars (null = those of the Google row, as always)
+            }
             $ckey  = 'fb:' . md5($from . '|' . $toExclusive . '|' . $tz->getName() . '|' . implode(',', $reads));
 
             if ($cache) {
@@ -6271,7 +6443,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
 
         $db       = Factory::getContainer()->get(DatabaseInterface::class);
-        $lockName = $this->lockName($db, $date);
+        $cand     = $this->candOfRow($db, $row);
+        $locks    = $this->candLocks($db, $date, (int) $cand['id'], (int) ($row->resource_id ?? 0));
         $locked   = false;
         $slotOk   = false;
         $prevDate = (string) $row->booking_date;
@@ -6281,7 +6454,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $tz   = new \DateTimeZone($this->siteTz());
             $now  = (new \DateTime('now', $tz))->getTimestamp();
             $next = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
-            $busy = $this->googleBusy($date, $next, $tz, false);
+            $busy = $this->googleBusy($date, $next, $tz, false, $cand['cal']);
             if ($busy === null) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
@@ -6295,13 +6468,13 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $busy     = array_values(array_filter($busy, fn($b) => !($b[0] === $oldStart && $b[1] === $oldEnd)));
             }
 
-            $locked = $this->acquireLock($db, $lockName);
+            $locked = Planner::acquire($db, $locks);
             if (!$locked) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')]);
             }
 
             try {
-                $slots = $this->computeDay($date, $tz, $busy, $now, $this->slotConfig($ev), $this->localBookings($date, $next, $tz, (int) $row->id));
+                $slots = $this->computeDay($date, $tz, $busy, $now, $this->slotConfig($ev), $this->localBookings($date, $next, $tz, (int) $row->id, (int) $cand['id']), $cand['key']);
                 $slotOk = \in_array($time, $slots, true);
 
                 if ($slotOk) {
@@ -6315,6 +6488,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         'updated'      => Factory::getDate()->toSql(),
                         'seq'          => $seq,
                     ];
+                    // the absolute start and end move with the local date and time
+                    foreach (Planner::utcRange($db, $date, $time, $tz, $this->rowDuration($row)) as $col => $val) {
+                        $changes->$col = $val;
+                    }
                     if ($custTz !== '') {
                         $changes->customer_tz = $custTz;
                         $row->customer_tz     = $custTz;
@@ -6329,7 +6506,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     $row->seq          = $seq;
                 }
             } finally {
-                $this->releaseLock($db, $lockName);
+                if ($locked) {
+                    Planner::release($db, $locks);
+                }
             }
 
             if (!$slotOk) {

@@ -1,0 +1,374 @@
+<?php
+
+/**
+ * @package     WebG Booking
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later; see LICENSE
+ */
+
+namespace WebG\Plugin\System\Webgbooking\Availability;
+
+\defined('_JEXEC') or die;
+
+use Joomla\Database\DatabaseInterface;
+
+/**
+ * The part of the availability that knows the database: who can take a booking (the candidates), which bookings and which Google
+ * calendars belong to each of them, which named locks a booking needs, and the absolute start and end written with every booking.
+ * The pure arithmetic stays in {@see Engine}.
+ *
+ * With one operator (webg.it and every site that has not configured anything) this does exactly what the plugin did before:
+ * one candidate with the key "site", the Google calendars of the single Google row, every booking counts, and the lock is one
+ * per day (the key of the only operator and the date).
+ *
+ * Nothing here ever throws into a booking: a database that lacks the 0.37.0 tables or columns (a migration that failed) gives the
+ * old behaviour, not an error.
+ */
+final class Planner
+{
+    /** Waiting time of one named lock, seconds (it was 8 before the lock became per key). */
+    public const LOCK_WAIT = 8;
+
+    /** Columns of `#__webgbooking_bookings` that the 0.37.0 schema adds (cached per request). */
+    private static ?array $bookingColumns = null;
+
+    /** Operators already read, by service (cached per request). */
+    private static array $operatorCache = [];
+
+    /** The default operator (cached per request); false = looked up and none. */
+    private static $defaultOp = null;
+
+    private static $defaultLoc = null;
+
+    /** Forget what was read (the tests and a request that changes the structure). */
+    public static function reset(): void
+    {
+        self::$bookingColumns = null;
+        self::$operatorCache  = [];
+        self::$defaultOp      = null;
+        self::$defaultLoc     = null;
+    }
+
+    /** Does the bookings table have this column (so the planner can write it)? */
+    public static function hasColumn(DatabaseInterface $db, string $column): bool
+    {
+        if (self::$bookingColumns === null) {
+            try {
+                self::$bookingColumns = array_keys($db->getTableColumns('#__webgbooking_bookings'));
+            } catch (\Throwable $e) {
+                self::$bookingColumns = [];
+            }
+        }
+
+        return \in_array($column, self::$bookingColumns, true);
+    }
+
+    /** The operator who takes every booking nobody else is asked for (is_default = 1), or null if there is no operator table. */
+    public static function defaultOperator(DatabaseInterface $db): ?object
+    {
+        if (self::$defaultOp === null) {
+            self::$defaultOp = false;
+            try {
+                $o = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_operators') . ' WHERE ' . $db->quoteName('is_default') . ' = 1 ORDER BY ' . $db->quoteName('id'), 0, 1)->loadObject();
+                self::$defaultOp = $o ?: false;
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return self::$defaultOp ?: null;
+    }
+
+    public static function defaultLocationId(DatabaseInterface $db): int
+    {
+        if (self::$defaultLoc === null) {
+            self::$defaultLoc = 0;
+            try {
+                self::$defaultLoc = (int) $db->setQuery('SELECT ' . $db->quoteName('id') . ' FROM ' . $db->quoteName('#__webgbooking_locations') . ' WHERE ' . $db->quoteName('is_default') . ' = 1 ORDER BY ' . $db->quoteName('id'), 0, 1)->loadResult();
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return self::$defaultLoc;
+    }
+
+    /**
+     * The operators who can take a booking of this service, in the order they are tried. A service with no row in service_operator
+     * (and every hand-made event, service 0) is taken by the default operator alone. Inactive operators and rows hidden
+     * (visible = 0) are never candidates. Empty list = no operator table: the single calendar of before.
+     *
+     * @return  list<object>
+     */
+    public static function operators(DatabaseInterface $db, int $serviceId): array
+    {
+        if (isset(self::$operatorCache[$serviceId])) {
+            return self::$operatorCache[$serviceId];
+        }
+        $out = [];
+        try {
+            $def = self::defaultOperator($db);
+            if ($def !== null) {
+                $out = [$def];
+                if ($serviceId > 0) {
+                    $rows = $db->setQuery(
+                        'SELECT o.* FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
+                        . ' JOIN ' . $db->quoteName('#__webgbooking_operators', 'o') . ' ON o.' . $db->quoteName('id') . ' = so.' . $db->quoteName('operator_id')
+                        . ' WHERE so.' . $db->quoteName('service_id') . ' = ' . $serviceId . ' AND so.' . $db->quoteName('visible') . ' = 1 AND o.' . $db->quoteName('state') . ' = 1'
+                        . ' ORDER BY so.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('id')
+                    )->loadObjectList();
+                    if ($rows) {
+                        $out = $rows;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            $out = [];
+        }
+
+        return self::$operatorCache[$serviceId] = $out;
+    }
+
+    /**
+     * What the plugin works with for one operator: its id, the key of its candidate and the Google calendars it reads (null = those of the
+     * single Google row). One candidate keeps the key "site" (the key the packages have always seen); several are "op:<id>".
+     *
+     * @param   list<object>  $operators
+     * @return  list<array{id:int,key:string,cal:?array}>
+     */
+    public static function candidates(array $operators): array
+    {
+        if (!$operators) {
+            return [['id' => 0, 'key' => 'site', 'cal' => null]];
+        }
+        $solo = \count($operators) === 1;
+        $out  = [];
+        foreach ($operators as $o) {
+            $out[] = ['id' => (int) $o->id, 'key' => $solo ? 'site' : 'op:' . (int) $o->id, 'cal' => self::readCalendars($o)];
+        }
+
+        return $out;
+    }
+
+    /** The calendars an operator reads for busy times: its own list, or null for "those of the Google row". */
+    public static function readCalendars(object $operator): ?array
+    {
+        $a = json_decode((string) ($operator->google_read_calendars ?? ''), true);
+        if (!\is_array($a)) {
+            return null;
+        }
+        $a = array_values(array_unique(array_filter(array_map(static fn($v) => trim((string) $v), $a), static fn($v) => $v !== '')));
+
+        return $a ?: null;
+    }
+
+    /** The operator a stored booking belongs to (a booking from before the migration, with no operator, is the default one's). 0 = single calendar. */
+    public static function operatorOfRow(DatabaseInterface $db, object $row): int
+    {
+        $id = (int) ($row->operator_id ?? 0);
+        if ($id > 0) {
+            return $id;
+        }
+        $d = self::defaultOperator($db);
+
+        return $d !== null ? (int) $d->id : 0;
+    }
+
+    /** Candidate data of one operator by id (calendars), for a booking that already has one. */
+    public static function candidateOfId(DatabaseInterface $db, int $operatorId): array
+    {
+        if ($operatorId <= 0) {
+            return ['id' => 0, 'key' => 'site', 'cal' => null];
+        }
+        try {
+            $o = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_operators') . ' WHERE ' . $db->quoteName('id') . ' = ' . $operatorId)->loadObject();
+            if ($o) {
+                return ['id' => $operatorId, 'key' => 'op:' . $operatorId, 'cal' => self::readCalendars($o)];
+            }
+        } catch (\Throwable $e) {
+        }
+
+        return ['id' => $operatorId, 'key' => 'op:' . $operatorId, 'cal' => null];
+    }
+
+    /**
+     * Put the candidates in the order they are tried when the visitor does not choose ("any"): first = the order of the service,
+     * round = the one assigned longest ago, least = the one with fewer bookings that day. Anything else, or any failure, keeps the order.
+     *
+     * @param   list<array{id:int,key:string,cal:?array}>  $cands
+     * @return  list<array{id:int,key:string,cal:?array}>
+     */
+    public static function order(DatabaseInterface $db, array $cands, string $mode, string $date): array
+    {
+        if (\count($cands) < 2 || !\in_array($mode, ['round', 'least'], true)) {
+            return $cands;
+        }
+        try {
+            $ids  = array_map(static fn($c) => (int) $c['id'], $cands);
+            $in   = implode(',', $ids);
+            $b    = $db->quoteName('#__webgbooking_bookings');
+            $live = $db->quoteName('status') . ' NOT IN (' . $db->quote('cancelled') . ',' . $db->quote('expired') . ')';
+            if ($mode === 'round') {
+                $rows  = $db->setQuery('SELECT ' . $db->quoteName('operator_id') . ' AS k, MAX(' . $db->quoteName('created') . ') AS v FROM ' . $b . ' WHERE ' . $live . ' AND ' . $db->quoteName('operator_id') . ' IN (' . $in . ') GROUP BY ' . $db->quoteName('operator_id'))->loadObjectList();
+            } else {
+                $rows  = $db->setQuery('SELECT ' . $db->quoteName('operator_id') . ' AS k, COUNT(*) AS v FROM ' . $b . ' WHERE ' . $live . ' AND ' . $db->quoteName('booking_date') . ' = ' . $db->quote($date) . ' AND ' . $db->quoteName('operator_id') . ' IN (' . $in . ') GROUP BY ' . $db->quoteName('operator_id'))->loadObjectList();
+            }
+            $score = [];
+            foreach ($rows as $r) {
+                $score[(int) $r->k] = $r->v;
+            }
+            $pos = 0;
+            $idx = [];
+            foreach ($cands as $c) {
+                $idx[(int) $c['id']] = $pos++;
+            }
+            usort($cands, static function ($a, $b) use ($score, $idx, $mode) {
+                $x = $score[(int) $a['id']] ?? ($mode === 'round' ? '' : 0);
+                $y = $score[(int) $b['id']] ?? ($mode === 'round' ? '' : 0);
+                $c = $mode === 'round' ? strcmp((string) $x, (string) $y) : ((int) $x <=> (int) $y);
+
+                return $c !== 0 ? $c : $idx[(int) $a['id']] <=> $idx[(int) $b['id']];
+            });
+        } catch (\Throwable $e) {
+        }
+
+        return $cands;
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Bookings of one operator
+    // ------------------------------------------------------------------------------------------------
+
+    /**
+     * The bookings that can block a slot between two days (the day before and the day after are read too, for the buffers and the
+     * events that cross midnight), with the same filters the plugin always had: not cancelled, not expired, not waiting for a review,
+     * an unpaid hold only while it has not lapsed. $operatorId > 0 keeps the ones of that operator and the ones with no operator at
+     * all (never migrated, they belong to the default operator and block the others too, which is the safe side); 0 = every booking.
+     *
+     * @return  list<object>
+     */
+    public static function bookingRows(DatabaseInterface $db, string $from, string $toExclusive, \DateTimeZone $tz, string $nowSql, int $operatorId = 0): array
+    {
+        $lo = (new \DateTime($from . ' 00:00:00', $tz))->modify('-1 day')->format('Y-m-d');
+        $hi = (new \DateTime($toExclusive . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
+        $q  = $db->getQuery(true)
+            ->select('*')
+            ->from($db->quoteName('#__webgbooking_bookings'))
+            ->where($db->quoteName('status') . ' NOT IN (' . $db->quote('cancelled') . ',' . $db->quote('expired') . ',' . $db->quote('needs_review') . ')')
+            // an unpaid hold blocks the slot only while it has not lapsed
+            ->where('(' . $db->quoteName('status') . ' != ' . $db->quote('awaiting_payment') . ' OR ' . $db->quoteName('hold_until') . ' >= ' . $db->quote($nowSql) . ')')
+            ->where($db->quoteName('booking_date') . ' >= ' . $db->quote($lo))
+            ->where($db->quoteName('booking_date') . ' <= ' . $db->quote($hi));
+        if ($operatorId > 0 && self::hasColumn($db, 'operator_id')) {
+            $q->where('(' . $db->quoteName('operator_id') . ' = ' . $operatorId . ' OR ' . $db->quoteName('operator_id') . ' IS NULL)');
+        }
+
+        return $db->setQuery($q)->loadObjectList() ?: [];
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Named locks, one per key and day
+    // ------------------------------------------------------------------------------------------------
+
+    /** The key of a lock: "op:<id>:<date>" or "res:<id>:<date>". */
+    public static function lockKey(string $kind, int $id, string $date): string
+    {
+        return $kind . ':' . $id . ':' . $date;
+    }
+
+    /**
+     * The lock names a booking needs: its operator and its resource, for the day. Sorted, so two bookings that need the same two keys
+     * always take them in the same order and can never wait for each other. $salt keeps the names apart between sites on one server.
+     *
+     * @return  list<string>
+     */
+    public static function lockNames(string $salt, string $date, int $operatorId, int $resourceId = 0): array
+    {
+        $keys = [];
+        // no operator table: the key of "the site", which is one lock per day as before
+        $keys[] = self::lockKey('op', max(0, $operatorId), $date);
+        if ($resourceId > 0) {
+            $keys[] = self::lockKey('res', $resourceId, $date);
+        }
+        sort($keys, SORT_STRING);
+
+        return array_map(static fn($k) => 'wgb:' . substr(md5($salt . '|' . $k), 0, 24), $keys);
+    }
+
+    private static function mysql(DatabaseInterface $db): bool
+    {
+        try {
+            return stripos((string) $db->getServerType(), 'mysql') !== false;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * Take every lock, in the order given (already sorted). All or none: if one cannot be had within LOCK_WAIT the ones already
+     * taken are released and false comes back. On a driver without named locks (or if the server cannot say) it proceeds, as before.
+     *
+     * @param   list<string>  $names
+     * @param   int           $wait   seconds to wait for each lock (a candidate who is not the last is waited for briefly: another one may be free)
+     */
+    public static function acquire(DatabaseInterface $db, array $names, int $wait = self::LOCK_WAIT): bool
+    {
+        if (!self::mysql($db)) {
+            return true;
+        }
+        $held = [];
+        foreach ($names as $name) {
+            try {
+                $ok = (int) $db->setQuery('SELECT GET_LOCK(' . $db->quote($name) . ', ' . max(0, $wait) . ')')->loadResult() === 1;
+            } catch (\Throwable $e) {
+                $ok = true; // the lock is a safety net, not a reason to refuse when the server cannot give one
+            }
+            if (!$ok) {
+                self::release($db, $held);
+
+                return false;
+            }
+            $held[] = $name;
+        }
+
+        return true;
+    }
+
+    /** @param list<string> $names */
+    public static function release(DatabaseInterface $db, array $names): void
+    {
+        if (!self::mysql($db)) {
+            return;
+        }
+        foreach (array_reverse($names) as $name) {
+            try {
+                $db->setQuery('SELECT RELEASE_LOCK(' . $db->quote($name) . ')')->loadResult();
+            } catch (\Throwable $e) {
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Absolute start and end
+    // ------------------------------------------------------------------------------------------------
+
+    /**
+     * The columns start_utc and end_utc of a booking: the local date and time in the zone of the site, as UTC, with the elapsed length
+     * (the same arithmetic as the migration, no buffer). Empty when the table does not have them.
+     *
+     * @return  array{start_utc?:string,end_utc?:string}
+     */
+    public static function utcRange(DatabaseInterface $db, string $date, string $time, \DateTimeZone $tz, int $durationMin): array
+    {
+        if (!self::hasColumn($db, 'start_utc') || !self::hasColumn($db, 'end_utc')) {
+            return [];
+        }
+        try {
+            $utc   = new \DateTimeZone('UTC');
+            $start = new \DateTimeImmutable($date . ' ' . $time . ':00', $tz);
+            $end   = $start->setTimestamp($start->getTimestamp() + max(1, $durationMin) * 60);
+
+            return ['start_utc' => $start->setTimezone($utc)->format('Y-m-d H:i:s'), 'end_utc' => $end->setTimezone($utc)->format('Y-m-d H:i:s')];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+}

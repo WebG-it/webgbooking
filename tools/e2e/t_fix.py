@@ -180,7 +180,7 @@ check('F3g a session of another site/product on the same Stripe account stays ig
 r, p5 = tp.start_paid('paid30', D + 3, '09:00', 'lock@example.invalid', name='Lock')
 sid5 = tp.dbrow(p5)['stripe_session_id']; tp.pay_in_mock(sid5)
 import hashlib
-lname = 'wgb:' + hashlib.md5(('joomla|joom_|' + day(D + 3)).encode()).hexdigest()[:24]
+lname = 'wgb:' + hashlib.md5(('joomla|joom_|op:' + sql('SELECT id FROM joom_webgbooking_operators WHERE is_default=1') + ':' + day(D + 3)).encode()).hexdigest()[:24]   # 0.37.0: the lock is per operator and day
 holder = subprocess.Popen(['docker', 'exec', DB, 'mariadb', '-ujoomla', '-pjoomlapw', 'joomla', '-e', "SELECT GET_LOCK('%s',60); SELECT SLEEP(13);" % lname], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 time.sleep(2)
 st, out = tp.webhook(tp.event('checkout.session.completed', sid5))

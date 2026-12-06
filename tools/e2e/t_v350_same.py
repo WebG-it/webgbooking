@@ -71,7 +71,7 @@ def normalise(pages):
             return 'data-wgb="X"'
         body = re.sub(r'data-wgb="([^"]+)"', keep, h)
         body = re.sub(r'wgb-[0-9a-f]{8}', 'wgb-ID', body)
-        body = re.sub(r'\?\d+\.\d+\.\d+', '?V', body)
+        body = re.sub(r'\?\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?', '?V', body)
         out[n] = body
         cfgs[n] = lst
     return out, cfgs

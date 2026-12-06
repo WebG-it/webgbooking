@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0-dev2, 07-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e4-planner`, non pubblicata nell'update server. Si aggiunge alla dev1: il planner per chiave. Prenotazioni, occupato di Google e lock sono ora per operatore e per giorno (con un operatore solo il comportamento e gli orari sono quelli della 0.36.4); ogni prenotazione, anche pagata o spostata, scrive operatore, sede e inizio e fine in UTC. Per chi prenota e per chi gestisce non cambia niente di visibile.
+
 ## 0.37.0-dev1, 06-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
 
 Build di prova del ramo `studio/e3-events`, non pubblicata nell'update server: nessun sito la riceve da "Trova aggiornamenti". Porta un numero suo perche' una build con il codice nuovo non si presenti come 0.36.4. La 0.37.0 vera, con le note complete, la sostituisce: Joomla considera 0.37.0-dev1 piu' vecchia di 0.37.0, quindi l'aggiornamento passa da solo.

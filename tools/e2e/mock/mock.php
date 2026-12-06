@@ -251,6 +251,16 @@ if ($host === 'api.stripe.com') {
 // calendar
 if ($path === '/calendar/v3/freeBusy') {
     $busy = file_exists("$dir/busy.json") ? json_decode(file_get_contents("$dir/busy.json"), true) : [];
+    // 0.37.0: busy.json may also be an object {"<calendar id>": [[start,end],...]}: each requested calendar gets its own list
+    if (is_array($busy) && $busy && !array_is_list($busy)) {
+        $cals = [];
+        foreach ((array) (($json['items'] ?? [])) as $it) {
+            $cid = (string) ($it['id'] ?? '');
+            $cals[$cid] = ['busy' => array_map(fn($b) => ['start' => $b[0], 'end' => $b[1]], (array) ($busy[$cid] ?? []))];
+        }
+        echo json_encode(['calendars' => $cals]);
+        exit;
+    }
     $items = [];
     foreach ((array) $busy as $b) { $items[] = ['start' => $b[0], 'end' => $b[1]]; }
     echo json_encode(['calendars' => ['primary' => ['busy' => $items]]]);
