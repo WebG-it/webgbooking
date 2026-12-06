@@ -12,7 +12,8 @@ namespace WebG\Plugin\System\Webgbooking\Event;
 
 /**
  * "onWebgbookingLicenceStatus": answered by the licence plugin (plan 7). The question is read-only (getPack); the answer is
- * one array: {state: valid|grace|expired|unknown, pack, domain, expires, checked_at, grace_until}. The core validates it
+ * one array: {state: valid|grace|expired|unknown, pack, domain, expires, checked_at, grace_until}, where expires and
+ * checked_at are Unix seconds (integer above zero) or null. The core validates it
  * (Service\Licence) and ignores grace_until. No network call is made while answering.
  */
 final class LicenceStatusEvent extends BookingEvent

@@ -29,7 +29,7 @@ final class Licence
     private static array $cache = [];
 
     /**
-     * @return  array{state:string,pack:string,domain:string,expires:?string,checked_at:?string}
+     * @return  array{state:string,pack:string,domain:string,expires:?int,checked_at:?int}
      */
     public static function status(string $pack): array
     {
@@ -76,10 +76,11 @@ final class Licence
 
     /**
      * The answer of the licence plugin, made safe: a missing or malformed answer is "unknown", "grace" counts as expired,
-     * a "valid" whose expiry date already passed is expired, grace_until is dropped.
+     * a "valid" whose expires (Unix seconds) is before now is expired, a null expires stays valid, expires and checked_at
+     * that are not an integer above zero become null, grace_until is dropped.
      *
      * @param   mixed  $raw
-     * @return  array{state:string,pack:string,domain:string,expires:?string,checked_at:?string}
+     * @return  array{state:string,pack:string,domain:string,expires:?int,checked_at:?int}
      */
     public static function normalise(string $pack, $raw, ?int $now = null): array
     {
@@ -100,14 +101,13 @@ final class Licence
             return $out;
         }
 
-        $date = static function ($v): ?string {
-            return \is_string($v) && $v !== '' && \strlen($v) <= 32 && strtotime($v) !== false ? $v : null;
-        };
+        // expires and checked_at: Unix seconds (an integer above zero) or null; anything else (a string, 0, a float) is null
+        $ts = static fn($v): ?int => \is_int($v) && $v > 0 ? $v : null;
         $out['domain']     = isset($raw['domain']) && \is_string($raw['domain']) ? mb_substr($raw['domain'], 0, 190) : '';
-        $out['expires']    = $date($raw['expires'] ?? null);
-        $out['checked_at'] = $date($raw['checked_at'] ?? null);
+        $out['expires']    = $ts($raw['expires'] ?? null);
+        $out['checked_at'] = $ts($raw['checked_at'] ?? null);
 
-        if ($state === self::VALID && $out['expires'] !== null && strtotime($out['expires']) < ($now ?? time())) {
+        if ($state === self::VALID && $out['expires'] !== null && $out['expires'] < ($now ?? time())) {
             $state = self::EXPIRED;
         }
         $out['state'] = $state;

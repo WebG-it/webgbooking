@@ -234,9 +234,9 @@ check('G1 a package adds a menu entry (an address outside the component is dropp
 cfg_set({})
 
 # ------------------------------------------------------------------ H. Licence, Capabilities
-V = lambda p, **k: dict({'state': 'valid', 'pack': p, 'domain': 'x.test', 'expires': '2099-01-01', 'checked_at': '2026-12-06'}, **k)
+V = lambda p, **k: dict({'state': 'valid', 'pack': p, 'domain': 'x.test', 'expires': 4102444800, 'checked_at': 1796000000}, **k)
 cfg_set({'caps': {'studio': ['operators.multi', 'resources', 'Bad Cap'], 'clinica': ['waitlist']},
-         'licence': {'studio': V('studio'), 'clinica': {'state': 'expired', 'pack': 'clinica', 'expires': '2026-11-01'}}})
+         'licence': {'studio': V('studio'), 'clinica': {'state': 'expired', 'pack': 'clinica', 'expires': 1793000000}}})
 u = unit('caps')
 check('H1 capabilities: only those of a package with a valid licence are on (studio yes, clinica expired no), bad names dropped, the pack off is listed', u.get('all') == ['operators.multi', 'resources'] and u.get('off') == ['clinica'] and u.get('declared', {}).get('clinica') == ['waitlist'] and u.get('limits') == {'operators': None, 'locations': 1, 'resources': None}, u)
 for state, expect in [('grace', 'expired'), ('expired', 'expired'), ('unknown', 'unknown'), ('banana', 'unknown')]:
@@ -245,7 +245,7 @@ for state, expect in [('grace', 'expired'), ('expired', 'expired'), ('unknown', 
     check('H2 state %s is %s and the package is off (no grace, grace_until ignored)' % (state, expect), u.get('state') == expect and u.get('on') is False and 'grace_until' not in u, u)
 cfg_set({'licence': {'studio': V('studio', pack='clinica')}})
 check('H3 an answer for another package is unknown', unit('licence', 'studio').get('state') == 'unknown')
-cfg_set({'licence': {'studio': V('studio', expires='2020-01-01')}})
+cfg_set({'licence': {'studio': V('studio', expires=1577836800)}})
 check('H4 "valid" with an expiry date already past is expired', unit('licence', 'studio').get('state') == 'expired')
 cfg_set({'licence': {'studio': 'rubbish'}})
 check('H5 a malformed answer is unknown', unit('licence', 'studio').get('state') == 'unknown')
@@ -253,8 +253,14 @@ cfg_set({'licence': {'studio': V('studio')}})
 u = unit('licence', 'studio')
 check('H6 valid: on, not read only; public booking keeps going also when off', u.get('state') == 'valid' and u.get('on') is True and u.get('readOnly') is False and u.get('public') is True, u)
 check('H7 a pack name that is not valid is unknown', unit('licence', 'Bad Pack!').get('state') == 'unknown')
-u = unit('normalise', {'pack': 'studio', 'raw': {'state': 'valid', 'expires': '2026-12-01'}, 'now': 1797000000})
-check('H8 normalise is pure: a valid state whose date is before "now" is expired', u.get('state') == 'expired', u)
+u = unit('normalise', {'pack': 'studio', 'raw': {'state': 'valid', 'expires': 1796000000}, 'now': 1797000000})
+check('H8 normalise is pure: a valid state whose expires (Unix seconds) is before "now" is expired', u.get('state') == 'expired' and u.get('expires') == 1796000000, u)
+u = unit('normalise', {'pack': 'studio', 'raw': {'state': 'valid', 'expires': None, 'checked_at': 1796000000}, 'now': 1797000000})
+check('H9 expires null stays valid', u.get('state') == 'valid' and u.get('expires') is None and u.get('checked_at') == 1796000000, u)
+u = unit('normalise', {'pack': 'studio', 'raw': {'state': 'valid', 'expires': '2020-01-01', 'checked_at': 0}, 'now': 1797000000})
+check('H10 a string (or 0) in expires / checked_at is ignored (null), the state is not touched by it', u.get('state') == 'valid' and u.get('expires') is None and u.get('checked_at') is None, u)
+u = unit('normalise', {'pack': 'studio', 'raw': {'state': 'valid', 'expires': 1797000000}, 'now': 1797000000})
+check('H11 expires equal to now is still valid (expired means expires < now)', u.get('state') == 'valid', u)
 
 # ------------------------------------------------------------------ I. builder elements registry
 pk = '/tmp/el_ops.php'
