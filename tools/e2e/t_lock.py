@@ -84,6 +84,30 @@ ts = [threading.Thread(target=go, args=(t,)) for t in ('qa', 'qb', 'qc', 'qd')]
 [t.join() for t in ts]
 wins = [t for t, v in res.items() if v.get('ok')]
 check('the same operator, four visitors at once: exactly one books and the table has one row', len(wins) == 1 and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE booking_date='%s' AND booking_time='11:00'" % D3) == '1', (res, wins))
+# the same room asked by two different operators at once: the room is one, exactly one booking wins
+sql("DELETE FROM joom_webgbooking_service_operator")
+sql('INSERT INTO joom_webgbooking_service_operator (service_id,operator_id,visible,ordering) VALUES (%s,%s,1,0),(%s,%s,1,1)' % (SVC, DEF, SVC, OP2))
+sql("INSERT INTO joom_webgbooking_resources (title,slug,type,capacity,state,ordering) VALUES ('Stanza','stanza','room',1,1,0)")
+sql("INSERT INTO joom_webgbooking_service_resource (service_id,resource_type,qty) VALUES (%s,'room',1)" % SVC)
+sql("DELETE FROM joom_webgbooking_bookings")
+st, h, b = http_get('/prenota/visita')
+cfg = json.loads(html.unescape(re.search(r'data-wgb="([^"]+)"', b).group(1)))
+res = {}
+ts = [threading.Thread(target=go, args=(t,)) for t in ('ra', 'rb', 'rc')]
+[t.start() for t in ts]
+[t.join() for t in ts]
+wins = [t for t, v in res.items() if v.get('ok')]
+check('one room, two operators, three visitors at once: exactly one books (the room is the contended key)', len(wins) == 1 and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE booking_date='%s' AND booking_time='11:00'" % D3) == '1', (res, wins))
+# the lock of the room is held by somebody else: nobody books in it until it is released
+sql("DELETE FROM joom_webgbooking_bookings")
+RID = sql("SELECT id FROM joom_webgbooking_resources WHERE slug='stanza'")
+holder = hold(lock_name('res:%s:%s' % (RID, D3)), 14)
+t0 = time.time()
+r = book(None, D3, '12:00', phone='0612345678', email='room1@example.invalid', cfg=cfg)
+check('the lock of the room is held elsewhere: the booking waits (~8 s) and is refused, nothing stored', r.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE booking_time='12:00'") == '0', (r, round(time.time() - t0, 1)))
+holder.communicate()
+sql('DELETE FROM joom_webgbooking_service_resource')
+sql('DELETE FROM joom_webgbooking_resources')
 sql('DELETE FROM joom_webgbooking_service_operator')
 sql("DELETE FROM joom_webgbooking_operators WHERE is_default=0")
 sql("DELETE FROM joom_webgbooking_eventtypes")

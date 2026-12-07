@@ -26,9 +26,9 @@ def add_service(slug, title, **kw):
     return int(sql('SELECT id FROM %s WHERE slug=%s' % (TBL, q(slug))))
 
 
-def add_operator(slug, title, cal=None):
-    sql('INSERT INTO joom_webgbooking_operators (title,slug,google_read_calendars,use_site_hours,state,ordering,is_default) VALUES (%s,%s,%s,1,1,5,0)'
-        % (q(title), q(slug), q(json.dumps(cal)) if cal else 'NULL'))
+def add_operator(slug, title, cal=None, site_hours=1):
+    sql('INSERT INTO joom_webgbooking_operators (title,slug,google_read_calendars,use_site_hours,state,ordering,is_default) VALUES (%s,%s,%s,%d,1,5,0)'
+        % (q(title), q(slug), q(json.dumps(cal)) if cal else 'NULL', site_hours))
     return int(sql('SELECT id FROM joom_webgbooking_operators WHERE slug=%s' % q(slug)))
 
 
@@ -234,6 +234,152 @@ pay_in_mock(sid3)
 st, out = webhook(event('checkout.session.completed', sid3))
 check('Y4 late payment, the slot of HIS operator taken meanwhile: needs_review, paid (nobody is double booked)', out.get('result') == 'review' and rowd(b3)['status'] == 'needs_review', (out, rowd(b3)))
 t_pay_lib.init()
+
+def weekday_offset(wd, start=20):
+    """The first offset >= start whose date falls on weekday wd (0 = Sunday ... 6 = Saturday)."""
+    for o in range(start, start + 8):
+        if int(datetime.date.fromisoformat(day(o)).strftime('%w')) == wd:
+            return o
+
+
+def clean_structure():
+    for t in ('schedules', 'exceptions', 'service_resource', 'resources', 'service_operator'):
+        sql('DELETE FROM joom_webgbooking_' + t)
+    sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')
+    sql('DELETE FROM joom_webgbooking_bookings')
+    sql('DELETE FROM joom_webgbooking_kv')
+
+
+# ============================================================ 6. hours and exceptions per operator
+print('--- 6. hours and exceptions')
+t_pay_lib.init()
+opt_set('work_days', '1,2,3,4,5')   # the site works Monday to Friday (the test default is every day)
+clean_structure()
+sql('DELETE FROM %s' % TBL)
+svc = add_service('orari', 'Orari')
+opA = DEF
+opB = add_operator('sabato', 'Sabato', site_hours=0)
+enable(svc, opA, 0)
+enable(svc, opB, 1)
+ocfg = direct_cfg('orari')
+SAT, SUN, MON = day(weekday_offset(6)), day(weekday_offset(0)), day(weekday_offset(1))
+sql("INSERT INTO joom_webgbooking_schedules (operator_id,weekday,start_min,end_min) VALUES (%d,6,600,720),(%d,6,840,1020)" % (opB, opB))
+sl = slots(ocfg, SAT)
+check('H1 an operator with his own hours works on a day the site is closed: his two shifts (10-12, 14-17), nothing between', sl and sl[0] == '10:00' and '11:30' in sl and '12:00' not in sl and '13:30' not in sl and '14:00' in sl and '16:30' in sl and '17:00' not in sl, sl)
+check('H1b the default operator is still closed on Saturday (the hours of the event), and open on Monday', slots(ocfg, MON)[:1] == ['09:00'])
+r1 = book(None, SAT, '10:00', email='h1@example.invalid', phone='0612345678', cfg=ocfg)
+check('H2 a Saturday booking goes to the operator who works Saturday', r1.get('ok') is True and sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='h1@example.invalid'") == str(opB), r1)
+r2 = book(None, SAT, '13:00', email='h2@example.invalid', phone='0612345678', cfg=ocfg)
+check('H2b a time in his pause is refused', r2.get('ok') is False, r2)
+sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,start_min,end_min,kind) VALUES ('operator',%d,'%s','%s',NULL,NULL,'closed')" % (opB, SAT, SAT))
+check('H3 an exception "closed" of the operator for the whole day: nothing that Saturday', slots(ocfg, SAT) == [])
+sql('DELETE FROM joom_webgbooking_exceptions')
+sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,start_min,end_min,kind) VALUES ('operator',%d,'%s','%s',840,900,'closed')" % (opB, SAT, SAT))
+sl = slots(ocfg, SAT)
+check('H3b closed for 14-15 only: the rest of the shift stays', '14:00' not in sl and '14:30' not in sl and '15:00' in sl and '10:30' in sl, sl)
+sql('DELETE FROM joom_webgbooking_exceptions')
+sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,start_min,end_min,kind) VALUES ('site',NULL,'%s','%s',NULL,NULL,'closed')" % (MON, MON))
+check('H4 the site closed for a day (holiday): nobody, default operator included', slots(ocfg, MON) == [])
+sql('DELETE FROM joom_webgbooking_exceptions')
+sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,start_min,end_min,kind) VALUES ('operator',%d,'%s','%s',480,600,'open')" % (opA, SUN, SUN))
+sl = slots(ocfg, SUN)
+check('H5 an extra shift ("open") on a Sunday for the default operator: 8:00-10:00', sl[:1] == ['08:00'] and '09:30' in sl and '10:00' not in sl, sl)
+sql('DELETE FROM joom_webgbooking_exceptions')
+sql("DELETE FROM joom_webgbooking_schedules WHERE 1")
+sql("INSERT INTO joom_webgbooking_schedules (operator_id,weekday,start_min,end_min,valid_from,valid_to) VALUES (%d,6,600,720,'%s','%s')" % (opB, day(weekday_offset(6, 8)), day(weekday_offset(6, 8))))
+check('H6 a row valid only on one date does not open the other Saturdays', slots(ocfg, SAT) == [] and slots(ocfg, day(weekday_offset(6, 8))) != [])
+check('H7 with no schedule and no exception the default operator has the hours of the event, as in 0.36.4 (09:00 first, last 17:30)', slots(ocfg, MON)[:1] == ['09:00'] and slots(ocfg, MON)[-1:] == ['17:30'], slots(ocfg, MON)[-2:])
+
+t_pay_lib.init()   # work_days back to the test default
+# ============================================================ 7. resources
+print('--- 7. resources')
+clean_structure()
+sql('DELETE FROM %s' % TBL)
+svc = add_service('sala', 'Visita in sala')
+opB = add_operator('secondo2', 'Secondo')
+enable(svc, DEF, 0)
+enable(svc, opB, 1)
+sql("INSERT INTO joom_webgbooking_locations (title,slug,state,ordering,is_default) VALUES ('Sede B','sede-b',1,1,0)")
+LOCB = int(sql("SELECT id FROM joom_webgbooking_locations WHERE slug='sede-b'"))
+sql("INSERT INTO joom_webgbooking_resources (location_id,title,slug,type,capacity,state,ordering) VALUES (%d,'Stanza 1','stanza-1','room',1,1,0)" % LOCB)
+RES1 = int(sql("SELECT id FROM joom_webgbooking_resources WHERE slug='stanza-1'"))
+sql("INSERT INTO joom_webgbooking_service_resource (service_id,resource_type,qty) VALUES (%d,'room',1)" % svc)
+rcfg = direct_cfg('sala')
+D7 = day(weekday_offset(2, 14))
+r1 = book(None, D7, '10:00', email='s1@example.invalid', phone='0612345678', cfg=rcfg)
+rw1 = rowd(last_id(), 'operator_id,resource_id,location_id,status')
+check('S1 a service that asks for a room: the booking carries the room and the place of the room', r1.get('ok') is True and rw1['resource_id'] == str(RES1) and rw1['location_id'] == str(LOCB) and rw1['operator_id'] == str(DEF), (r1, rw1))
+check('S2 one room, two operators: at the same time the room is taken, the second operator is free but the time is not offered', '10:00' not in slots(rcfg, D7) and '10:30' in slots(rcfg, D7), slots(rcfg, D7)[:4])
+r2 = book(None, D7, '10:00', email='s2@example.invalid', phone='0612345678', cfg=rcfg)
+check('S2b a second booking at that time is refused (no room), nothing stored', r2.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='s2@example.invalid'") == '0', r2)
+sql("UPDATE joom_webgbooking_resources SET capacity=2 WHERE id=%d" % RES1)
+check('S3 capacity 2: the same time is offered again', '10:00' in slots(rcfg, D7))
+r3 = book(None, D7, '10:00', email='s3@example.invalid', phone='0612345678', cfg=rcfg)
+check('S3b two people in the room with two operators: both book, then a third is refused', r3.get('ok') is True and book(None, D7, '10:00', email='s4@example.invalid', phone='0612345678', cfg=rcfg).get('ok') is False)
+sql("UPDATE joom_webgbooking_resources SET capacity=1 WHERE id=%d" % RES1)
+sql("INSERT INTO joom_webgbooking_resources (location_id,title,slug,type,capacity,state,ordering) VALUES (%d,'Stanza 2','stanza-2','room',1,1,1)" % LOCB)
+RES2 = int(sql("SELECT id FROM joom_webgbooking_resources WHERE slug='stanza-2'"))
+sql('DELETE FROM joom_webgbooking_bookings')
+book(None, D7, '11:00', email='t1@example.invalid', phone='0612345678', cfg=rcfg)
+book(None, D7, '11:00', email='t2@example.invalid', phone='0612345678', cfg=rcfg)
+rr = sql("SELECT GROUP_CONCAT(resource_id ORDER BY id) FROM joom_webgbooking_bookings WHERE booking_time='11:00' AND booking_date='%s'" % D7)
+check('S4 two rooms of the same type: the second booking takes the other room', rr == '%d,%d' % (RES1, RES2), rr)
+sql("UPDATE joom_webgbooking_resources SET google_calendar_id='cal-stanza' WHERE id=%d" % RES2)
+sql("DELETE FROM joom_webgbooking_bookings")
+sql("DELETE FROM joom_webgbooking_kv")
+busy_set({'cal-stanza': [[iso_utc(D7, '15:00'), iso_utc(D7, '15:00', 30)]]})
+r = book(None, D7, '15:00', email='u1@example.invalid', phone='0612345678', cfg=rcfg)
+check('S5 the calendar of a room is busy: the booking takes the other room', r.get('ok') is True and sql("SELECT resource_id FROM joom_webgbooking_bookings WHERE customer_email='u1@example.invalid'") == str(RES1), r)
+r = book(None, D7, '15:00', email='u2@example.invalid', phone='0612345678', cfg=rcfg)
+check('S5b both rooms taken (one booked, one busy in Google): refused', r.get('ok') is False, r)
+busy_clear()
+# reschedule keeps the room and checks it
+bid = int(sql("SELECT id FROM joom_webgbooking_bookings WHERE customer_email='u1@example.invalid'"))
+tok = sql('SELECT manage_token FROM joom_webgbooking_bookings WHERE id=%d' % bid)
+book(None, D7, '16:00', email='u3@example.invalid', phone='0612345678', cfg=rcfg)    # room 1 taken at 16:00 by u3's operator
+book(None, D7, '16:00', email='u4@example.invalid', phone='0612345678', cfg=rcfg)    # room 2 taken at 16:00
+sql("UPDATE joom_webgbooking_bookings SET updated=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)")
+out = Sess().post(AJAX + '&action=reschedule', {'token': tok, 'date': D7, 'time': '16:00', 'tz': '', 'ts': '0'})
+check('S6 reschedule onto a time when no room is left: refused, nothing moved', rowd(bid, 'booking_time,resource_id')['booking_time'] == '15:00', (out[:120], rowd(bid, 'booking_time,resource_id')))
+sql("UPDATE joom_webgbooking_bookings SET updated=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)")
+out = Sess().post(AJAX + '&action=reschedule', {'token': tok, 'date': D7, 'time': '17:00', 'tz': '', 'ts': '0'})
+check('S6b onto a free time: moved, same room', rowd(bid, 'booking_time,resource_id')['booking_time'] == '17:00' and rowd(bid, 'booking_time,resource_id')['resource_id'] == str(RES1), (out[:120], rowd(bid, 'booking_time,resource_id')))
+
+# ============================================================ 8. one freeBusy for everybody
+print('--- 8. a single freeBusy')
+clean_structure()
+sql('DELETE FROM %s' % TBL)
+svc = add_service('uno-solo', 'Uno solo')
+opB = add_operator('terzo', 'Terzo', cal=['cal-b'])
+sql("UPDATE joom_webgbooking_operators SET google_read_calendars=%s WHERE id=%d" % (q(json.dumps(['cal-a'])), DEF))
+enable(svc, DEF, 0)
+enable(svc, opB, 1)
+sql("INSERT INTO joom_webgbooking_resources (title,slug,type,capacity,google_calendar_id,state,ordering) VALUES ('Sala','sala-g','room',1,'cal-sala',1,0)")
+sql("INSERT INTO joom_webgbooking_service_resource (service_id,resource_type,qty) VALUES (%d,'room',1)" % svc)
+gcfg = direct_cfg('uno-solo')
+jx('rm -f /tmp/gmock/log.jsonl')
+sql('DELETE FROM joom_webgbooking_kv')
+slots(gcfg, day(weekday_offset(3, 14)))
+reqs = [l for l in gm_log() if l['host'] == 'www.googleapis.com' and l['path'] == '/calendar/v3/freeBusy']
+ids = sorted({it['id'] for l in reqs for it in (l['body'] or {}).get('items', [])})
+check('G1 two operators and a room, three calendars: ONE freeBusy call with all of them', len(reqs) == 1 and ids == ['cal-a', 'cal-b', 'cal-sala'], (len(reqs), ids))
+jx('rm -f /tmp/gmock/log.jsonl')
+sql('DELETE FROM joom_webgbooking_kv')
+book(None, day(weekday_offset(3, 14)), '10:00', email='g1@example.invalid', phone='0612345678', cfg=gcfg)
+reqs = [l for l in gm_log() if l['host'] == 'www.googleapis.com' and l['path'] == '/calendar/v3/freeBusy']
+check('G2 a booking reads Google once, before taking the lock', len(reqs) == 1, len(reqs))
+SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src')
+users = set()
+for dp, dn, fn in os.walk(SRC):
+    for f in fn:
+        if f.endswith('.php'):
+            for l in open(os.path.join(dp, f), encoding='utf-8', errors='replace'):
+                if 'publicBookingWhenOff' in l and not l.strip().startswith(('*', '//', '/*')):
+                    users.add(f)
+check('L1 Licence::publicBookingWhenOff() is defined in Licence and read by the Planner and by nothing else', users == {'Licence.php', 'Planner.php'}, users)
+
+clean_structure()
+sql('DELETE FROM %s' % TBL)
 # leave the container as found: the other suites count operators and event types
 sql('DELETE FROM joom_webgbooking_service_operator')
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')

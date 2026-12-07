@@ -47,6 +47,7 @@ final class Planner
         self::$operatorCache  = [];
         self::$defaultOp      = null;
         self::$defaultLoc     = null;
+        self::$hours          = null;
     }
 
     /** Does the bookings table have this column (so the planner can write it)? */
@@ -108,7 +109,7 @@ final class Planner
             $def = self::defaultOperator($db);
             if ($def !== null) {
                 $out = [$def];
-                if ($serviceId > 0) {
+                if ($serviceId > 0 && self::structureOn()) {
                     $rows = $db->setQuery(
                         'SELECT o.* FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
                         . ' JOIN ' . $db->quoteName('#__webgbooking_operators', 'o') . ' ON o.' . $db->quoteName('id') . ' = so.' . $db->quoteName('operator_id')
@@ -125,6 +126,24 @@ final class Planner
         }
 
         return self::$operatorCache[$serviceId] = $out;
+    }
+
+    /**
+     * Do the operators, places and resources already configured keep working in the public booking? The ONE reading of
+     * Licence::publicBookingWhenOff() (plan 7, point 4): when a package is off and the rule says "stop", only the default operator
+     * takes bookings and no resource is asked for; with the rule at true (today, always) nothing is cut.
+     */
+    public static function structureOn(): bool
+    {
+        try {
+            if (\WebG\Plugin\System\Webgbooking\Service\Licence::publicBookingWhenOff()) {
+                return true;
+            }
+
+            return !\WebG\Plugin\System\Webgbooking\Service\Capabilities::packsOff();
+        } catch (\Throwable $e) {
+            return true;
+        }
     }
 
     /**
@@ -245,7 +264,7 @@ final class Planner
      *
      * @return  list<object>
      */
-    public static function bookingRows(DatabaseInterface $db, string $from, string $toExclusive, \DateTimeZone $tz, string $nowSql, int $operatorId = 0): array
+    public static function bookingRows(DatabaseInterface $db, string $from, string $toExclusive, \DateTimeZone $tz, string $nowSql, int $operatorId = 0, int $resourceId = 0): array
     {
         $lo = (new \DateTime($from . ' 00:00:00', $tz))->modify('-1 day')->format('Y-m-d');
         $hi = (new \DateTime($toExclusive . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
@@ -257,11 +276,215 @@ final class Planner
             ->where('(' . $db->quoteName('status') . ' != ' . $db->quote('awaiting_payment') . ' OR ' . $db->quoteName('hold_until') . ' >= ' . $db->quote($nowSql) . ')')
             ->where($db->quoteName('booking_date') . ' >= ' . $db->quote($lo))
             ->where($db->quoteName('booking_date') . ' <= ' . $db->quote($hi));
-        if ($operatorId > 0 && self::hasColumn($db, 'operator_id')) {
+        if ($resourceId > 0) {
+            // a resource is used only by the bookings that name it
+            $q->where($db->quoteName('resource_id') . ' = ' . $resourceId);
+        } elseif ($operatorId > 0 && self::hasColumn($db, 'operator_id')) {
             $q->where('(' . $db->quoteName('operator_id') . ' = ' . $operatorId . ' OR ' . $db->quoteName('operator_id') . ' IS NULL)');
         }
 
         return $db->setQuery($q)->loadObjectList() ?: [];
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Working windows of an operator or a resource (schedules and exceptions), and the resources a service asks for
+    // ------------------------------------------------------------------------------------------------
+
+    /** All schedules and exceptions, read once per request (the tables are small). @var array{s:array,e:array}|null */
+    private static ?array $hours = null;
+
+    private static function loadHours(DatabaseInterface $db): array
+    {
+        if (self::$hours === null) {
+            self::$hours = ['s' => [], 'e' => []];
+            try {
+                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules'))->loadObjectList() ?: [] as $r) {
+                    self::$hours['s'][(int) $r->operator_id][] = $r;
+                }
+                self::$hours['e'] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_exceptions'))->loadObjectList() ?: [];
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return self::$hours;
+    }
+
+    /**
+     * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2). The base is the hours of the site (the
+     * event's own hours and days) for the default operator, for an operator who follows the site (use_site_hours = 1), for a resource and
+     * when nothing is configured: on a working day that is one window, otherwise none. An operator with his own hours has exactly the
+     * rows of his schedule that are valid on that date and weekday (several rows = shifts and pauses). The exceptions then win, in this
+     * order: closed removes a stretch (or the day), open adds one. Scopes: the whole site, the place, this operator, this resource.
+     * With the tables empty the result is the single window of the site, which is what the plugin always did.
+     *
+     * @param   int[]  $siteDays  working weekdays of the site (0 = Sunday)
+     * @return  list<array{0:int,1:int}>
+     */
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays): array
+    {
+        $w   = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
+        $h   = self::loadHours($db);
+        $own = false;
+        $win = [];
+        if ($operatorId > 0 && $resourceId <= 0) {
+            $op = self::operatorById($db, $operatorId);
+            if ($op !== null && empty($op->is_default) && empty($op->use_site_hours)) {
+                $own = true;
+                foreach ($h['s'][$operatorId] ?? [] as $r) {
+                    if ((int) $r->weekday === $w && ($r->valid_from === null || $r->valid_from <= $date) && ($r->valid_to === null || $r->valid_to >= $date) && (int) $r->end_min > (int) $r->start_min) {
+                        $win[] = [(int) $r->start_min, (int) $r->end_min];
+                    }
+                }
+            }
+        }
+        if (!$own && \in_array($w, $siteDays, true)) {
+            $win = [[$siteStart, $siteEnd]];
+        }
+        foreach ($h['e'] as $x) {
+            if ($x->date_from > $date || $x->date_to < $date) {
+                continue;
+            }
+            $hit = match ((string) $x->scope) {
+                'site'     => true,
+                'location' => $locationId > 0 && (int) $x->scope_id === $locationId,
+                'operator' => $operatorId > 0 && $resourceId <= 0 && (int) $x->scope_id === $operatorId,
+                'resource' => $resourceId > 0 && (int) $x->scope_id === $resourceId,
+                default    => false,
+            };
+            if (!$hit) {
+                continue;
+            }
+            $s = $x->start_min === null ? 0 : (int) $x->start_min;
+            $e = $x->end_min === null ? 1440 : (int) $x->end_min;
+            if ($e <= $s) {
+                continue;
+            }
+            if ((string) $x->kind === 'open') {
+                $win[] = [$x->start_min === null ? $siteStart : $s, $x->end_min === null ? $siteEnd : $e];
+            } else {
+                $cut = [];
+                foreach ($win as [$a, $b]) {
+                    if ($e <= $a || $s >= $b) {
+                        $cut[] = [$a, $b];
+                        continue;
+                    }
+                    if ($s > $a) {
+                        $cut[] = [$a, $s];
+                    }
+                    if ($e < $b) {
+                        $cut[] = [$e, $b];
+                    }
+                }
+                $win = $cut;
+            }
+        }
+        usort($win, static fn($a, $b) => $a[0] <=> $b[0]);
+        $merged = [];
+        foreach ($win as $x) {
+            if ($merged && $x[0] <= $merged[\count($merged) - 1][1]) {
+                $merged[\count($merged) - 1][1] = max($merged[\count($merged) - 1][1], $x[1]);
+            } else {
+                $merged[] = $x;
+            }
+        }
+
+        return $merged;
+    }
+
+    /** One operator by id (cached). */
+    public static function operatorById(DatabaseInterface $db, int $id): ?object
+    {
+        static $cache = [];
+        if (!\array_key_exists($id, $cache)) {
+            $cache[$id] = null;
+            try {
+                $cache[$id] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_operators') . ' WHERE ' . $db->quoteName('id') . ' = ' . $id)->loadObject() ?: null;
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return $cache[$id];
+    }
+
+    /**
+     * What a service asks for besides the operator (table service_resource): each row is one requirement, a given resource or any of a
+     * type, with a quantity. Empty = nothing asked (every service of 0.36.4). Each requirement comes with the active resources that can
+     * satisfy it, in order.
+     *
+     * @return  list<array{qty:int,resources:list<object>}>
+     */
+    public static function requirements(DatabaseInterface $db, int $serviceId): array
+    {
+        if ($serviceId <= 0 || !self::structureOn()) {
+            return [];
+        }
+        static $cache = [];
+        if (isset($cache[$serviceId])) {
+            return $cache[$serviceId];
+        }
+        $out = [];
+        try {
+            foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_service_resource') . ' WHERE ' . $db->quoteName('service_id') . ' = ' . $serviceId . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [] as $r) {
+                $q = 'SELECT * FROM ' . $db->quoteName('#__webgbooking_resources') . ' WHERE ' . $db->quoteName('state') . ' = 1 AND ';
+                $q .= (int) $r->resource_id > 0
+                    ? $db->quoteName('id') . ' = ' . (int) $r->resource_id
+                    : $db->quoteName('type') . ' = ' . $db->quote((string) $r->resource_type);
+                $list = $db->setQuery($q . ' ORDER BY ' . $db->quoteName('ordering') . ',' . $db->quoteName('id'))->loadObjectList() ?: [];
+                // a requirement nobody can satisfy makes the service unbookable: that is what "needs a room" means
+                $out[] = ['qty' => max(1, (int) $r->qty), 'resources' => $list];
+            }
+        } catch (\Throwable $e) {
+            $out = [];
+        }
+
+        return $cache[$serviceId] = $out;
+    }
+
+    /**
+     * Pick the resources for a time from what is free (resource id => true): for each requirement in turn, the first free ones, never the
+     * same resource twice. null when a requirement cannot be met.
+     *
+     * @param   list<array{qty:int,resources:list<object>}>  $reqs
+     * @param   array<int,bool>                              $free
+     * @return  list<int>|null  ids, the first one is the resource written on the booking
+     */
+    public static function pickResources(array $reqs, array $free): ?array
+    {
+        $taken = [];
+        foreach ($reqs as $r) {
+            $n = 0;
+            foreach ($r['resources'] as $res) {
+                $id = (int) $res->id;
+                if (!empty($free[$id]) && !isset($taken[$id])) {
+                    $taken[$id] = true;
+                    if (++$n >= $r['qty']) {
+                        break;
+                    }
+                }
+            }
+            if ($n < $r['qty']) {
+                return null;
+            }
+        }
+
+        return array_keys($taken);
+    }
+
+    /** The place of a booking: the place of its resource, else of the schedule row that covers the time, else the default place. */
+    public static function locationFor(DatabaseInterface $db, int $operatorId, ?object $resource, string $date, int $timeMin): int
+    {
+        if ($resource !== null && (int) ($resource->location_id ?? 0) > 0) {
+            return (int) $resource->location_id;
+        }
+        $w = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
+        foreach (self::loadHours($db)['s'][$operatorId] ?? [] as $r) {
+            if ((int) $r->weekday === $w && (int) ($r->location_id ?? 0) > 0 && $timeMin >= (int) $r->start_min && $timeMin < (int) $r->end_min
+                && ($r->valid_from === null || $r->valid_from <= $date) && ($r->valid_to === null || $r->valid_to >= $date)) {
+                return (int) $r->location_id;
+            }
+        }
+
+        return self::defaultLocationId($db);
     }
 
     // ------------------------------------------------------------------------------------------------

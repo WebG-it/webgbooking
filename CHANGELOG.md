@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.37.0-dev3, 07-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e4-planner`, non pubblicata nell'update server. Si aggiunge alla dev2: una sola chiamata freeBusy a Google per tutti i calendari di operatori e risorse, orari ed eccezioni per operatore (turni, pause, chiusure e aperture extra, ferie del sito), risorse richieste dal servizio (lo slot vale solo se operatore e risorsa sono liberi, la risorsa e la sede finiscono sulla prenotazione), e la regola di licenza letta in un solo punto. Con un operatore solo e senza orari ne risorse configurati niente cambia rispetto alla 0.36.4.
+
 ## 0.37.0-dev2, 07-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
 
 Build di prova del ramo `studio/e4-planner`, non pubblicata nell'update server. Si aggiunge alla dev1: il planner per chiave. Prenotazioni, occupato di Google e lock sono ora per operatore e per giorno (con un operatore solo il comportamento e gli orari sono quelli della 0.36.4); ogni prenotazione, anche pagata o spostata, scrive operatore, sede e inizio e fine in UTC. Per chi prenota e per chi gestisce non cambia niente di visibile.

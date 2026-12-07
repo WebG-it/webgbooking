@@ -263,7 +263,10 @@ if ($path === '/calendar/v3/freeBusy') {
     }
     $items = [];
     foreach ((array) $busy as $b) { $items[] = ['start' => $b[0], 'end' => $b[1]]; }
-    echo json_encode(['calendars' => ['primary' => ['busy' => $items]]]);
+    // every calendar that was asked for gets the same list (the plugin merges them); without items the answer is the old single 'primary'
+    $cals = [];
+    foreach ((array) (($json['items'] ?? [])) as $it) { $cals[(string) ($it['id'] ?? 'primary')] = ['busy' => $items]; }
+    echo json_encode(['calendars' => $cals ?: ['primary' => ['busy' => $items]]]);
     exit;
 }
 if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, $m)) {
