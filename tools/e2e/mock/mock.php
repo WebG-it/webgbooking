@@ -251,9 +251,22 @@ if ($host === 'api.stripe.com') {
 // calendar
 if ($path === '/calendar/v3/freeBusy') {
     $busy = file_exists("$dir/busy.json") ? json_decode(file_get_contents("$dir/busy.json"), true) : [];
+    // 0.37.0: busy.json may also be an object {"<calendar id>": [[start,end],...]}: each requested calendar gets its own list
+    if (is_array($busy) && $busy && !array_is_list($busy)) {
+        $cals = [];
+        foreach ((array) (($json['items'] ?? [])) as $it) {
+            $cid = (string) ($it['id'] ?? '');
+            $cals[$cid] = ['busy' => array_map(fn($b) => ['start' => $b[0], 'end' => $b[1]], (array) ($busy[$cid] ?? []))];
+        }
+        echo json_encode(['calendars' => $cals]);
+        exit;
+    }
     $items = [];
     foreach ((array) $busy as $b) { $items[] = ['start' => $b[0], 'end' => $b[1]]; }
-    echo json_encode(['calendars' => ['primary' => ['busy' => $items]]]);
+    // every calendar that was asked for gets the same list (the plugin merges them); without items the answer is the old single 'primary'
+    $cals = [];
+    foreach ((array) (($json['items'] ?? [])) as $it) { $cals[(string) ($it['id'] ?? 'primary')] = ['busy' => $items]; }
+    echo json_encode(['calendars' => $cals ?: ['primary' => ['busy' => $items]]]);
     exit;
 }
 if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, $m)) {

@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.37.0, 16-12-2026 (pacchetto, componente e plugin): fondamenta per gli studi con piu' operatori
+
+Prima tappa del piano Studio e Clinica. Il nucleo gratuito si prepara a gestire piu' persone, piu' sedi e piu' risorse; le funzioni che le usano arriveranno con i pacchetti WebG Booking Studio e Clinica. **Per chi prenota e per chi gestisce oggi non cambia niente, salvo la nuova opzione Settore nelle Opzioni (predefinita Generico)**: con un solo calendario gli orari proposti, le email, i pagamenti e le pagine sono quelli della 0.36.4. Sostituisce le build di sviluppo 0.37.0-dev1, dev2 e dev3 qui sotto, che non sono mai state pubblicate.
+
+1. **Motore di disponibilita' separato.** Il calcolo degli orari liberi vive in una classe sua, provata contro il calcolo di prima su 10.000 casi con lo stesso risultato.
+2. **Schema per studi e cliniche.** Tabelle nuove per sedi, risorse (stanze, macchinari), operatori, orari, eccezioni e staff; ogni prenotazione scrive anche operatore, sede, risorsa e inizio e fine in UTC. L'aggiornamento dalla 0.36.4 riempie da solo le colonne nuove delle prenotazioni esistenti senza cambiarne i dati; ripeterlo non cambia niente.
+3. **Planner per operatore.** Prenotazioni, occupato di Google e blocco contro le doppie prenotazioni sono per operatore e per giorno: due operatori non si bloccano a vicenda, lo stesso operatore conteso da piu' clienti va a uno solo. Una sola chiamata a Google per tutti i calendari. Con un operatore solo e senza orari ne' risorse configurati il comportamento e' quello di prima.
+4. **Eventi per i pacchetti aggiuntivi.** Il nucleo emette eventi tipizzati (candidati, filtro degli orari, prima e dopo la prenotazione, spostamento, annullo, cambio di stato, passi, menu admin) che i pacchetti Studio e Clinica useranno; un pacchetto che va in errore non rompe la prenotazione. Senza pacchetti installati gli eventi non cambiano niente.
+5. **Licenza e settore.** Interfaccia della licenza per i pacchetti a pagamento (il nucleo resta gratuito e senza licenza) e opzione "Settore" per le etichette, predefinito Generico.
+6. **Solo Joomla 6.** Provata su Joomla 6 con il plugin "Behaviour - Backward Compatibility" spento, JED Checker senza errori. Joomla 5 non e' piu' supportato.
+7. **Limiti noti**, da chiudere con Studio 1.0 e senza effetto con un solo operatore: con piu' risorse richieste dallo stesso servizio solo la prima viene scritta sulla prenotazione; l'orario della sede non limita ancora i turni degli operatori.
+
+## 0.37.0-dev3, 07-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e4-planner`, non pubblicata nell'update server. Si aggiunge alla dev2: una sola chiamata freeBusy a Google per tutti i calendari di operatori e risorse, orari ed eccezioni per operatore (turni, pause, chiusure e aperture extra, ferie del sito), risorse richieste dal servizio (lo slot vale solo se operatore e risorsa sono liberi, la risorsa e la sede finiscono sulla prenotazione), e la regola di licenza letta in un solo punto. Con un operatore solo e senza orari ne risorse configurati niente cambia rispetto alla 0.36.4.
+
+## 0.37.0-dev2, 07-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e4-planner`, non pubblicata nell'update server. Si aggiunge alla dev1: il planner per chiave. Prenotazioni, occupato di Google e lock sono ora per operatore e per giorno (con un operatore solo il comportamento e gli orari sono quelli della 0.36.4); ogni prenotazione, anche pagata o spostata, scrive operatore, sede e inizio e fine in UTC. Per chi prenota e per chi gestisce non cambia niente di visibile.
+
+## 0.37.0-dev1, 06-12-2026 (pacchetto, componente e plugin): versione di sviluppo, non rilasciata
+
+Build di prova del ramo `studio/e3-events`, non pubblicata nell'update server: nessun sito la riceve da "Trova aggiornamenti". Porta un numero suo perche' una build con il codice nuovo non si presenti come 0.36.4. La 0.37.0 vera, con le note complete, la sostituisce: Joomla considera 0.37.0-dev1 piu' vecchia di 0.37.0, quindi l'aggiornamento passa da solo.
+
+Contiene, rispetto a 0.36.4: il motore di disponibilita' separato dal plugin (stessi orari di prima) e gli eventi per i pacchetti Advance, il servizio licenza e l'opzione "Settore" per le etichette (predefinito Generico). Per chi prenota e per chi gestisce non cambia niente di visibile.
+
 ## 0.36.4, 11-11-2026 (pacchetto, componente e plugin): correzioni di compatibilita' e di sicurezza, nessuna novita' visibile
 
 Solo pulizia del codice richiesta dai controlli settimanali (KB #683, #688, #689). Niente cambia per chi prenota e per chi gestisce le prenotazioni.

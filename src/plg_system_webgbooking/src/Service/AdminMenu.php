@@ -1,0 +1,45 @@
+<?php
+
+/**
+ * @package     WebG Booking
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later; see LICENSE
+ */
+
+namespace WebG\Plugin\System\Webgbooking\Service;
+
+\defined('_JEXEC') or die;
+
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\Router\Route;
+use WebG\Plugin\System\Webgbooking\Event\AdminMenuEvent;
+
+/** The entries the packages add to the component's navigation. Nothing is drawn when no package adds one. */
+final class AdminMenu
+{
+    /** @return array<int,array{pack:string,label:string,link:string}> */
+    public static function items(): array
+    {
+        if (!Events::listening(AdminMenuEvent::NAME)) {
+            return [];
+        }
+
+        return Events::dispatch(new AdminMenuEvent())->getItems();
+    }
+
+    /** A small navigation strip for the top of the admin lists; '' without entries. */
+    public static function render(): string
+    {
+        $items = self::items();
+        if (!$items) {
+            return '';
+        }
+        $h = '<nav class="mb-3" aria-label="WebG Booking"><ul class="nav nav-pills">';
+        foreach ($items as $i) {
+            $h .= '<li class="nav-item"><a class="nav-link" href="' . htmlspecialchars(Route::_($i['link']), ENT_QUOTES, 'UTF-8') . '">'
+                . htmlspecialchars(Labels::fill(Text::_($i['label'])), ENT_QUOTES, 'UTF-8') . '</a></li>';
+        }
+
+        return $h . '</ul></nav>';
+    }
+}

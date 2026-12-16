@@ -21,7 +21,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 args = [a for a in sys.argv[3:] if not a.startswith('--')]
 zips = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgbooking-*.zip')), key=lambda p: [int(x) for x in re.findall(r'\d+', os.path.basename(p))])
 NEW = zips[-1]
-NEWV = os.path.basename(NEW).split('-')[-1][:-4]      # the version of the newest package in dist/
+NEWV = re.search(r'pkg_webgbooking-(.+)\.zip', os.path.basename(NEW)).group(1)     # the version of the newest package in dist/
 OLDS = args or [os.path.join(ROOT, 'dist', 'pkg_webgbooking-0.35.3.zip'), os.path.join(ROOT, 'dist', 'pkg_webgbooking-0.35.2.zip')]
 COMP = "element='com_webgbooking' AND type='component'"
 PLUG = "element='webgbooking' AND folder='system' AND type='plugin'"

@@ -62,6 +62,9 @@ def normalise(pages):
             c['form'] = 'F'
             for k in ('locPhone', 'fPhoneNeeded', 'privacyHtml', 'phoneHint'):   # 0.35.1: the wording of the phone call and the privacy link changed on purpose
                 c.get('labels', {}).pop(k, None)
+            for k in ('rcCall', 'rcConfirmed', 'rcMail', 'rcMailWait', 'rcPending'):   # 0.36.3: the summary after the booking, new labels added on purpose
+                c.get('labels', {}).pop(k, None)
+            c.pop('title', None)                                       # 0.35.x: the title of the element is in the configuration since the direct page
             c.pop('siteTz', None)                                      # 0.35.2: the zone of the site, for the zone menu
             c.get('labels', {}).pop('tzLabel', None)
             e = ev_of(c['ev'])
@@ -71,7 +74,7 @@ def normalise(pages):
             return 'data-wgb="X"'
         body = re.sub(r'data-wgb="([^"]+)"', keep, h)
         body = re.sub(r'wgb-[0-9a-f]{8}', 'wgb-ID', body)
-        body = re.sub(r'\?\d+\.\d+\.\d+', '?V', body)
+        body = re.sub(r'\?\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?', '?V', body)
         out[n] = body
         cfgs[n] = lst
     return out, cfgs

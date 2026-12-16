@@ -1,6 +1,6 @@
 # WebG Booking
 
-Estensione di **prenotazione appuntamenti per Joomla 5/6** con elemento nativo **YOOtheme Pro 5** (builder UIkit). Sviluppata da [WebG](https://www.webg.it).
+Estensione di **prenotazione appuntamenti per Joomla 6** (pronta per la 7) con elemento nativo **YOOtheme Pro 5** (builder UIkit). Sviluppata da [WebG](https://www.webg.it).
 
 > 🔒 **Nessun segreto nel codice.** Le credenziali dei calendari (OAuth) vengono inserite a runtime dall'utente e cifrate nel suo database: questo repository non contiene e non deve mai contenere token, password o chiavi (c'è una scansione gitleaks in CI).
 

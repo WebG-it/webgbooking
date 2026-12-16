@@ -106,7 +106,7 @@ old_xml = git_show('release-0.35.3', 'src/plg_system_webgbooking/webgbooking.xml
 old_names = [n for n in field_names(old_xml) if n not in ('email_note',)]
 new_names = field_names(cfg_xml)
 check('S1 the component Options hold every field the plugin had (%d fields), none lost, none renamed' % len(old_names), bool(old_names) and set(old_names) <= set(new_names), sorted(set(old_names) - set(new_names)))
-check('S1b ... the only new field is the permissions box', set(new_names) - set(old_names) <= {'rules', 'email_note'}, sorted(set(new_names) - set(old_names)))
+check('S1b ... the only new fields are the permissions box and (0.37.0) the sector and its custom words', set(new_names) - set(old_names) <= {'rules', 'email_note', 'sector'} | {'label_' + w + p for w in ('operator', 'customer', 'location', 'resource', 'service') for p in ('', 's')}, sorted(set(new_names) - set(old_names)))
 check('S2 the plugin has no option of its own: one note with the link to the Options', field_names(plg_xml) == ['moved'] and 'type="componentlink"' in plg_xml)
 ty = field_types(cfg_xml)
 check('S3 the footer text is an editor (type footereditor, an editor field with the line breaks kept), the secrets are still secret fields', ty.get('mail_footer') == 'footereditor' and ty.get('stripe_sk') == 'secret' and ty.get('brevo_key') == 'secret' and ty.get('whp1_headers') == 'secretarea', (ty.get('mail_footer'), ty.get('stripe_sk')))
@@ -528,6 +528,7 @@ check('B4 old plain footer in the text part: the lines as written', cm3 is not N
 
 # ============================================================ 9. the build
 js = open(os.path.join(SRC, 'plg_system_webgbooking/src/Extension/Webgbooking.php'), encoding='utf-8').read()
-check('K1 the asset version and the manifests say 0.36.4', "const ASSET_VER = '0.36.4'" in js and all('<version>0.36.4</version>' in open(os.path.join(SRC, p), encoding='utf-8').read() for p in ('pkg_webgbooking/pkg_webgbooking.xml', 'com_webgbooking/com_webgbooking.xml', 'plg_system_webgbooking/webgbooking.xml', 'plg_task_webgbookingreminders/webgbookingreminders.xml')), '')
+_ver = re.search(r'<version>([^<]+)</version>', open(os.path.join(SRC, 'pkg_webgbooking/pkg_webgbooking.xml'), encoding='utf-8').read()).group(1)
+check('K1 the asset version and the four manifests say the same version (' + _ver + ')', ("const ASSET_VER = '" + _ver + "'") in js and all(('<version>' + _ver + '</version>') in open(os.path.join(SRC, p), encoding='utf-8').read() for p in ('pkg_webgbooking/pkg_webgbooking.xml', 'com_webgbooking/com_webgbooking.xml', 'plg_system_webgbooking/webgbooking.xml', 'plg_task_webgbookingreminders/webgbookingreminders.xml')), '')
 reset_env(render=True)
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))

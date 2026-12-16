@@ -68,6 +68,10 @@ def main():
             wrong[child] = v
     if re.search(r"\$wgbVer\s*=\s*'[0-9]", open(os.path.join(SRC, "plg_system_webgbooking", "yootheme", "elements", "booking", "templates", "template.php"), encoding="utf-8").read()):
         wrong["template.php wgbVer"] = "hard-coded"
+    import json
+    jav = json.load(open(os.path.join(SRC, "com_webgbooking", "media", "joomla.asset.json"), encoding="utf-8")).get("version")
+    if jav != version:
+        wrong["joomla.asset.json"] = jav
     if wrong:
         sys.exit("version mismatch: package is %s but %s" % (version, wrong))
     # language gate: en-GB and it-IT in step, every key used exists, no visible text written in the code

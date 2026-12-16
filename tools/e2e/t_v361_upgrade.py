@@ -22,14 +22,23 @@ def install(zipname):
     return jx('cd /var/www/html && php cli/joomla.php extension:install --path=/tmp/pkg.zip 2>&1 | tail -3')
 
 
+# 0.37.0 adds columns to the bookings (the schema of the Studio / Clinica packages): the check is on the OLD ones, which must not change.
+NEW_COLS = ('operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats')
+
+
+def old_cols():
+    names = sql("SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='joomla' AND TABLE_NAME='joom_webgbooking_bookings' ORDER BY ORDINAL_POSITION").split(chr(10))
+    return ','.join(c for c in names if c not in NEW_COLS)
+
+
 def snap():
     return {
         'comp': sql("SELECT params FROM joom_extensions WHERE element='com_webgbooking' AND type='component'"),
         'plug': sql("SELECT params FROM joom_extensions WHERE element='webgbooking' AND folder='system' AND type='plugin'"),
         'google': sql('SELECT * FROM joom_webgbooking_google'),
-        'bookings': sql('SELECT * FROM joom_webgbooking_bookings ORDER BY id'),
+        'bookings': sql('SELECT ' + old_cols() + ' FROM joom_webgbooking_bookings ORDER BY id'),
         'kv': sql("SELECT k FROM joom_webgbooking_kv WHERE k NOT LIKE 'alert:%' AND k NOT LIKE 'busy:%' ORDER BY k"),
-        'cols': sql("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='joomla' AND TABLE_NAME IN ('joom_webgbooking_bookings','joom_webgbooking_google','joom_webgbooking_kv')"),
+        'cols': sql("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='joomla' AND TABLE_NAME IN ('joom_webgbooking_bookings','joom_webgbooking_google','joom_webgbooking_kv') AND COLUMN_NAME NOT IN ('" + "','".join(NEW_COLS) + "')"),
     }
 
 

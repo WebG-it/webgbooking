@@ -280,6 +280,25 @@
             label="PLG_SYSTEM_WEBGBOOKING_PAY_CANCEL_LABEL"
             description="PLG_SYSTEM_WEBGBOOKING_PAY_CANCEL_DESC" />
     </fieldset>
+    <fieldset name="sector" label="COM_WEBGBOOKING_SECTOR_FIELDSET">
+        <field name="sector" type="list" default="generic" label="COM_WEBGBOOKING_SECTOR_LABEL" description="COM_WEBGBOOKING_SECTOR_DESC">
+            <option value="generic">COM_WEBGBOOKING_SECTOR_GENERIC</option>
+            <option value="clinic">COM_WEBGBOOKING_SECTOR_CLINIC</option>
+            <option value="barber">COM_WEBGBOOKING_SECTOR_BARBER</option>
+            <option value="courses">COM_WEBGBOOKING_SECTOR_COURSES</option>
+            <option value="custom">COM_WEBGBOOKING_SECTOR_CUSTOM</option>
+        </field>
+        <field name="label_operator" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_OPERATOR" />
+        <field name="label_operators" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_OPERATORS" />
+        <field name="label_customer" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_CUSTOMER" />
+        <field name="label_customers" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_CUSTOMERS" />
+        <field name="label_location" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_LOCATION" />
+        <field name="label_locations" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_LOCATIONS" />
+        <field name="label_resource" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_RESOURCE" />
+        <field name="label_resources" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_RESOURCES" />
+        <field name="label_service" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_SERVICE" />
+        <field name="label_services" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_SERVICES" />
+    </fieldset>
     <fieldset name="permissions" label="JCONFIG_PERMISSIONS_LABEL" description="JCONFIG_PERMISSIONS_DESC">
         <field name="rules" type="rules" label="JCONFIG_PERMISSIONS_LABEL" validate="rules" filter="rules" component="com_webgbooking" section="component" />
     </fieldset>

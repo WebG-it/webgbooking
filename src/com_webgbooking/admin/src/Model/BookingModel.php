@@ -151,7 +151,15 @@ class BookingModel extends BaseDatabaseModel
     private function writeStatus(array $ids, string $status): int
     {
 
-        $db    = $this->getDatabase();
+        $db = $this->getDatabase();
+
+        // the statuses before the change: the packages are told what moved from what
+        $before = [];
+        try {
+            $before = $db->setQuery($db->getQuery(true)->select([$db->quoteName('id'), $db->quoteName('status')])->from($db->quoteName('#__webgbooking_bookings'))->whereIn($db->quoteName('id'), $ids))->loadAssocList('id', 'status');
+        } catch (\Throwable $e) {
+        }
+
         $query = $db->getQuery(true)
             ->update($db->quoteName('#__webgbooking_bookings'))
             ->set($db->quoteName('status') . ' = ' . $db->quote($status))
@@ -167,6 +175,9 @@ class BookingModel extends BaseDatabaseModel
                 $engine = Factory::getApplication()->bootPlugin('webgbooking', 'system');
                 if (method_exists($engine, 'adminSheetSync')) {
                     $engine->adminSheetSync($ids);
+                }
+                if ($before && method_exists($engine, 'adminStatusChanged')) {
+                    $engine->adminStatusChanged($before);
                 }
             }
         } catch (\Throwable $e) {

@@ -85,7 +85,7 @@ def main():
     ap.add_argument('--max-errors', type=int, default=0)
     a = ap.parse_args()
     zpath = os.path.abspath(a.zip) if a.zip else newest_zip()
-    ver = re.search(r'pkg_webgbooking-([0-9.]+)\.zip', zpath).group(1)
+    ver = re.search(r'pkg_webgbooking-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath).group(1)
     tmp = tempfile.mkdtemp(prefix='jedcheck_')
     try:
         pkgdir = os.path.join(tmp, 'pkg')
