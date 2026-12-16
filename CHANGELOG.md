@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.37.0, 16-12-2026 (pacchetto, componente e plugin): fondamenta per gli studi con piu' operatori, nessuna novita' visibile
+## 0.37.0, 16-12-2026 (pacchetto, componente e plugin): fondamenta per gli studi con piu' operatori
 
-Prima tappa del piano Studio e Clinica. Il nucleo gratuito si prepara a gestire piu' persone, piu' sedi e piu' risorse; le funzioni che le usano arriveranno con i pacchetti WebG Booking Studio e Clinica. **Per chi prenota e per chi gestisce oggi non cambia niente**: con un solo calendario gli orari proposti, le email, i pagamenti e le pagine sono quelli della 0.36.4. Sostituisce le build di sviluppo 0.37.0-dev1, dev2 e dev3 qui sotto, che non sono mai state pubblicate.
+Prima tappa del piano Studio e Clinica. Il nucleo gratuito si prepara a gestire piu' persone, piu' sedi e piu' risorse; le funzioni che le usano arriveranno con i pacchetti WebG Booking Studio e Clinica. **Per chi prenota e per chi gestisce oggi non cambia niente, salvo la nuova opzione Settore nelle Opzioni (predefinita Generico)**: con un solo calendario gli orari proposti, le email, i pagamenti e le pagine sono quelli della 0.36.4. Sostituisce le build di sviluppo 0.37.0-dev1, dev2 e dev3 qui sotto, che non sono mai state pubblicate.
 
 1. **Motore di disponibilita' separato.** Il calcolo degli orari liberi vive in una classe sua, provata contro il calcolo di prima su 10.000 casi con lo stesso risultato.
 2. **Schema per studi e cliniche.** Tabelle nuove per sedi, risorse (stanze, macchinari), operatori, orari, eccezioni e staff; ogni prenotazione scrive anche operatore, sede, risorsa e inizio e fine in UTC. L'aggiornamento dalla 0.36.4 riempie da solo le colonne nuove delle prenotazioni esistenti senza cambiarne i dati; ripeterlo non cambia niente.
