@@ -75,8 +75,8 @@ final class Events
         try {
             Factory::getApplication()->getDispatcher()->dispatch($event->getName(), $event);
         } catch (\Throwable $e) {
-            // never the data of a booking: only which event and what the exception says
-            self::log($event->getName() . ': ' . mb_substr($e->getMessage(), 0, 300));
+            // never the data of a booking: only which event and the class of the exception (its message may carry values of the customer)
+            self::log($event->getName() . ': ' . \get_class($e));
         }
 
         return $event;

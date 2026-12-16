@@ -137,6 +137,50 @@ check('T4 one operator free again: the slot is offered', '10:00' in slots(vcfg, 
 r = book(None, day(D), '10:00', email='d@example.invalid', phone='0612345678', cfg=vcfg)
 check('T4b and it is booked with him, not with the one who is busy', r.get('ok') is True and sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='d@example.invalid'") == str(DEF), r)
 
+# a package (BeforeBook) gives the booking another operator: allowed only towards a candidate of the service who is free at that time
+import io, zipfile
+def _probe_zip():
+    buf = io.BytesIO()
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mock', 'probe')
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
+        for root, _, files in os.walk(base):
+            for f in files:
+                p = os.path.join(root, f)
+                z.write(p, os.path.relpath(p, base).replace(os.sep, '/'))
+    return buf.getvalue()
+def _probe_cfg(d):
+    sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/wgb_probe.cfg; chmod 644 /tmp/wgb_probe.cfg'], inp=json.dumps(d).encode())
+sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/probe.zip'], inp=_probe_zip())
+jx('cd /var/www/html && php cli/joomla.php extension:install --path=/tmp/probe.zip 2>&1 | tail -1')
+jx('touch /tmp/wgb_probe.log; chmod 666 /tmp/wgb_probe.log')
+sql("UPDATE joom_extensions SET enabled=1 WHERE element='probe' AND folder='webgbooking'")
+# a plugin installed from the CLI may not be seen at once by the web server (opcache, autoload map): wait until the probe answers
+_probe_cfg({'refuse': 'probe-ready'})
+for _i in range(15):
+    if book(None, day(D), '12:30', email='ready@example.invalid', phone='0612345678', cfg=vcfg).get('message') == 'probe-ready':
+        break
+    sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email='ready@example.invalid'")
+    time.sleep(2)
+sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email='ready@example.invalid'")
+# 10:00: DEF has d@, op2 has b@ -> both busy. 11:00: both free.
+_probe_cfg({'set_operator': op2})
+r = book(None, day(D), '11:00', email='f@example.invalid', phone='0612345678', cfg=vcfg)
+check('T6 a package moves the booking to an operator of the service who is free: stored with him', r.get('ok') is True and sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='f@example.invalid'") == str(op2), (r, sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='f@example.invalid'"), op2, DEF, jx('tail -c 600 /tmp/wgb_probe.log')))
+_probe_cfg({'set_operator': DEF})
+sql("UPDATE joom_webgbooking_bookings SET status='cancelled' WHERE customer_email='b@example.invalid'")
+r = book(None, day(D), '10:00', email='g@example.invalid', phone='0612345678', cfg=vcfg)
+check('T6b the core picks the free operator but the package moves it to one who is busy at that time: refused as taken, nothing stored', r.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='g@example.invalid'") == '0', r)
+_probe_cfg({'set_operator': 987654})
+r = book(None, day(D), '12:00', email='h@example.invalid', phone='0612345678', cfg=vcfg)
+check('T6c a package gives an operator that does not serve the service (or does not exist): refused, nothing stored', r.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='h@example.invalid'") == '0', r)
+_probe_cfg({'set_resource': 987654})
+r = book(None, day(D), '12:00', email='i@example.invalid', phone='0612345678', cfg=vcfg)
+check('T6d a package gives a resource that is not in the plan: refused, nothing stored', r.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='i@example.invalid'") == '0', r)
+_probe_cfg({})
+r = book(None, day(D), '12:00', email='j@example.invalid', phone='0612345678', cfg=vcfg)
+check('T6e with the package neutral the same slot books fine', r.get('ok') is True, r)
+sql("UPDATE joom_extensions SET enabled=0 WHERE element='probe' AND folder='webgbooking'")
+
 # any_mode least: the operator with fewer bookings that day comes first
 sql("UPDATE %s SET any_mode='least' WHERE id=%d" % (TBL, svc))
 sql("DELETE FROM joom_webgbooking_bookings")

@@ -81,6 +81,12 @@ final class Probe extends CMSPlugin implements SubscriberInterface
         if (!empty($c['refuse'])) {
             $e->refuse((string) $c['refuse']);
         }
+        if (!empty($c['set_operator'])) {
+            $e->set('operator_id', (int) $c['set_operator']);
+        }
+        if (!empty($c['set_resource'])) {
+            $e->set('resource_id', (int) $c['set_resource']);
+        }
         if (!empty($c['set_sync_state'])) {
             $e->set('sync_state', $c['set_sync_state']);
             $e->set('evil', 'x');

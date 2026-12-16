@@ -464,13 +464,38 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         $row = null;
                     } else {
                         // a package may have given the booking another operator or a resource: their locks too, before the INSERT
-                        $more = array_values(array_diff($this->candLocks($db, $date, (int) ($row->operator_id ?? 0), (int) ($row->resource_id ?? 0)), $locks));
-                        if ($more && !Planner::acquire($db, $more)) {
+                        $opNew  = (int) ($row->operator_id ?? 0);
+                        $resNew = (int) ($row->resource_id ?? 0);
+                        $moved  = $opNew !== (int) $chosen['id'] || $resNew !== ($chosenRes !== null ? (int) $chosenRes['id'] : 0);
+                        // the new operator must be one of the candidates of this service (their Google busy is read) and the resource one of the plan
+                        $newCand = $chosen;
+                        $newRes  = $chosenRes;
+                        if ($moved) {
+                            $newCand = null;
+                            foreach ($cands as $c2) {
+                                if ((int) $c2['id'] === $opNew) {
+                                    $newCand = $c2;
+                                    break;
+                                }
+                            }
+                            $newRes = $resNew > 0 ? ($plan['res']['res:' . $resNew] ?? null) : null;
+                        }
+                        $more = array_values(array_diff($this->candLocks($db, $date, $opNew, $resNew), $locks));
+                        if ($newCand === null || ($resNew > 0 && $newRes === null)) {
+                            $row   = null;
+                            $taken = true;
+                        } elseif ($more && !Planner::acquire($db, $more)) {
                             $row   = null;
                             $taken = true;
                         } else {
                             $locks = array_merge($locks, $more);
-                            $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                            // under the locks of the new operator / resource: the time must still be free for them
+                            if ($moved && !$this->freeFor($date, $time, $vtz, $vnow, $cfg, $newCand, $newRes, $plan['busy'])) {
+                                $row   = null;
+                                $taken = true;
+                            } else {
+                                $db->insertObject('#__webgbooking_bookings', $row, 'id');
+                            }
                         }
                     }
                 }

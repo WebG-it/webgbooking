@@ -213,7 +213,7 @@ cfg_set({'throw_after': True})
 r = book('def', D, '16:00', email='throws@example.invalid')
 check('E10 a package that throws in an After event: the booking still works and is stored', r.get('ok') is True and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='throws@example.invalid'") == '1', r)
 lg = jx("cat /var/www/html/administrator/logs/webgbooking.php 2>/dev/null; cat /var/www/html/logs/webgbooking.php 2>/dev/null")
-check('E10b the failure is in the log with the event name and the message, and no data of the customer', 'listener of a package failed in onWebgbookingAfterBook: probe misbehaves' in lg and 'throws@example.invalid' not in lg and 'Mario' not in lg, lg[-300:])
+check('E10b the failure is in the log with the event name and the class of the exception, not its message, and no data of the customer', 'listener of a package failed in onWebgbookingAfterBook: RuntimeException' in lg and 'probe misbehaves' not in lg and 'throws@example.invalid' not in lg and 'Mario' not in lg, lg[-300:])
 cfg_set({})
 
 # ------------------------------------------------------------------ F. StepList

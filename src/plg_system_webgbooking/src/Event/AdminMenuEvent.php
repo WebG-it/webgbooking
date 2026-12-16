@@ -26,7 +26,7 @@ final class AdminMenuEvent extends BookingEvent
     /** $label is a language key or a plain text; $link an admin address of the component ("index.php?option=com_webgbooking&task=pack.display&pack=studio&view=agenda"). */
     public function add(string $pack, string $label, string $link): void
     {
-        if (self::packOk($pack) && $label !== '' && str_starts_with($link, 'index.php?option=com_webgbooking')) {
+        if (self::packOk($pack) && $label !== '' && ($link === 'index.php?option=com_webgbooking' || str_starts_with($link, 'index.php?option=com_webgbooking&'))) {
             $this->items[] = ['pack' => $pack, 'label' => mb_substr($label, 0, 120), 'link' => $link];
         }
     }
