@@ -370,12 +370,18 @@ final class Planner
         if (self::$hours === null) {
             self::$hours = ['s' => [], 'e' => [], 'l' => []];
             try {
-                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules'))->loadObjectList() ?: [] as $r) {
+                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [] as $r) {
                     self::$hours['s'][(int) $r->operator_id][] = $r;
                 }
-                self::$hours['e'] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_exceptions'))->loadObjectList() ?: [];
-                foreach ($db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [] as $l) {
-                    self::$hours['l'][(int) $l->id] = self::parseLocationHours($l->hours);
+                self::$hours['e'] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_exceptions') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [];
+                try {
+                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ', ' . $db->quoteName('timezone') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
+                } catch (\Throwable $e) {
+                    // a table without the timezone column: the hours alone, every place follows the zone of the site
+                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
+                }
+                foreach ($locs as $l) {
+                    self::$hours['l'][(int) $l->id] = ['hours' => Windows::parseLocationHours($l->hours), 'tz' => isset($l->timezone) && Windows::zone($l->timezone) !== null ? trim((string) $l->timezone) : null];
                 }
             } catch (\Throwable $e) {
             }
@@ -394,146 +400,47 @@ final class Planner
      */
     public static function parseLocationHours($json): ?array
     {
-        if (!\is_string($json) || trim($json) === '') {
-            return null;
-        }
-        $a = json_decode($json, true);
-        if (!\is_array($a) || !$a || array_is_list($a)) {
-            return null;
-        }
-        $week = [];
-        $any  = false;
-        for ($d = 0; $d <= 6; $d++) {
-            $week[$d] = [];
-            if (!isset($a[(string) $d]) && !isset($a[$d])) {
-                continue;
-            }
-            $any = true;
-            $day = $a[(string) $d] ?? $a[$d];
-            if (!\is_array($day)) {
-                continue;
-            }
-            foreach ($day as $p) {
-                if (\is_array($p) && \count($p) === 2 && isset($p[0], $p[1]) && is_numeric($p[0]) && is_numeric($p[1])
-                    && (int) $p[0] >= 0 && (int) $p[1] <= 1440 && (int) $p[1] > (int) $p[0]) {
-                    $week[$d][] = [(int) $p[0], (int) $p[1]];
-                }
-            }
-        }
-
-        return $any ? $week : null;
+        return Windows::parseLocationHours($json);
     }
 
     /**
-     * A shift of an operator cut to the opening hours of its location on that weekday (the intersection). A location with no hours of its
-     * own (null, unknown, malformed) leaves the shift as it is.
+     * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2); the arithmetic is {@see Windows::forDay()},
+     * this reads what it needs. The base is the hours of the site (the service's own hours and days) for the default operator, for an operator
+     * who follows the site (use_site_hours = 1), for a resource and when nothing is configured: on a working day that is one window, otherwise
+     * none. An operator with his own hours has exactly the rows of his schedule that are valid on that date and weekday (several rows = shifts and
+     * pauses), each cut to the opening hours of its place when that place has hours of its own (`locations.hours`; a place with NULL hours limits
+     * nobody, so an operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in the order
+     * site, place, operator, resource: closed removes a stretch (or the day), open adds one. A place-wide exception applies to the place of each shift,
+     * and the minutes of a place with a time zone of its own are turned into the clock of the site. With the tables empty the result is the single
+     * window of the site, which is what the plugin always did.
      *
+     * @param   int[]                $siteDays  working weekdays of the site (0 = Sunday)
+     * @param   \DateTimeZone|null   $siteTz    zone of the site, for the places that have a zone of their own (null = no conversion)
      * @return  list<array{0:int,1:int}>
      */
-    private static function cutToLocation(array $h, int $locationId, int $weekday, int $start, int $end): array
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null): array
     {
-        $open = $h['l'][$locationId] ?? null;
-        if ($open === null) {
-            return [[$start, $end]];
-        }
-        $out = [];
-        foreach ($open[$weekday] ?? [] as [$a, $b]) {
-            $s = max($start, $a);
-            $e = min($end, $b);
-            if ($e > $s) {
-                $out[] = [$s, $e];
-            }
-        }
-
-        return $out;
-    }
-
-    /**
-     * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2). The base is the hours of the site (the
-     * event's own hours and days) for the default operator, for an operator who follows the site (use_site_hours = 1), for a resource and
-     * when nothing is configured: on a working day that is one window, otherwise none. An operator with his own hours has exactly the
-     * rows of his schedule that are valid on that date and weekday (several rows = shifts and pauses), each cut to the opening hours of its place
-     * when that place has hours of its own (`locations.hours`, see {@see parseLocationHours()}; a place with NULL hours limits nobody, so an
-     * operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in this
-     * order: closed removes a stretch (or the day), open adds one. Scopes: the whole site, the place, this operator, this resource.
-     * With the tables empty the result is the single window of the site, which is what the plugin always did.
-     *
-     * @param   int[]  $siteDays  working weekdays of the site (0 = Sunday)
-     * @return  list<array{0:int,1:int}>
-     */
-    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays): array
-    {
-        $w   = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
         $h   = self::loadHours($db);
         $own = false;
-        $win = [];
         if ($operatorId > 0 && $resourceId <= 0) {
-            $op = self::operatorById($db, $operatorId);
-            if ($op !== null && empty($op->is_default) && empty($op->use_site_hours)) {
-                $own = true;
-                $defLoc = self::defaultLocationId($db);
-                foreach ($h['s'][$operatorId] ?? [] as $r) {
-                    if ((int) $r->weekday === $w && ($r->valid_from === null || $r->valid_from <= $date) && ($r->valid_to === null || $r->valid_to >= $date) && (int) $r->end_min > (int) $r->start_min) {
-                        // each shift stays inside the opening hours of its place (0.38.0); the place of a shift with none is the default one
-                        foreach (self::cutToLocation($h, (int) ($r->location_id ?? 0) > 0 ? (int) $r->location_id : $defLoc, $w, (int) $r->start_min, (int) $r->end_min) as $piece) {
-                            $win[] = $piece;
-                        }
-                    }
-                }
-            }
-        }
-        if (!$own && \in_array($w, $siteDays, true)) {
-            $win = [[$siteStart, $siteEnd]];
-        }
-        foreach ($h['e'] as $x) {
-            if ($x->date_from > $date || $x->date_to < $date) {
-                continue;
-            }
-            $hit = match ((string) $x->scope) {
-                'site'     => true,
-                'location' => $locationId > 0 && (int) $x->scope_id === $locationId,
-                'operator' => $operatorId > 0 && $resourceId <= 0 && (int) $x->scope_id === $operatorId,
-                'resource' => $resourceId > 0 && (int) $x->scope_id === $resourceId,
-                default    => false,
-            };
-            if (!$hit) {
-                continue;
-            }
-            $s = $x->start_min === null ? 0 : (int) $x->start_min;
-            $e = $x->end_min === null ? 1440 : (int) $x->end_min;
-            if ($e <= $s) {
-                continue;
-            }
-            if ((string) $x->kind === 'open') {
-                $win[] = [$x->start_min === null ? $siteStart : $s, $x->end_min === null ? $siteEnd : $e];
-            } else {
-                $cut = [];
-                foreach ($win as [$a, $b]) {
-                    if ($e <= $a || $s >= $b) {
-                        $cut[] = [$a, $b];
-                        continue;
-                    }
-                    if ($s > $a) {
-                        $cut[] = [$a, $s];
-                    }
-                    if ($e < $b) {
-                        $cut[] = [$e, $b];
-                    }
-                }
-                $win = $cut;
-            }
-        }
-        usort($win, static fn($a, $b) => $a[0] <=> $b[0]);
-        $merged = [];
-        foreach ($win as $x) {
-            if ($merged && $x[0] <= $merged[\count($merged) - 1][1]) {
-                $merged[\count($merged) - 1][1] = max($merged[\count($merged) - 1][1], $x[1]);
-            } else {
-                $merged[] = $x;
-            }
+            $op  = self::operatorById($db, $operatorId);
+            $own = $op !== null && empty($op->is_default) && empty($op->use_site_hours);
         }
 
-        return $merged;
+        return Windows::forDay([
+            'day'               => $date,
+            'operatorId'        => $operatorId,
+            'resourceId'        => $resourceId,
+            'locationId'        => $locationId,
+            'defaultLocationId' => self::defaultLocationId($db),
+            'siteStart'         => $siteStart,
+            'siteEnd'           => $siteEnd,
+            'siteDays'          => $siteDays,
+            'own'               => $own,
+            'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
+            'locations'         => $h['l'],
+            'exceptions'        => $h['e'],
+        ], $siteTz);
     }
 
     /** One operator by id (cached). */

@@ -5807,7 +5807,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $wins = [];
-        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days']) as [$a, $b]) {
+        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz) as [$a, $b]) {
             $wins[] = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($a, 60), $a % 60), $tz))->getTimestamp(),
                        (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $b . ' minutes')->getTimestamp(),
                        (int) $a, (int) $b];

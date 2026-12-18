@@ -406,6 +406,23 @@ return new class () implements InstallerScriptInterface {
             }
         }
 
+        // 0.38.0: the keys the planner reads schedules and exceptions with; a table that exists without them (made by hand, or by a partial run) gets them,
+        // a table that has them is left alone, and no row is touched
+        $keys = [
+            ['schedules', 'idx_operator_day', ['operator_id', 'weekday']],
+            ['exceptions', 'idx_scope', ['scope', 'scope_id', 'date_from', 'date_to']],
+        ];
+        foreach ($keys as [$table, $key, $cols]) {
+            try {
+                $has = $db->setQuery('SHOW INDEX FROM ' . $n('#__webgbooking_' . $table) . ' WHERE ' . $n('Key_name') . ' = ' . $db->quote($key))->loadResult();
+                if (!$has) {
+                    $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_' . $table) . ' ADD KEY ' . $n($key) . ' (' . implode(',', array_map($n, $cols)) . ')')->execute();
+                }
+            } catch (\Throwable $e) {
+                $problems[] = 'index ' . $table . '.' . $key . ': ' . $e->getMessage();
+            }
+        }
+
         // the event type is the service: same table, same name, four new columns
         $svcCols = [
             'kind'     => "VARCHAR(12) NOT NULL DEFAULT 'appointment'",
