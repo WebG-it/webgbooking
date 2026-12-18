@@ -85,7 +85,8 @@ def main():
     ap.add_argument('--max-errors', type=int, default=0)
     a = ap.parse_args()
     zpath = os.path.abspath(a.zip) if a.zip else newest_zip()
-    ver = re.search(r'pkg_webgbooking-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath).group(1)
+    mm = re.search(r'((?:pkg_webgbooking|plg_webgbooking_[a-z]+))-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath)
+    ver = mm.group(2) if mm.group(1) == 'pkg_webgbooking' else mm.group(1) + '-' + mm.group(2)   # also a single paid-package plugin zip (S1-1)
     tmp = tempfile.mkdtemp(prefix='jedcheck_')
     try:
         pkgdir = os.path.join(tmp, 'pkg')

@@ -42,6 +42,47 @@ def zip_dir(src_dir, dest_zip, skip=None):
                 z.writestr(info, fh.read())
 
 
+# What belongs to the paid packages (WebG Booking Advance, private repo WebG-it/webgbooking-advance) and must never reach this
+# public repo or its package: their plugin folders and files, and their namespace WebG\\Plugin\\Webgbooking\\<Pack>. The test
+# plugin of the e2e suite (tools/e2e/mock/probe) is outside src/ and never enters the package.
+PAID_DIR = re.compile(r"^plg_webgbooking_")
+PAID_NS = re.compile(r"WebG\\+Plugin\\+Webgbooking\\+[A-Z]")
+PAID_NAME = re.compile(r"plg_webgbooking_|webgbooking_(studio|clinica|comunicazione|corsi)")
+
+
+def paid_leftovers(src_root):
+    """Names of the files and folders of src/ that belong to a paid package (empty list = clean)."""
+    found = []
+    for base, dirs, files in os.walk(src_root):
+        for d in dirs:
+            if PAID_DIR.match(d):
+                found.append(os.path.relpath(os.path.join(base, d), src_root).replace(os.sep, "/"))
+        for f in files:
+            rel = os.path.relpath(os.path.join(base, f), src_root).replace(os.sep, "/")
+            if PAID_NAME.search(f):
+                found.append(rel)
+            elif f.endswith((".php", ".xml", ".ini", ".json")):
+                try:
+                    if PAID_NS.search(open(os.path.join(base, f), encoding="utf-8").read()):
+                        found.append(rel + " (namespace of a paid package)")
+                except (UnicodeDecodeError, OSError):
+                    pass
+    return found
+
+
+def paid_in_zip(source, nested=False):
+    """Same check on the finished package: every entry name, and the zips nested inside it."""
+    import io
+    found = []
+    with zipfile.ZipFile(io.BytesIO(source) if nested else source) as z:
+        for n in z.namelist():
+            if PAID_NAME.search(n):
+                found.append(n)
+            elif n.endswith(".zip") and not nested:
+                found += ["%s/%s" % (n, x) for x in paid_in_zip(z.read(n), True)]
+    return found
+
+
 def manifest_version(path):
     m = re.search(r"<version>([^<]+)</version>", open(path, encoding="utf-8").read())
     return m.group(1).strip()
@@ -79,10 +120,20 @@ def main():
     r = subprocess.run([sys.executable, os.path.join(ROOT, "tools", "lang_check.py"), "--quiet"], capture_output=True, text=True)
     if r.returncode != 0:
         sys.exit("language check failed: " + r.stdout + r.stderr)
+    bad = paid_leftovers(SRC)
+    if bad:
+        sys.exit("build stopped: files of a paid package (WebG Booking Advance) in the public core: %s" % bad)
     dist = os.path.join(ROOT, "dist")
     os.makedirs(dist, exist_ok=True)
     out = os.path.join(dist, "pkg_webgbooking-%s.zip" % version)
-    zip_dir(pkg_dir, out)
+    part = out + ".part"
+    zip_dir(pkg_dir, part)
+
+    bad = paid_in_zip(part)
+    if bad:
+        os.remove(part)
+        sys.exit("build stopped: the package contains files of a paid package (WebG Booking Advance): %s" % bad)
+    os.replace(part, out)
 
     sha = hashlib.sha256(open(out, "rb").read()).hexdigest()
     print("package %s\nfile    %s\nsha256  %s" % (version, out, sha))
