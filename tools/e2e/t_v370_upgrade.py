@@ -32,7 +32,7 @@ OLDZ = os.environ.get('WGB_E2E_OLDZIP') or os.path.join(ROOT, 'dist', 'pkg_webgb
 _z = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgbooking-*.zip')), key=vkey)
 NEWZ = os.environ.get('WGB_E2E_NEWZIP') or _z[-1]
 
-NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff']
+NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource']
 NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats']
 NEW_SERVICE_COLS = ['kind', 'grid_step', 'any_mode', 'category']
 NEW_INDEXES = ['idx_operator_start', 'idx_resource_start', 'idx_location_start', 'idx_session']
@@ -174,7 +174,7 @@ out = install(NEWZ)
 check('U5 the new package (%s) installs over it' % os.path.basename(NEWZ), 'successfully' in out, out)
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 
-check('U6 the eight new tables exist and `sessions` / `gcal_channels` do not (they belong to later releases)', all(table_exists(t) for t in NEW_TABLES) and not table_exists('sessions') and not table_exists('gcal_channels'), [t for t in NEW_TABLES if not table_exists(t)])
+check('U6 the nine new tables exist (the ninth, booking_resource, is 0.38.0) and `sessions` / `gcal_channels` do not (they belong to later releases)', all(table_exists(t) for t in NEW_TABLES) and not table_exists('sessions') and not table_exists('gcal_channels'), [t for t in NEW_TABLES if not table_exists(t)])
 check('U7 the thirteen new columns of the bookings, the four of the event types and the four indexes exist',
       set(NEW_BOOKING_COLS) <= set(cols_of('bookings')) and set(NEW_SERVICE_COLS) <= set(cols_of('eventtypes')) and all(sql("SHOW INDEX FROM joom_webgbooking_bookings WHERE Key_name='%s'" % ix) for ix in NEW_INDEXES),
       (set(NEW_BOOKING_COLS) - set(cols_of('bookings')), set(NEW_SERVICE_COLS) - set(cols_of('eventtypes'))))

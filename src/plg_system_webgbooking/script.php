@@ -381,6 +381,10 @@ return new class () implements InstallerScriptInterface {
             'service_resource' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('service_id') . ' INT UNSIGNED NOT NULL,' . $n('resource_type') . ' VARCHAR(20) NULL,'
                 . $n('resource_id') . ' INT UNSIGNED NULL,' . $n('qty') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,'
                 . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_service') . ' (' . $n('service_id') . ')',
+            // 0.38.0: every resource a booking uses (a service can ask for several: bookings.resource_id keeps the first); created the same way
+            // on a new install and on every update, from any older version
+            'booking_resource' => $n('booking_id') . ' INT UNSIGNED NOT NULL,' . $n('resource_id') . ' INT UNSIGNED NOT NULL,'
+                . 'PRIMARY KEY (' . $n('booking_id') . ',' . $n('resource_id') . '),KEY ' . $n('idx_resource') . ' (' . $n('resource_id') . ')',
             // minutes are minutes from midnight in the time zone of the location
             'schedules' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('operator_id') . ' INT UNSIGNED NOT NULL,' . $n('weekday') . ' TINYINT UNSIGNED NOT NULL,'
                 . $n('start_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('end_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('location_id') . ' INT UNSIGNED NULL,' . $n('resource_id') . ' INT UNSIGNED NULL,'
