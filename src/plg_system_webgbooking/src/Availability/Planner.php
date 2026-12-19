@@ -179,7 +179,7 @@ final class Planner
                 $out = [$def];
                 if ($serviceId > 0 && self::structureOn()) {
                     $rows = $db->setQuery(
-                        'SELECT o.* FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
+                        'SELECT o.*, so.' . $db->quoteName('duration') . ' AS so_duration, so.' . $db->quoteName('buffer_before') . ' AS so_buffer_before, so.' . $db->quoteName('buffer_after') . ' AS so_buffer_after, so.' . $db->quoteName('price_amount') . ' AS so_price_amount, so.' . $db->quoteName('price_currency') . ' AS so_price_currency FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
                         . ' JOIN ' . $db->quoteName('#__webgbooking_operators', 'o') . ' ON o.' . $db->quoteName('id') . ' = so.' . $db->quoteName('operator_id')
                         . ' WHERE so.' . $db->quoteName('service_id') . ' = ' . $serviceId . ' AND so.' . $db->quoteName('visible') . ' = 1 AND o.' . $db->quoteName('state') . ' = 1'
                         . ' ORDER BY so.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('id')
@@ -219,7 +219,7 @@ final class Planner
      * single Google row). One candidate keeps the key "site" (the key the packages have always seen); several are "op:<id>".
      *
      * @param   list<object>  $operators
-     * @return  list<array{id:int,key:string,cal:?array}>
+     * @return  list<array{id:int,key:string,cal:?array,ov?:array}>  "ov" is only there when the operator has an override for the service (see overrideOf)
      */
     public static function candidates(array $operators): array
     {
@@ -229,10 +229,58 @@ final class Planner
         $solo = \count($operators) === 1;
         $out  = [];
         foreach ($operators as $o) {
-            $out[] = ['id' => (int) $o->id, 'key' => $solo ? 'site' : 'op:' . (int) $o->id, 'cal' => self::readCalendars($o)];
+            $c  = ['id' => (int) $o->id, 'key' => $solo ? 'site' : 'op:' . (int) $o->id, 'cal' => self::readCalendars($o)];
+            $ov = self::overrideOf($o);
+            if ($ov !== null) {
+                $c['ov'] = $ov;
+            }
+            $out[] = $c;
         }
 
         return $out;
+    }
+
+    /**
+     * What one operator changes for one service (the row of service_operator; empty or unreadable = the value of the service, absent in the
+     * result = nothing changed): "dur" minutes (5..480), "bb" and "ba" buffers in minutes (0..240), "price" = ['amt' => cents, 'cur' => ?string]
+     * (amt 0 = free for this operator, cur null = the currency of the service) or ['invalid' => true] when the text cannot be read as an amount
+     * or the currency is not supported (a price nobody can read is never sold for free: the booking is refused). Read only from the database
+     * on the server, never from the request.
+     *
+     * @return  array{dur?:int,bb?:int,ba?:int,price?:array}|null
+     */
+    public static function overrideOf(object $o): ?array
+    {
+        $num = static function ($v, int $lo, int $hi): ?int {
+            $v = trim((string) ($v ?? ''));
+
+            return ($v !== '' && is_numeric($v) && (int) $v >= $lo) ? max($lo, min($hi, (int) $v)) : null;
+        };
+        $out = [];
+        $d   = $num($o->so_duration ?? null, 1, 480);
+        if ($d !== null) {
+            $out['dur'] = max(5, $d);
+        }
+        $b = $num($o->so_buffer_before ?? null, 0, 240);
+        if ($b !== null) {
+            $out['bb'] = $b;
+        }
+        $a = $num($o->so_buffer_after ?? null, 0, 240);
+        if ($a !== null) {
+            $out['ba'] = $a;
+        }
+        $raw = trim((string) ($o->so_price_amount ?? ''));
+        if ($raw !== '') {
+            $amt = \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::parseAmountStrict($raw);
+            $cur = strtoupper(trim((string) ($o->so_price_currency ?? '')));
+            if ($amt === null || ($cur !== '' && !\in_array($cur, \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::CURRENCIES, true))) {
+                $out['price'] = ['invalid' => true];
+            } else {
+                $out['price'] = ['amt' => (int) $amt, 'cur' => $cur !== '' ? $cur : null];
+            }
+        }
+
+        return $out ?: null;
     }
 
     /** The calendars an operator reads for busy times: its own list, or null for "those of the Google row". */

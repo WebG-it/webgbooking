@@ -284,11 +284,18 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $cfg   = $this->slotConfig($ev);
             // who can take it (one operator = the single calendar of always), and what each of them has busy, fresh, BEFORE taking the lock
             $serviceId = (int) ($actions['etype'] ?? 0);
-            $plan      = $this->planData($serviceId, $date, $vnext, $vtz, false, 3);
+            $plan      = $this->planData($serviceId, $date, $vnext, $vtz, false);
             if ($plan === null) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
             $cands = $plan['ops'];
+            // "any operator": the ones that look free at this time, in the order of the service (first / round / least), at most three of them
+            // are tried under their locks. One candidate is tried as it is (the single calendar of always).
+            $tryList = $cands;
+            if (\count($cands) > 1) {
+                $tryList = array_values(array_filter($cands, fn($cand) => $this->candLooksFree($plan, $date, $time, $vtz, $vnow, $this->cfgFor($cfg, $cand), $cand)));
+                $tryList = \array_slice($tryList, 0, 3);
+            }
 
             $price  = (array) ($actions['price'] ?? []);
             if (!empty($price['invalid'])) {
@@ -297,7 +304,15 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->alertStaff('price-invalid', Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_SUBJECT'), Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_BODY'), 24);
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE')]);
             }
+            // The price is the one of the service (read from the database for a saved type, from the signed token for a hand-made element) unless the
+            // operator who takes the booking has his own for this service: that one is applied below, once the operator is chosen. The key and the
+            // limits are checked if ANY of them could be charged. Nothing about money ever comes from the request.
             $priced = (int) ($price['amt'] ?? 0) > 0 && \in_array(strtoupper((string) ($price['cur'] ?? 'EUR')), self::CURRENCIES, true);
+            foreach ($tryList as $tc) {
+                if ((int) ($tc['ov']['price']['amt'] ?? 0) > 0) {
+                    $priced = true;
+                }
+            }
             $sk     = '';
             if ($priced) {
                 $sk = $this->stripeSecretOpt('stripe_sk');
@@ -351,8 +366,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $chosen    = null;
             $chosenRes = [];   // every resource of the booking, as candidates (the first one is written in bookings.resource_id)
             $locks     = [];
-            foreach ($cands as $ci => $cand) {
-                foreach ($this->resourceOptions($plan, $date, $time, $vtz, $vnow, $cfg, $cand) as $resIds) {
+            foreach ($tryList as $ci => $cand) {
+                $cfgC = $this->cfgFor($cfg, $cand);   // the duration and buffers of THIS operator for the service
+                foreach ($this->resourceOptions($plan, $date, $time, $vtz, $vnow, $cfgC, $cand) as $resIds) {
                     $resList = [];
                     foreach ($resIds as $rid) {
                         if (isset($plan['res']['res:' . $rid])) {
@@ -365,11 +381,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     // the locks of the operator and of ALL the resources, sorted
                     $names = $this->candLocks($db, $date, (int) $cand['id'], $resIds);
                     // the last (or only) candidate is waited for as long as always; one that is not the last only briefly, the next may be free
-                    if (!Planner::acquire($db, $names, $ci === \count($cands) - 1 ? Planner::LOCK_WAIT : 1)) {
+                    if (!Planner::acquire($db, $names, $ci === \count($tryList) - 1 ? Planner::LOCK_WAIT : 1)) {
                         continue;
                     }
                     try {
-                        $free = $this->freeFor($date, $time, $vtz, $vnow, $cfg, $cand, $resList, $plan['busy']);
+                        $free = $this->freeFor($date, $time, $vtz, $vnow, $cfgC, $cand, $resList, $plan['busy']);
                     } catch (\Throwable $e) {
                         Planner::release($db, $names);
                         throw $e;
@@ -388,8 +404,27 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $taken   = false;
             $refusal = null;
             try {
+                // what the chosen operator changes for the service: duration, buffers and price (the service's own values where he changes nothing)
+                $evC    = $chosen !== null ? $this->evFor($ev, $chosen) : $ev;
+                $priceC = $price;
+                if ($chosen !== null && isset($chosen['ov']['price'])) {
+                    $op = (array) $chosen['ov']['price'];
+                    if (!empty($op['invalid'])) {
+                        // an override that cannot be read is refused, never sold for free
+                        $this->alertStaff('price-invalid', Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_SUBJECT'), Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_BODY'), 24);
+                        $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
+                    } else {
+                        $priceC = (int) $op['amt'] > 0 ? ['amt' => (int) $op['amt'], 'cur' => (string) ($op['cur'] ?? ($price['cur'] ?? 'EUR')), 'label' => (string) ($price['label'] ?? '')] : [];
+                    }
+                }
+                $priced = (int) ($priceC['amt'] ?? 0) > 0 && \in_array(strtoupper((string) ($priceC['cur'] ?? 'EUR')), self::CURRENCIES, true);
+                if ($priced && $sk === '') {
+                    $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
+                }
                 if ($chosen === null) {
                     $taken = true;
+                } elseif ($refusal !== null) {
+                    $row = null;
                 } else {
                     $row = (object) [
                         'created'         => Factory::getDate()->toSql(),
@@ -417,9 +452,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         'manage_token'    => bin2hex(random_bytes(16)),
                         'google_event_id' => '',
                         'custom_data'     => $customData,
-                        'duration_min'    => $ev['dur'],
-                        'buffer_before'   => $ev['bb'],
-                        'buffer_after'    => $ev['ba'],
+                        'duration_min'    => $evC['dur'],
+                        'buffer_before'   => $evC['bb'],
+                        'buffer_after'    => $evC['ba'],
                         'location'        => $loc,
                         'event_name'      => $ev['name'],
                         'reminder_cfg'    => (string) json_encode($rem),
@@ -443,8 +478,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         // Slot is HELD (not confirmed) until Stripe says paid: nothing is sent or created yet.
                         $row->status         = 'awaiting_payment';
                         $row->payment_status = 'pending';
-                        $row->amount_cents   = (int) $price['amt'];
-                        $row->currency       = strtoupper(substr((string) ($price['cur'] ?? 'EUR'), 0, 3));
+                        $row->amount_cents   = (int) $priceC['amt'];
+                        $row->currency       = strtoupper(substr((string) ($priceC['cur'] ?? 'EUR'), 0, 3));
                         $row->hold_until     = Factory::getDate('+' . $this->holdMinutes() . ' minutes')->toSql();
                     }
                     // who, where and when in absolute time (the columns of 0.37.0), always written together with the local date and time
@@ -464,7 +499,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     if (Planner::hasColumn($db, 'origin')) {
                         $row->origin = 'web';
                     }
-                    foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $ev['dur']) as $col => $val) {
+                    foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $evC['dur']) as $col => $val) {
                         $row->$col = $val;
                     }
                     // the packages may refuse (message) or fill operator / location / resource of the new row
@@ -502,7 +537,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         } else {
                             $locks = array_merge($locks, $more);
                             // under the locks of the new operator / resource: the time must still be free for them
-                            if ($moved && !$this->freeFor($date, $time, $vtz, $vnow, $cfg, $newCand, $newRes, $plan['busy'])) {
+                            if ($moved && !$this->freeFor($date, $time, $vtz, $vnow, $this->cfgOfRow($cfg, $row), $newCand, $newRes, $plan['busy'])) {
                                 $row   = null;
                                 $taken = true;
                             } else {
@@ -526,7 +561,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             if ($priced) {
-                $session = $this->stripeCreateSession($row, $price, $sk);
+                $session = $this->stripeCreateSession($row, $priceC, $sk);
                 if ($session === null) {
                     // Could not open a payment: release the held slot at once.
                     $db->setQuery(
@@ -5927,6 +5962,84 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * free AND the resources the service asks for must be free at the same time.
      */
     private function candSlots(string $dayStr, \DateTimeZone $tz, int $now, array $c, array $plan): array
+    {
+        // Operators who change the duration or the buffers of the service (service_operator) are worked out with their own values: the ones that
+        // share the same values go together. Nobody changes anything (every site that has not configured it) = one group, the code of always.
+        $groups = [];
+        foreach ($plan['ops'] as $o) {
+            $cc = $this->cfgFor($c, $o);
+            $groups[$cc['dur'] . '|' . $cc['bufBefore'] . '|' . $cc['bufAfter']]['c'] = $cc;
+            $groups[$cc['dur'] . '|' . $cc['bufBefore'] . '|' . $cc['bufAfter']]['ops'][] = $o;
+        }
+        if (\count($groups) > 1) {
+            $all = [];
+            foreach ($groups as $g) {
+                foreach ($this->candSlotsOne($dayStr, $tz, $now, $g['c'], ['ops' => $g['ops']] + $plan) as $t) {
+                    $all[$t] = true;
+                }
+            }
+            $times = array_map('strval', array_keys($all));
+            sort($times, SORT_STRING);
+
+            return $times;
+        }
+
+        return $this->candSlotsOne($dayStr, $tz, $now, $groups ? reset($groups)['c'] : $c, $plan);
+    }
+
+    /** The availability rules of one candidate: those of the service, with the duration and buffers the operator changes for it (nothing changed = the same array). */
+    private function cfgFor(array $c, array $cand): array
+    {
+        $ov = (array) ($cand['ov'] ?? []);
+        if (isset($ov['dur'])) {
+            $c['dur'] = (int) $ov['dur'];
+        }
+        if (isset($ov['bb'])) {
+            $c['bufBefore'] = (int) $ov['bb'] * 60;
+        }
+        if (isset($ov['ba'])) {
+            $c['bufAfter'] = (int) $ov['ba'] * 60;
+        }
+
+        return $c;
+    }
+
+    /** The resolved event (duration, buffers in minutes) of a booking taken by this candidate: the service's values with the operator's changes. */
+    private function evFor(array $ev, array $cand): array
+    {
+        $ov = (array) ($cand['ov'] ?? []);
+        foreach (['dur' => 'dur', 'bb' => 'bb', 'ba' => 'ba'] as $k => $to) {
+            if (isset($ov[$k])) {
+                $ev[$to] = (int) $ov[$k];
+            }
+        }
+
+        return $ev;
+    }
+
+    /** The availability rules with the duration and buffers a booking row (about to be written) really has: it is checked as it will be stored. */
+    private function cfgOfRow(array $c, object $row): array
+    {
+        $c['dur']       = max(5, (int) ($row->duration_min ?? 0) ?: (int) $c['dur']);
+        $c['bufBefore'] = max(0, (int) ($row->buffer_before ?? 0)) * 60;
+        $c['bufAfter']  = max(0, (int) ($row->buffer_after ?? 0)) * 60;
+
+        return $c;
+    }
+
+    /** Does this candidate look free at this time (before any lock, from the plan)? Only used to pick who to try under the locks. */
+    private function candLooksFree(array $plan, string $date, string $time, \DateTimeZone $tz, int $now, array $c, array $cand): bool
+    {
+        try {
+            $by = $this->engineDay($date, $tz, $now, $c, $this->planDay($date, $tz, $c, $plan));
+
+            return \in_array($time, $by[$cand['key']] ?? [], true);
+        } catch (\Throwable $e) {
+            return true;
+        }
+    }
+
+    private function candSlotsOne(string $dayStr, \DateTimeZone $tz, int $now, array $c, array $plan): array
     {
         $by = $this->engineDay($dayStr, $tz, $now, $c, $this->planDay($dayStr, $tz, $c, $plan));
         if (!$plan['reqs']) {
