@@ -212,7 +212,7 @@ foreach (['2026-03-02', '2026-03-09', '2026-03-30', '2026-10-26', '2026-11-02', 
 }
 $w = Windows::forDay(['day' => '2026-06-01', 'operatorId' => 0, 'own' => false, 'locationId' => 4, 'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 1080, 'siteDays' => [1],
     'locations' => $nyLocs, 'exceptions' => [ex('location', 4, '2026-06-01', '2026-06-01', 600, 660)]], $ROME);
-ok('T5 minutes are in the clock of the place: base 09:00-18:00 New York with 10:00-11:00 closed = 15:00-16:00 and 17:00-24:00 in Rome', $w === [[900, 960], [1020, 1440]], $w);
+ok('T5 the window of the site is in the site clock and the cut is made in the same clock: base 09:00-18:00 with 10:00-11:00 closed = 09:00-10:00 and 11:00-18:00 (no conversion)', $w === [[540, 600], [660, 1080]], $w);
 $w = Windows::forDay(['day' => '2026-06-01', 'operatorId' => 0, 'own' => false, 'locationId' => 4, 'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 1080, 'siteDays' => [1],
     'locations' => [4 => ['hours' => null, 'tz' => 'Europe/Rome']]], $ROME);
 ok('T6 a place with the zone of the site is not converted', $w === [[540, 1080]], $w);
