@@ -84,6 +84,12 @@ final class Probe extends CMSPlugin implements SubscriberInterface
         if (!empty($c['set_operator'])) {
             $e->set('operator_id', (int) $c['set_operator']);
         }
+        if (!empty($c['set_money'])) {
+            // a hostile or buggy package tries to write what is the server's: price, duration, time taken
+            $e->set('amount_cents', 1);
+            $e->set('duration_min', 5);
+            $e->set('status', 'confirmed');
+        }
         if (!empty($c['set_resource'])) {
             $e->set('resource_id', (int) $c['set_resource']);
         }
