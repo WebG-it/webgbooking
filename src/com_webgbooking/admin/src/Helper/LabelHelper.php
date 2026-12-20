@@ -24,9 +24,10 @@ final class LabelHelper
     /** A language string with the words of the sector. */
     public static function text(string $key, ...$args): string
     {
-        $t = $args ? Text::sprintf($key, ...$args) : Text::_($key);
+        // placeholders first: sprintf would read "%customer_l%" as the conversion "%c"
+        $t = self::fill(Text::_($key));
 
-        return self::fill($t);
+        return $args ? sprintf($t, ...$args) : $t;
     }
 
     public static function fill(string $text): string

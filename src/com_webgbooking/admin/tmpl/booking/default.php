@@ -345,7 +345,7 @@ $dl = static function (string $label, string $valueHtml): string {
                 $fxl = '<ul class="wgb-bk-fx">';
                 foreach ($fxOrder as $k) {
                     if (isset($steps[$k]) && $steps[$k] !== false && $steps[$k] !== '') {
-                        $fxl .= '<li>' . $e(Text::_('COM_WEBGBOOKING_FXSTEP_' . strtoupper($k))) . ': ' . $e(Text::_('COM_WEBGBOOKING_FXSTATE_' . $fxStateOf($steps[$k]))) . '</li>';
+                        $fxl .= '<li>' . $e(LabelHelper::text('COM_WEBGBOOKING_FXSTEP_' . strtoupper($k))) . ': ' . $e(Text::_('COM_WEBGBOOKING_FXSTATE_' . $fxStateOf($steps[$k]))) . '</li>';
                     }
                 }
                 $fxl .= '</ul>';

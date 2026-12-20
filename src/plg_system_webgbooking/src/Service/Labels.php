@@ -98,7 +98,8 @@ final class Labels
                 $v = '';
             }
             if ($v !== '') {
-                return mb_substr(strip_tags($v), 0, 60);
+                // no "%": the word goes into strings that sprintf fills afterwards
+                return mb_substr(str_replace('%', '', strip_tags($v)), 0, 60);
             }
             $sector = 'generic';
         }
