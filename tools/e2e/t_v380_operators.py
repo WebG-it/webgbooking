@@ -247,6 +247,10 @@ sql("UPDATE joom_webgbooking_operators SET state=0 WHERE id=%d" % op3)
 raw_booking(D, '12:00', 'd4@example.invalid', DEF, 30)
 check('D4 an operator who is switched off is not a candidate either', '12:00' not in slots(vcfg, D), slots(vcfg, D)[6:10])
 sql("UPDATE joom_webgbooking_operators SET state=1 WHERE id=%d" % op3)
+r = book(None, D, '13:00', phone='0612345678', email='d5@example.invalid', cfg=vcfg, extra={'operator': str(op3)})
+check('D5 the operator named in the request narrows the candidates (S1-6): a candidate of the service gets the booking', r.get('ok') is True and op_of('d5@example.invalid') == str(op3), (r, op_of('d5@example.invalid')))
+r = book(None, D, '13:30', phone='0612345678', email='d6@example.invalid', cfg=vcfg, extra={'operator': '999999'})
+check('D6 an operator who does not take the service, named in the request, is refused and nothing is stored', r.get('ok') is False and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='d6@example.invalid'") == '0', r)
 
 # ============================================================ E. any_mode
 print('--- E. any_mode')
@@ -470,7 +474,7 @@ enable(caro, op2, 1, price='30,00', dur='60')
 enable(altro, op3, 0)
 ccfg = direct_cfg('caro')
 evil = {'price': '1', 'amount': '1', 'amount_cents': '1', 'price_amount': '1', 'total': '1', 'currency': 'JPY', 'tip': '1000', 'discount': '100',
-        'duration': '5', 'dur': '5', 'duration_min': '5', 'buffer_before': '0', 'buffer_after': '0', 'operator_id': str(op3), 'operator': str(op3),
+        'duration': '5', 'dur': '5', 'duration_min': '5', 'buffer_before': '0', 'buffer_after': '0', 'operator_id': str(op3),
         'service_id': str(altro), 'service': str(altro), 'etype': str(altro), 'event': str(altro), 'status': 'confirmed', 'payment_status': 'paid', 'any_mode': 'least'}
 r = book(None, D, '09:00', phone='0612345678', email='i1@example.invalid', cfg=ccfg, extra=evil)
 b1 = last_id()

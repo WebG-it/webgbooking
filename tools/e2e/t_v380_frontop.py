@@ -99,10 +99,10 @@ if d:
     check('C foreign operator: no slots', not r.get('days', {}).get(d))
     slot = month(ev, d, d)[d][0]
     t = slot if isinstance(slot, str) else (slot.get('time') or slot.get('t'))
-    r = book('s16a', d, t, cfg=cfg, extra={'operator': str(o3)})
+    r = book('s16a', d, t, phone='0612345678', cfg=cfg, extra={'operator': str(o3)})
     check('C foreign operator: booking refused', r.get('ok') is not True)
     check('C no row written', sql("SELECT COUNT(*) FROM joom_webgbooking_bookings") == '0')
-    r = book('s16a', d, t, cfg=c2 if False else cfg, extra={'operator': str(o1)})
+    r = book('s16a', d, t, phone='0612345678', cfg=cfg, extra={'operator': str(o1)})
     check('C right operator: booked', r.get('ok') is True)
     row = sql("SELECT operator_id,duration_min FROM joom_webgbooking_bookings ORDER BY id DESC LIMIT 1").split('\t')
     check('C booked with that operator', row and int(row[0]) == o1)

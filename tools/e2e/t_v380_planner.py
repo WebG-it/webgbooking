@@ -273,6 +273,7 @@ for _i in range(15):
     if book(None, D7, '16:00', email='ready@example.invalid', phone='0612345678', cfg=labcfg).get('message') == 'probe-ready':
         break
     sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email='ready@example.invalid'")
+    sql('DELETE FROM %s' % BR)
     time.sleep(2)
 for label, rid in (('a resource that does not exist', 987654), ('a resource of ANOTHER service', OTHER), ('id 0 is no resource', 0)):
     probe_cfg({'set_resource': rid} if rid else {})
