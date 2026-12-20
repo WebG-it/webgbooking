@@ -36,7 +36,7 @@ final class AdminMenu
         }
         $h = '<nav class="mb-3" aria-label="WebG Booking"><ul class="nav nav-pills">';
         foreach ($items as $i) {
-            $h .= '<li class="nav-item"><a class="nav-link" href="' . htmlspecialchars(Route::_($i['link']), ENT_QUOTES, 'UTF-8') . '">'
+            $h .= '<li class="nav-item"><a class="nav-link" href="' . htmlspecialchars(Route::_($i['link'], false), ENT_QUOTES, 'UTF-8') . '">'
                 . htmlspecialchars(Labels::fill(Text::_($i['label'])), ENT_QUOTES, 'UTF-8') . '</a></li>';
         }
 
