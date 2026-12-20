@@ -127,7 +127,7 @@ print('--- B. move to a free operator')
 cfg_set({'set_operator': op3})
 r = book(None, D, '11:00', phone='0612345678', email='b1@example.invalid', cfg=pcfg)
 rw = rowd(last_id())
-check('B1 moved to the operator who works for free: confirmed at once, no amount, no hold, effects pending', r.get('ok') is True and rw['operator_id'] == str(op3) and rw['status'] == 'confirmed' and rw['amount_cents'] == 'NULL' and rw['hold_until'] == 'NULL' and rw['fx_state'] == 'pending' and rw['duration_min'] == '30', (r, rw))
+check('B1 moved to the operator who works for free: confirmed at once, no amount, no hold, effects started (pending, or done when they ran inside the request)', r.get('ok') is True and rw['operator_id'] == str(op3) and rw['status'] == 'confirmed' and rw['amount_cents'] == 'NULL' and rw['hold_until'] == 'NULL' and rw['fx_state'] in ('pending', 'done') and rw['duration_min'] == '30', (r, rw))
 
 # ---------------------------------------------------------------- C. the package writes money itself
 print('--- C. hostile writes')
