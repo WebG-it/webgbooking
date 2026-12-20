@@ -10,6 +10,7 @@
 
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 use Joomla\CMS\Router\Route;
 use WebG\Component\Webgbooking\Administrator\Helper\LinkHelper;
 
@@ -26,9 +27,9 @@ $slug = (string) ($this->item->slug ?? '');
     <?php if ($id > 0 && $slug !== '') : ?>
         <?php $short = LinkHelper::url($slug); $long = LinkHelper::url($slug, true); ?>
         <div class="alert alert-info" role="note">
-            <p class="mb-2"><strong><?php echo Text::_('COM_WEBGBOOKING_ET_LINK_TITLE'); ?></strong></p>
+            <p class="mb-2"><strong><?php echo LabelHelper::text('COM_WEBGBOOKING_ET_LINK_TITLE'); ?></strong></p>
             <div class="input-group mb-2">
-                <input type="text" class="form-control" readonly value="<?php echo $e($short); ?>" id="wgb-link-short" aria-label="<?php echo $e(Text::_('COM_WEBGBOOKING_ET_LINK_TITLE')); ?>">
+                <input type="text" class="form-control" readonly value="<?php echo $e($short); ?>" id="wgb-link-short" aria-label="<?php echo $e(LabelHelper::text('COM_WEBGBOOKING_ET_LINK_TITLE')); ?>">
                 <button type="button" class="btn btn-primary" data-wgb-copy="<?php echo $e($short); ?>" data-wgb-copied="<?php echo $e(Text::_('COM_WEBGBOOKING_ET_COPIED')); ?>">
                     <span class="icon-copy" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_ET_COPY'); ?>
                 </button>

@@ -73,7 +73,10 @@ final class Labels
         $map    = [];
         foreach (self::WORDS as $w) {
             foreach ([$w => '', $w . 's' => 'S'] as $name => $plural) {
-                $map['%' . $name . '%'] = self::word($sector, $w, $plural !== '');
+                $word = self::word($sector, $w, $plural !== '');
+                $map['%' . $name . '%']   = $word;
+                // %operator_l%: the same word in lower case, for the middle of a sentence
+                $map['%' . $name . '_l%'] = mb_strtolower($word);
             }
         }
 

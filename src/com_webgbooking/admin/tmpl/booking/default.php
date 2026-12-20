@@ -14,6 +14,7 @@ use Joomla\CMS\Date\Date;
 use Joomla\CMS\Factory;
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Uri\Uri;
 // Italian writes days and months in lower case ("lunedì 26 ottobre 2026"); the core language file gives them capitalised
@@ -145,13 +146,13 @@ if ($okStep('google') && !empty($i->google_event_id)) {
     $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_GOOGLE'));
 }
 if ($okStep('mail_customer')) {
-    $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_MAIL_CUSTOMER'));
+    $add($fxAt, LabelHelper::text('COM_WEBGBOOKING_HIST_MAIL_CUSTOMER'));
 }
 if ($okStep('mail_guest')) {
     $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_MAIL_GUEST'));
 }
 if (($steps['linkmail'] ?? '') === 'sent') {
-    $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_LINKMAIL'));
+    $add($fxAt, LabelHelper::text('COM_WEBGBOOKING_HIST_LINKMAIL'));
 }
 if ($okStep('mail_staff')) {
     $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_MAIL_STAFF'));
@@ -168,7 +169,7 @@ if ($start && \is_array($rc) && !empty($rc['on']) && !empty($rc['times']) && \is
         if (\in_array($m, $rs, true)) {
             // offsets already behind us when the booking was made were never sent
             if ($created && $at->getTimestamp() > $created->getTimestamp() && $at->getTimestamp() <= $now) {
-                $add($at, Text::sprintf('COM_WEBGBOOKING_HIST_REM_SENT', $human($m)));
+                $add($at, LabelHelper::text('COM_WEBGBOOKING_HIST_REM_SENT', $human($m)));
             }
         } elseif ($at->getTimestamp() > $now && \in_array($status, ['pending', 'confirmed'], true)) {
             $add($at, Text::sprintf('COM_WEBGBOOKING_HIST_REM_NEXT', $human($m)), true);
@@ -254,7 +255,7 @@ $dl = static function (string $label, string $valueHtml): string {
                             <span class="wgb-bk-btn-sub"><?php echo $e($phoneRaw); ?></span>
                         </a>
                     <?php else : ?>
-                        <p class="wgb-bk-note"><?php echo $e(Text::_('COM_WEBGBOOKING_DETAIL_CALL_NOPHONE')); ?></p>
+                        <p class="wgb-bk-note"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_DETAIL_CALL_NOPHONE')); ?></p>
                     <?php endif; ?>
                 <?php elseif ($meetOk) : ?>
                     <a class="btn btn-primary btn-lg wgb-bk-btn" href="<?php echo $e($meetUrl); ?>" target="_blank" rel="noopener noreferrer">
@@ -303,15 +304,15 @@ $dl = static function (string $label, string $valueHtml): string {
 
     <div class="wgb-bk-col wgb-bk-col-side">
         <section class="wgb-bk-card wgb-bk-customer" aria-labelledby="wgb-bk-h-customer">
-            <h3 id="wgb-bk-h-customer"><?php echo $e(Text::_('COM_WEBGBOOKING_DETAIL_SEC_CUSTOMER')); ?></h3>
+            <h3 id="wgb-bk-h-customer"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_DETAIL_SEC_CUSTOMER')); ?></h3>
             <dl class="wgb-bk-dl">
                 <?php
                 echo $dl(Text::_('COM_WEBGBOOKING_COL_EMAIL'), trim((string) $i->customer_email) !== '' ? '<a href="mailto:' . $e($i->customer_email) . '">' . $e($i->customer_email) . '</a>' : '');
                 echo $dl(Text::_('COM_WEBGBOOKING_COL_PHONE'), $phoneRaw !== '' ? '<a href="tel:' . $e($telHref) . '">' . $e($phoneRaw) . '</a>' : '');
                 $guest = trim((string) ($i->guest_email ?? ''));
                 echo $dl(Text::_('COM_WEBGBOOKING_FIELD_GUEST'), $guest !== '' ? '<a href="mailto:' . $e($guest) . '">' . $e($guest) . '</a>' : '');
-                echo $dl(Text::_('COM_WEBGBOOKING_DETAIL_CUSTOMER_TZ'), $custTzName !== '' ? $e($custTzName) : '');
-                echo $dl(Text::_('COM_WEBGBOOKING_DETAIL_CUSTOMER_LOCAL'), $custLocal !== '' ? $e($custLocal) : '');
+                echo $dl(LabelHelper::text('COM_WEBGBOOKING_DETAIL_CUSTOMER_TZ'), $custTzName !== '' ? $e($custTzName) : '');
+                echo $dl(LabelHelper::text('COM_WEBGBOOKING_DETAIL_CUSTOMER_LOCAL'), $custLocal !== '' ? $e($custLocal) : '');
                 ?>
             </dl>
         </section>

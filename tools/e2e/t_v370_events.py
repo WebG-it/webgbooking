@@ -281,7 +281,7 @@ u = unit('labels')
 check('J1 default sector generic: Operatore / Cliente / Sede / Risorsa / Servizio, singular and plural', u.get('sector') == 'generic' and u.get('op') == 'Operatore|Operatori|Cliente|Clienti|Sede|Sedi|Risorsa|Risorse|Servizio|Servizi' and u.get('agenda') == 'Agenda %operators%'.replace('%operators%', 'Operatori'), u)
 u = unit('labels', None, 'en-GB')
 check('J2 English generic', u.get('op') == 'Operator|Operators|Customer|Customers|Location|Locations|Resource|Resources|Service|Services', u)
-for sec, expect in [('clinic', 'Medico|Medici|Paziente|Pazienti|Sede|Sedi|Ambulatorio|Ambulatori|Prestazione|Prestazioni'), ('barber', 'Barbiere|Barbieri|Cliente|Clienti|Negozio|Negozi|Poltrona|Poltrone|Servizio|Servizi'), ('courses', 'Insegnante|Insegnanti|Allievo|Allievi|Sede|Sedi|Sala|Sale|Lezione|Lezioni')]:
+for sec, expect in [('clinic', 'Medico|Medici|Paziente|Pazienti|Sede|Sedi|Ambulatorio|Ambulatori|Prestazione|Prestazioni'), ('barber', 'Barbiere|Barbieri|Cliente|Clienti|Negozio|Negozi|Poltrona|Poltrone|Servizio|Servizi'), ('courses', 'Insegnante|Insegnanti|Partecipante|Partecipanti|Sede|Sedi|Sala|Sale|Lezione|Lezioni')]:
     opt_set('sector', sec)
     u = unit('labels')
     check('J3 sector %s' % sec, u.get('sector') == sec and u.get('op') == expect, u)
