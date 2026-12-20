@@ -198,6 +198,47 @@ final class Planner
     }
 
     /**
+     * The operators a visitor may choose for a service, for the page: id, slug, title, and what the operator changes for the service
+     * (minutes, price as cents with its currency). Empty unless two or more operators take the service (one operator = nothing to choose).
+     * Read from the database on the server; the page only shows it, the booking recomputes everything from the operator id.
+     *
+     * @return  list<array{id:int,slug:string,title:string,dur?:int,price?:array{amt:int,cur:?string}}>
+     */
+    public static function publicOperators(DatabaseInterface $db, int $serviceId): array
+    {
+        $rows = self::operators($db, $serviceId);
+        if ($serviceId <= 0 || \count($rows) < 2) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $o) {
+            $row = ['id' => (int) $o->id, 'slug' => (string) ($o->slug ?? ''), 'title' => mb_substr((string) ($o->title ?? ''), 0, 120)];
+            $ov  = self::overrideOf($o);
+            if (isset($ov['dur'])) {
+                $row['dur'] = (int) $ov['dur'];
+            }
+            if (isset($ov['price']['amt'])) {
+                $row['price'] = ['amt' => (int) $ov['price']['amt'], 'cur' => $ov['price']['cur'] ?? null];
+            }
+            $out[] = $row;
+        }
+
+        return $out;
+    }
+
+    /** The id of the operator with this slug among those who take the service (0 = none: the link is refused). */
+    public static function operatorIdBySlug(DatabaseInterface $db, int $serviceId, string $slug): int
+    {
+        foreach (self::publicOperators($db, $serviceId) as $o) {
+            if ($o['slug'] !== '' && strcasecmp($o['slug'], $slug) === 0) {
+                return $o['id'];
+            }
+        }
+
+        return 0;
+    }
+
+    /**
      * Do the operators, places and resources already configured keep working in the public booking? The ONE reading of
      * Licence::publicBookingWhenOff() (plan 7, point 4): when a package is off and the rule says "stop", only the default operator
      * takes bookings and no resource is asked for; with the rule at true (today, always) nothing is cut.

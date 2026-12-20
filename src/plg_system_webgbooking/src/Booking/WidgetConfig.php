@@ -409,11 +409,35 @@ final class WidgetConfig
         ];
         // The steps of the flow: the packages may add, remove or reorder them. Without a change the configuration is
         // exactly what it always was (no "steps" key), so nothing visible moves.
-        $steps = Events::stepList([
+        // The operator of the service: a link of one operator pins it (no step), otherwise the visitor chooses (or "any"). Only when two or more
+        // operators take the service: with one (or without the Studio package) the page has no such step and books with the first free one.
+        $pin      = (int) ($opts['operator'] ?? 0);
+        $operList = [];
+        if ($etype > 0 && $pin === 0) {
+            try {
+                $operList = \WebG\Plugin\System\Webgbooking\Availability\Planner::publicOperators(\Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $etype);
+            } catch (\Throwable $e) {
+                $operList = [];
+            }
+        }
+        if ($pin > 0) {
+            $cfg['operator'] = $pin;
+        }
+        $cfg['labels']['stepOperator'] = Text::_('PLG_SYSTEM_WEBGBOOKING_STEP_OPERATOR');
+        $cfg['labels']['anyOperator']  = Text::_('PLG_SYSTEM_WEBGBOOKING_ANY_OPERATOR');
+        $base = [
             ['id' => 'day', 'label' => $cfg['labels']['stepDay']],
             ['id' => 'time', 'label' => $cfg['labels']['stepTime']],
             ['id' => 'details', 'label' => $cfg['labels']['stepDetails']],
-        ]);
+        ];
+        if ($operList) {
+            array_unshift($base, ['id' => 'operator', 'label' => $cfg['labels']['stepOperator']]);
+            $cfg['operators'] = $operList;
+        }
+        $steps = Events::stepList($base);
+        if ($steps === null && $operList) {
+            $steps = $base;
+        }
         if ($steps !== null) {
             $cfg['steps'] = $steps;
         }

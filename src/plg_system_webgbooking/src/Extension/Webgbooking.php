@@ -152,6 +152,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         // Event config of the element (duration / buffers), signed at render time. Missing or tampered
         // tokens (old cached pages) fall back to the plugin-wide defaults.
         $ev = $this->evFromToken((string) $input->getString('ev', ''));
+        // A chosen operator only narrows the candidates of the service (planCands): a number that is not one of them gives no slot and no booking.
+        $this->onlyOperator = max(0, (int) $input->getInt('operator', 0));
 
         // Whole-month availability: the single source for selectable days + their slots.
         if ($action === 'month') {
@@ -174,6 +176,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $this->handleBook($input);
     }
+
+    /** The operator the visitor chose (0 = "any operator"): read from the request once per call, checked by planCands() against the ones of the service. */
+    private int $onlyOperator = 0;
 
     /** Create a booking (POST, CSRF-protected). Always answers with JSON and stops. */
     private function handleBook($input): void
@@ -824,7 +829,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $path = trim(substr($path, 9), '/');
             }
             $seg = EventTypes::pathBase((string) $this->params->get('direct_path', ''));
-            if (!preg_match('#^((?:[a-z]{2}(?:-[a-z]{2})?/)?' . preg_quote($seg, '#') . ')(?:/([A-Za-z0-9-]{2,80}))?/?$#i', $path, $m)) {
+            if (!preg_match('#^((?:[a-z]{2}(?:-[a-z]{2})?/)?' . preg_quote($seg, '#') . ')(?:/([A-Za-z0-9-]{2,80}))?(?:/([A-Za-z0-9-]{2,120}))?/?$#i', $path, $m)) {
                 return;
             }
             $slug = strtolower((string) ($m[2] ?? ''));
@@ -840,7 +845,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (!$row || $this->menuTaken(strtolower($m[1] . '/' . $slug))) {
                 return;
             }
-            $this->directEvent($row);
+            $this->directEvent($row, strtolower((string) ($m[3] ?? '')));
         } catch (\Throwable $e) {
             // never break the site for this
         }
@@ -860,7 +865,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!$row) {
             $this->directNotFound();
         }
-        $this->directEvent($row);
+        $this->directEvent($row, strtolower(trim((string) $this->getApplication()->getInput()->getString('operator', ''))));
     }
 
     private function directBase(): array
@@ -890,9 +895,18 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         ];
     }
 
-    private function directEvent(object $row): void
+    /** $operatorSlug: the link /prenota/<service>/<operator>; an operator who does not take this service is a page not found, never another operator. */
+    private function directEvent(object $row, string $operatorSlug = ''): void
     {
-        $w = WidgetConfig::build(EventTypes::pageProps($row), ['etype' => (int) $row->id, 'page' => true]);
+        $opts = ['etype' => (int) $row->id, 'page' => true];
+        if ($operatorSlug !== '') {
+            $oid = Planner::operatorIdBySlug(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->id, $operatorSlug);
+            if ($oid <= 0) {
+                $this->directNotFound();
+            }
+            $opts['operator'] = $oid;
+        }
+        $w = WidgetConfig::build(EventTypes::pageProps($row), $opts);
         $this->sendDirect(DirectPage::event($this->directBase() + [
             'title'       => (string) $row->title,
             'description' => (string) ($row->description ?? ''),
@@ -1032,6 +1046,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (\count($cands) > 1 && $serviceId > 0) {
                 $row   = EventTypes::get($serviceId);
                 $cands = Planner::order($db, $cands, (string) ($row->any_mode ?? 'first'), $date);
+            }
+            if ($this->onlyOperator > 0) {
+                // the operator of the request must be one who takes this service: otherwise nobody (never the first free one instead)
+                $cands = array_values(array_filter($cands, fn($c) => (int) $c['id'] === $this->onlyOperator));
             }
 
             return $cands;
@@ -5906,6 +5924,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $ops  = $this->planCands($serviceId, $from);
         $ops  = $maxOps > 0 ? array_slice($ops, 0, $maxOps) : $ops;
+        if (!$ops) {
+            return null; // the operator asked for does not take this service
+        }
         $reqs = Planner::requirements($db, $serviceId);
         $res  = $this->resCands($reqs);
         $busy = $this->candBusy(array_merge($ops, array_values($res)), $from, $toExclusive, $tz, $cache);
