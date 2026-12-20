@@ -26,6 +26,9 @@ namespace WebG\Plugin\System\Webgbooking\Availability;
  * Minutes are minutes from midnight in the time zone of the place of each stretch (`locations.timezone`; none = the zone of the site). When that
  * zone is not the one of the site the stretch is turned into the wall-clock minutes of the day of the site, so a late shift in New York that
  * falls on the next morning in Rome opens that morning, and what falls on another day is cut off. With no zone on any place nothing is converted.
+ * The window of the site itself (the Options of the service) and a site-wide `open` are written in the clock of the site and are never converted:
+ * Migration0370 froze `locations.timezone` of the default place to the zone the site had on that day, and a site that moved from UTC to
+ * Europe/Rome afterwards must keep the slots of 0.37.0.
  *
  * Whatever comes from the database is untrusted: a row that does not make sense (weekday or minutes out of range, start not before end,
  * dates that are not dates, from after to, a scope or a kind nobody knows) is skipped and never opens anything. The only exception to "skipped":
@@ -68,8 +71,14 @@ final class Windows
 
         $out = [];
         foreach ($dates as $d) {
-            foreach (self::pieces($c, $d) as [$a, $b, $loc]) {
-                if (isset($zone[$loc])) {
+            foreach (self::pieces($c, $d) as [$a, $b, $loc, $siteClock]) {
+                // a stretch written in the clock of the site (the window of the site, a site-wide `open`) is never converted, whatever zone
+                // its place carries: `locations.timezone` of the default place is only the zone the site had when 0.37.0 migrated it
+                if ($siteClock) {
+                    if ($d === $day) {
+                        $out[] = [$a, $b];
+                    }
+                } elseif (isset($zone[$loc])) {
                     $conv = self::toSiteDay($d, $zone[$loc], $a, $b, $day, $siteTz);
                     if ($conv !== null) {
                         $out[] = $conv;
@@ -137,9 +146,11 @@ final class Windows
     }
 
     /**
-     * The stretches of one date before any zone conversion: [startMin, endMin, locationId] in the clock of each stretch's place.
+     * The stretches of one date before any zone conversion: [startMin, endMin, locationId, siteClock]. siteClock = true when the stretch is
+     * written in the clock of the site (the window of the site from the Options, an `open` of scope site), false when it is in the clock of its
+     * place (a shift of an operator with hours of his own, an `open` of a place or of an operator): only the latter are converted.
      *
-     * @return  list<array{0:int,1:int,2:int}>
+     * @return  list<array{0:int,1:int,2:int,3:bool}>
      */
     private static function pieces(array $c, string $date): array
     {
@@ -167,11 +178,12 @@ final class Windows
                 }
                 // each shift stays inside the opening hours of its place; a place with no hours of its own limits nobody
                 foreach (self::cut($locs[$loc]['hours'] ?? null, $w, (int) $r['start_min'], (int) $r['end_min']) as [$a, $b]) {
-                    $win[] = [$a, $b, $loc];
+                    $win[] = [$a, $b, $loc, false];
                 }
             }
         } elseif (\in_array($w, array_map('intval', (array) $c['siteDays']), true)) {
-            $win[] = [$siteS, $siteE, $baseLoc];
+            // the window of the site is in the clock of the site: same slots as 0.37.0 whatever zone the default place was migrated with
+            $win[] = [$siteS, $siteE, $baseLoc, true];
         }
 
         $ex = [];
@@ -204,22 +216,22 @@ final class Windows
             }
             if ($x['kind'] === 'open') {
                 $loc = $x['scope'] === 'location' ? $x['scope_id'] : ($x['location_id'] > 0 ? $x['location_id'] : $baseLoc);
-                $win[] = [$x['start'], $x['end'], $loc];
+                $win[] = [$x['start'], $x['end'], $loc, $x['scope'] === 'site' && $x['location_id'] <= 0];
                 continue;
             }
             // closed: the whole day or a stretch, of every place, or only of the place the rule names
             $only = $x['scope'] === 'location' ? $x['scope_id'] : $x['location_id'];
             $cut  = [];
-            foreach ($win as [$a, $b, $loc]) {
+            foreach ($win as [$a, $b, $loc, $sc]) {
                 if (($only > 0 && $loc !== $only) || $x['end'] <= $a || $x['start'] >= $b) {
-                    $cut[] = [$a, $b, $loc];
+                    $cut[] = [$a, $b, $loc, $sc];
                     continue;
                 }
                 if ($x['start'] > $a) {
-                    $cut[] = [$a, $x['start'], $loc];
+                    $cut[] = [$a, $x['start'], $loc, $sc];
                 }
                 if ($x['end'] < $b) {
-                    $cut[] = [$x['end'], $b, $loc];
+                    $cut[] = [$x['end'], $b, $loc, $sc];
                 }
             }
             $win = $cut;
@@ -272,6 +284,11 @@ final class Windows
         }
         $sm = $x['start_min'] ?? null;
         $em = $x['end_min'] ?? null;
+        if ($kind === 'closed') {
+            // a closed day written with empty minutes ('' instead of NULL) still closes the whole day: in doubt the day stays closed
+            $sm = $sm === '' ? null : $sm;
+            $em = $em === '' ? null : $em;
+        }
         if (($sm !== null && !is_numeric($sm)) || ($em !== null && !is_numeric($em))) {
             return null;
         }
