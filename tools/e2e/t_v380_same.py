@@ -72,6 +72,14 @@ check('S3 one operator: the slots of %d elements and services over 60 days are i
 check('S4 the new schema is there (link table) and the default operator and place are still the only ones',
       sql("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='joomla' AND TABLE_NAME='joom_webgbooking_booking_resource'") == '1'
       and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '1' and sql('SELECT COUNT(*) FROM joom_webgbooking_locations') == '1', '')
+# S1-12b: the default place migrated with a frozen zone (Migration0370 wrote the zone of the site of that day; a site set up in UTC and corrected
+# to Europe/Rome afterwards keeps timezone=UTC): the window of the site is read in the clock of the site, so the slots do not move. A zone far
+# from any plausible site zone, so the check holds whatever offset the test site has.
+sql("UPDATE joom_webgbooking_locations SET timezone='Pacific/Kiritimati' WHERE is_default=1")
+frozen = collect()
+bad = [k for k in old if old[k] != frozen.get(k)]
+check('S5 default place with a frozen zone (Pacific/Kiritimati): the slots of %d elements and services are still identical to 0.37.0' % len(old), not bad, bad[:5])
+sql('UPDATE joom_webgbooking_locations SET timezone=NULL WHERE is_default=1')
 sql('DELETE FROM %s' % TBL)
 sql('DELETE FROM joom_webgbooking_bookings')
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))
