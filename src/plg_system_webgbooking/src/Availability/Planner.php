@@ -48,6 +48,7 @@ final class Planner
         self::$defaultOp      = null;
         self::$defaultLoc     = null;
         self::$hours          = null;
+        self::$exMonth        = [];
         self::$tables         = [];
     }
 
@@ -410,18 +411,20 @@ final class Planner
     // Working windows of an operator or a resource (schedules and exceptions), and the resources a service asks for
     // ------------------------------------------------------------------------------------------------
 
-    /** All schedules and exceptions, read once per request (the tables are small). @var array{s:array,e:array}|null */
+    /** All schedules and the places, read once per request (the tables are small). @var array{s:array,l:array}|null */
     private static ?array $hours = null;
+
+    /** The exceptions that touch a calendar month, one read per month asked for (never the whole table). @var array<string,list<object>> by 'Y-m' */
+    private static array $exMonth = [];
 
     private static function loadHours(DatabaseInterface $db): array
     {
         if (self::$hours === null) {
-            self::$hours = ['s' => [], 'e' => [], 'l' => []];
+            self::$hours = ['s' => [], 'l' => []];
             try {
                 foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [] as $r) {
                     self::$hours['s'][(int) $r->operator_id][] = $r;
                 }
-                self::$hours['e'] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_exceptions') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [];
                 try {
                     $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ', ' . $db->quoteName('timezone') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
                 } catch (\Throwable $e) {
@@ -436,6 +439,37 @@ final class Planner
         }
 
         return self::$hours;
+    }
+
+    /**
+     * The exceptions that can matter on one day: the rows whose dates reach into the calendar month of that day, one day more on each side (the
+     * zone of a place can move a stretch to the next or the previous day). One read per month asked for, with the dates as bound values, so a long
+     * history of closed days is never read to answer one day. A row that is not a date range is not returned by the query and Windows skips it anyway.
+     *
+     * @return  list<object>
+     */
+    private static function exceptionsFor(DatabaseInterface $db, string $date): array
+    {
+        if (!preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $date, $m)) {
+            return [];
+        }
+        $key = $m[1] . '-' . $m[2];
+        if (!isset(self::$exMonth[$key])) {
+            self::$exMonth[$key] = [];
+
+            try {
+                $first = new \DateTimeImmutable($key . '-01', new \DateTimeZone('UTC'));
+                $from  = $first->modify('-1 day')->format('Y-m-d');
+                $to    = $first->modify('last day of this month')->modify('+1 day')->format('Y-m-d');
+                $q     = $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_exceptions'))
+                    ->where($db->quoteName('date_from') . ' <= :to')->where($db->quoteName('date_to') . ' >= :from')->order($db->quoteName('id'))
+                    ->bind(':to', $to)->bind(':from', $from);
+                self::$exMonth[$key] = $db->setQuery($q)->loadObjectList() ?: [];
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return self::$exMonth[$key];
     }
 
     /**
@@ -487,7 +521,7 @@ final class Planner
             'own'               => $own,
             'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
             'locations'         => $h['l'],
-            'exceptions'        => $h['e'],
+            'exceptions'        => self::exceptionsFor($db, $date),
         ], $siteTz);
     }
 

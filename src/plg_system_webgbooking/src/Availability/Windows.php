@@ -293,8 +293,14 @@ final class Windows
                 'location_id' => max(0, (int) ($x['location_id'] ?? 0)), 'id' => (int) ($x['id'] ?? 0)];
     }
 
-    /** A stretch cut to the opening hours of its place on that weekday (the intersection); no hours of its own = left as it is. */
-    private static function cut($open, int $weekday, int $start, int $end): array
+    /**
+     * A stretch cut to the opening hours of its place on that weekday (the intersection); no hours of its own (null) = left as it is. Public so the
+     * screen that edits the hours warns with exactly the arithmetic the planner uses: what this returns is what can be booked.
+     *
+     * @param   array<int,list<array{0:int,1:int}>>|null  $open  the week of {@see parseLocationHours()}
+     * @return  list<array{0:int,1:int}>
+     */
+    public static function cut($open, int $weekday, int $start, int $end): array
     {
         if ($open === null) {
             return [[$start, $end]];
