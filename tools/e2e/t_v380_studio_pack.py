@@ -53,7 +53,7 @@ m = re.search(r'file\s+(.+\.zip)\s+sha256\s+([0-9a-f]{64})', r.stdout.replace('\
 check('A1 the private repo builds plg_webgbooking_studio from its build.py', r.returncode == 0 and bool(m), r.stdout + r.stderr)
 zpath = m.group(1).strip()
 data = open(zpath, 'rb').read()
-check('A2 the zip is the one named in the output (sha256) and the version is 0.1.0-dev', hashlib.sha256(data).hexdigest() == m.group(2) and zpath.endswith('plg_webgbooking_studio-0.1.0-dev.zip'))
+check('A2 the zip is the one named in the output (sha256) and the version is 1.0.0', hashlib.sha256(data).hexdigest() == m.group(2) and zpath.endswith('plg_webgbooking_studio-1.0.0.zip'))
 z = zipfile.ZipFile(io.BytesIO(data))
 xml = z.read('studio.xml').decode('utf-8')
 check('A3 manifest: plugin of the group webgbooking, method upgrade, namespace Studio, dlid prefix key=',
