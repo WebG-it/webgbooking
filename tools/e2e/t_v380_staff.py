@@ -312,7 +312,7 @@ tks = tks[0] if tks else tkd
 st, hd, b = raw(anna, 'POST', SUBMIT('services'), {'action': 'services.save', 'operator': str(BOB), 'jform[services][%s][on]' % svc: '1', 'jform[services][%s][price]' % svc: '10', tks: '1'})
 check('D7 Bob\'s services saved by Anna: 403, no row for Bob', st == 403 and sql('SELECT COUNT(*) FROM joom_webgbooking_service_operator WHERE operator_id=%d' % BOB) == '0', st)
 st, hd, b = raw(anna, 'POST', SUBMIT('services'), {'action': 'services.save', 'operator': str(ANNA), 'jform[services][%s][on]' % svc: '1', 'jform[services][%s][price]' % svc: '10', tks: '1'})
-check('D8 her own services: saved', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_service_operator WHERE operator_id=%d' % ANNA) == '1', st)
+check('D8 her own services: seen but not saved (S1-12: price, duration and services are the structure, not the own hours): 403, no row', st == 403 and sql('SELECT COUNT(*) FROM joom_webgbooking_service_operator WHERE operator_id=%d' % ANNA) == '0', st)
 # exceptions
 sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,kind,note) VALUES ('operator',%d,%s,%s,'closed','ferie di Bob')" % (BOB, q(D), q(D)))
 sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,kind,note) VALUES ('site',NULL,%s,%s,'closed','chiusura sito')" % (q(D), q(D)))
@@ -373,7 +373,8 @@ page = raw(adm, 'GET', V('roles'))[2]
 check('E6 the page names the user and the operator, escaped', 'wgbsec' in page and '<script' not in page.split('wgbRoleList')[1].split('</table>')[0])
 rid = int(sql('SELECT id FROM %s WHERE user_id=%d AND scope="operator" AND scope_id=%d' % (STAFF, uid_sec, ANNA)))
 st, hd, b = raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.delete', 'id': str(rid), tkr: '1'})
-check('E7 a role is removed', st == 303 and sql('SELECT COUNT(*) FROM %s WHERE id=%d' % (STAFF, rid)) == '0', st)
+check('E7 a role is removed (it was the last of the user: the row "no access" takes its place, S1-12)', st == 303 and sql('SELECT COUNT(*) FROM %s WHERE id=%d' % (STAFF, rid)) == '0' and sql('SELECT COUNT(*) FROM %s WHERE user_id=%d AND level="none"' % (STAFF, uid_sec)) == '1', st)
+n0 = sql('SELECT COUNT(*) FROM ' + STAFF)
 st, hd, b = raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.delete', 'id': '1 OR 1=1', tkr: '1'})
 check('E8 removal with SQL in the number: nothing removed', sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0)), sql('SELECT COUNT(*) FROM ' + STAFF))
 

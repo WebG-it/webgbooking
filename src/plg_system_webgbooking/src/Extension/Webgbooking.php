@@ -44,6 +44,7 @@ use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
@@ -6700,8 +6701,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      *
      * @return array{status:string, google:?bool, mail:bool, refund?:bool}  status: ok | already | missing | error
      */
-    public function adminCancelBooking(int $id): array
+    public function adminCancelBooking(int $id, ?array $scope = null): array
     {
+        // S1-12: the scope of the roles (level edit) is mandatory; without it, or with a booking out of it, nothing is cancelled
+        if ($scope === null) {
+            return ['status' => 'forbidden', 'google' => null, 'mail' => false];
+        }
         try {
             $db  = Factory::getContainer()->get(DatabaseInterface::class);
             $row = $db->setQuery(
@@ -6713,6 +6718,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             if (!$row) {
                 return ['status' => 'missing', 'google' => null, 'mail' => false];
+            }
+            if (!StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) > 0 ? (int) $row->location_id : null)) {
+                return ['status' => 'forbidden', 'google' => null, 'mail' => false];
             }
             if ($row->status === 'cancelled') {
                 return ['status' => 'already', 'google' => null, 'mail' => false];

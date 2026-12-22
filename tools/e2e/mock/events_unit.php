@@ -116,7 +116,7 @@ switch ($op) {
         break;
     case 'engine':
         $eng = $app->bootPlugin('webgbooking', 'system');
-        $out = isset($arg['id']) ? $eng->{$arg['m']}((int) $arg['id']) : $eng->{$arg['m']}();
+        $out = isset($arg['id']) ? ($arg['m'] === 'adminCancelBooking' ? $eng->adminCancelBooking((int) $arg['id'], \WebG\Plugin\System\Webgbooking\Service\StaffScope::unrestricted()) : $eng->{$arg['m']}((int) $arg['id'])) : $eng->{$arg['m']}();
         break;
     case 'status_changed':
         // the model is the admin's: it acts for a user (roles with a scope, S1-7), here the super user of the test site

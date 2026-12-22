@@ -31,7 +31,7 @@
     out.sort(function(a,b){return a.off-b.off||(a.name<b.name?-1:a.name>b.name?1:0);});
     return out;
   }
-  function esc(s){var e=document.createElement('span');e.textContent=(s==null?'':s);return e.innerHTML;}
+  function esc(s){var e=document.createElement('span');e.textContent=(s==null?'':s);return e.innerHTML.replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
   function emailOk(v){return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);}
   function render(root){
     var cfg={};try{cfg=JSON.parse(root.getAttribute('data-wgb')||'{}');}catch(e){}

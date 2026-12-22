@@ -69,5 +69,10 @@ t('condition: only whole numbers get in, whatever the array holds', preg_match('
 t('condition: a scope with "all" absent and key missing is false, not open', S::condition([], 'o', 'l') === '(1 = 0)');
 t('allows: a scope with no keys allows nothing', !S::allows([], 3, 2));
 
+// S1-12: the level "none" gives nothing at any level asked, alone or next to a real role
+$none = ['scope' => 'all', 'scope_id' => null, 'level' => S::LEVEL_NONE];
+t('level none alone: nothing at view, edit and manage', S::build([$none], 'view') === S::denied() && S::build([$none], 'edit') === S::denied() && S::build([$none], 'manage') === S::denied());
+t('level none next to a real role adds nothing', S::build([$none, ['scope' => 'operator', 'scope_id' => 3, 'level' => 'edit']], 'view')['operators'] === [3] && S::build([$none, ['scope' => 'operator', 'scope_id' => 3, 'level' => 'edit']], 'view')['all'] === false);
+
 echo $ok === $n ? "STAFF OK $ok/$n\n" : "STAFF FAIL $ok/$n\n";
 exit($ok === $n ? 0 : 1);

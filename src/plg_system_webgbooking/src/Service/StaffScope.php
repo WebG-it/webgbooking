@@ -37,6 +37,12 @@ final class StaffScope
     public const LEVELS = ['view' => 1, 'edit' => 2, 'manage' => 3];
     public const SCOPES = ['all', 'operator', 'location'];
 
+    /**
+     * The level of the row "no access" (S1-12): a user who had roles and lost the last one is given a row with this level, so that having no rows
+     * (= everything, as today) never happens by taking a role away. It is not a rank: build() reads it as 0, which gives nothing at any level asked.
+     */
+    public const LEVEL_NONE = 'none';
+
     /** @var array<string,array> */
     private static array $memo = [];
 
@@ -178,7 +184,14 @@ final class StaffScope
     /** Does this user have any row (a user with none is not limited)? */
     public static function hasRows(DatabaseInterface $db, int $userId): bool
     {
-        if ($userId <= 0 || !Planner::hasTable($db, '#__webgbooking_staff')) {
+        if ($userId <= 0) {
+            return false;
+        }
+        $t = Planner::tableState($db, '#__webgbooking_staff');
+        if ($t === 'error') {
+            return true; // could not tell: treated as "has roles" (the safe answer, nobody is widened)
+        }
+        if ($t === 'no') {
             return false;
         }
 
@@ -211,7 +224,11 @@ final class StaffScope
         } catch (\Throwable $e) {
             return self::denied();
         }
-        if (!Planner::hasTable($db, '#__webgbooking_staff')) {
+        $t = Planner::tableState($db, '#__webgbooking_staff');
+        if ($t === 'error') {
+            return self::denied(); // the probe failed for a reason other than "no such table": in doubt, nothing (S1-12)
+        }
+        if ($t === 'no') {
             return self::unrestricted(); // a site where the table was never made: no roles, as before
         }
         $rows = self::rows($db, (int) $user->id);

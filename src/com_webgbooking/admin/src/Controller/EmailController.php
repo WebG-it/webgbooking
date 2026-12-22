@@ -29,8 +29,19 @@ class EmailController extends BaseController
         }
     }
 
-    private function token(): void
+    /**
+     * The token. An action that WRITES (save, restore, convert, send a test) takes it from a POST only (S1-12): a link with the token in the query
+     * must not be able to change the texts. Looking (preview) keeps accepting both.
+     */
+    private function token(bool $write = false): void
     {
+        if ($write) {
+            if (strtoupper($this->input->getMethod()) !== 'POST' || !Session::checkToken('post')) {
+                throw new NotAllowed(Text::_('JINVALID_TOKEN'), 403);
+            }
+
+            return;
+        }
         if (!Session::checkToken('post') && !Session::checkToken('get')) {
             throw new NotAllowed(Text::_('JINVALID_TOKEN'), 403);
         }
@@ -67,7 +78,7 @@ class EmailController extends BaseController
 
     public function save()
     {
-        $this->token();
+        $this->token(true);
         $this->guard();
         [$key, $tag] = $this->target();
         $engine = EmailEngine::get();
@@ -82,7 +93,7 @@ class EmailController extends BaseController
 
     public function restore()
     {
-        $this->token();
+        $this->token(true);
         $this->guard();
         [$key, $tag] = $this->target();
         $engine = EmailEngine::get();
@@ -95,7 +106,7 @@ class EmailController extends BaseController
     /** The text written in the old plugin option becomes the body of the new editor. */
     public function convert()
     {
-        $this->token();
+        $this->token(true);
         $this->guard();
         [$key, $tag] = $this->target();
         $engine = EmailEngine::get();
@@ -128,7 +139,7 @@ class EmailController extends BaseController
     /** JSON: send the preview by email to the administrator who asks. */
     public function sendtest()
     {
-        $this->token();
+        $this->token(true);
         $this->guard(false);
         [$key, $tag] = $this->target();
         $engine = EmailEngine::get();

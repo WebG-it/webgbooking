@@ -109,8 +109,10 @@ class BookingModel extends BaseDatabaseModel
             return $this->writeStatus($ids, 'cancelled');
         }
 
+        // S1-12: the engine takes the scope of the user (level edit) and checks it on every booking again
+        $scope = StaffScope::forEdit($this->getDatabase(), Factory::getApplication()->getIdentity());
         foreach ($ids as $id) {
-            $r = $engine->adminCancelBooking($id);
+            $r = $engine->adminCancelBooking($id, $scope);
 
             if (($r['status'] ?? '') === 'already') {
                 $this->cancelReport['already']++;

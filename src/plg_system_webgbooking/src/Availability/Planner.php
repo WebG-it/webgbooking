@@ -55,19 +55,41 @@ final class Planner
     /** Tables looked up already (cached per request). @var array<string,bool> */
     private static array $tables = [];
 
-    /** Does this table exist? (the booking_resource table of 0.38.0 may be missing if its migration failed: then the old behaviour, no error) */
+    /**
+     * Does this table exist? (the booking_resource table of 0.38.0 may be missing if its migration failed: then the old behaviour, no error).
+     * A probe that fails for any other reason than "no such table" answers false for this call but is NOT remembered: a passing error of the
+     * database must not stay as "the table is not there" for the rest of the request.
+     */
     public static function hasTable(DatabaseInterface $db, string $table): bool
     {
-        if (!isset(self::$tables[$table])) {
-            try {
-                $db->setQuery('SELECT 1 FROM ' . $db->quoteName($table) . ' LIMIT 1')->loadResult();
-                self::$tables[$table] = true;
-            } catch (\Throwable $e) {
-                self::$tables[$table] = false;
-            }
-        }
+        return self::tableState($db, $table) === 'yes';
+    }
 
-        return self::$tables[$table];
+    /**
+     * Three answers, because "it is not there" and "I could not tell" are not the same (S1-12, sentinella 22-12): `yes`, `no` (the server says the
+     * table does not exist: error 1146, or the usual words) and `error` (any other failure of the probe). Only yes and no are cached.
+     *
+     * @return  string  yes | no | error
+     */
+    public static function tableState(DatabaseInterface $db, string $table): string
+    {
+        if (isset(self::$tables[$table])) {
+            return self::$tables[$table] ? 'yes' : 'no';
+        }
+        try {
+            $db->setQuery('SELECT 1 FROM ' . $db->quoteName($table) . ' LIMIT 1')->loadResult();
+            self::$tables[$table] = true;
+
+            return 'yes';
+        } catch (\Throwable $e) {
+            if ((int) $e->getCode() === 1146 || preg_match('/\b1146\b|doesn\'t exist|does not exist|no such table/i', $e->getMessage())) {
+                self::$tables[$table] = false;
+
+                return 'no';
+            }
+
+            return 'error';
+        }
     }
 
     /**

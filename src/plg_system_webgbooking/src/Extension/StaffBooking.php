@@ -36,11 +36,17 @@ trait StaffBooking
      */
     public function adminCreateBooking(array $in): array
     {
+        // S1-12: the scope of the roles of who books is mandatory: a call without it writes nothing (and takes no lock); the place and the operator are checked again below
+        if (!isset($in['scope']) || !\is_array($in['scope'])) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
         $date  = (string) ($in['date'] ?? '');
         $time  = (string) ($in['time'] ?? '');
-        $name  = mb_substr(trim(strip_tags((string) ($in['name'] ?? ''))), 0, 190);
-        $email = mb_substr(trim((string) ($in['email'] ?? '')), 0, 190);
-        $phone = mb_substr(trim(strip_tags((string) ($in['phone'] ?? ''))), 0, 60);
+        // one-line fields: no control character at all (S1-12), so no line break can reach a mail header or a row
+        $line  = static fn(string $v): string => (string) preg_replace('/[[:cntrl:]]/', '', $v);
+        $name  = mb_substr(trim($line(strip_tags((string) ($in['name'] ?? '')))), 0, 190);
+        $email = mb_substr(trim($line((string) ($in['email'] ?? ''))), 0, 190);
+        $phone = mb_substr(trim($line(strip_tags((string) ($in['phone'] ?? '')))), 0, 60);
         $notes = mb_substr(trim(strip_tags((string) ($in['notes'] ?? ''))), 0, 2000);
         $inner = mb_substr(trim(strip_tags((string) ($in['internal'] ?? ''))), 0, 2000);
         $sid   = (int) ($in['service'] ?? 0);
@@ -179,7 +185,8 @@ trait StaffBooking
             }
             $locId = Planner::locationFor($db, (int) $chosen['id'], $chosenRes[0]['obj'] ?? null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
             // the scope of the roles of the one who books ("edit"): a booking that would fall outside it is not written, whoever asked
-            if (isset($in['scope']) && \is_array($in['scope']) && !StaffScope::allows($in['scope'], (int) $chosen['id'], $locId > 0 ? $locId : null)) {
+            // S1-12: the scope is mandatory; a call without it (a package that forgot) writes nothing
+            if (!isset($in['scope']) || !\is_array($in['scope']) || !StaffScope::allows($in['scope'], (int) $chosen['id'], $locId > 0 ? $locId : null)) {
                 return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
             }
             if ($locId > 0 && Planner::hasColumn($db, 'location_id')) {
@@ -226,10 +233,17 @@ trait StaffBooking
      * The staff moves a booking to another day or time. The same checks and locks as the customer's own move, without the debounce and the paid
      * window (the staff decides); the Google event, the Sheet and the webhook follow; the customer is told only if the staff says so.
      *
-     * @return array{status:string,message?:string}  status: ok | same | missing | invalid | taken | error
+     * The scope of the roles of the one who moves (S1-12) is mandatory: a call without it is `forbidden`, and so is a booking out of the scope
+     * (checked on the row, and again on the place the new time falls in, under the lock).
+     *
+     * @param   array|null  $scope  the scope of the roles at level edit (StaffScope), never omitted
+     * @return array{status:string,message?:string}  status: ok | same | missing | invalid | taken | forbidden | error
      */
-    public function adminRescheduleBooking(int $id, string $date, string $time, bool $notify = false): array
+    public function adminRescheduleBooking(int $id, string $date, string $time, bool $notify = false, ?array $scope = null): array
     {
+        if ($scope === null) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
         if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time) || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
             return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
@@ -237,6 +251,9 @@ trait StaffBooking
         $row = $id > 0 ? $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where($db->quoteName('id') . ' = ' . (int) $id))->loadObject() : null;
         if (!$row) {
             return ['status' => 'missing'];
+        }
+        if (!StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) > 0 ? (int) $row->location_id : null)) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
         }
         if (!\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
             return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
@@ -248,6 +265,7 @@ trait StaffBooking
         $locks    = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
         $locked   = false;
         $slotOk   = false;
+        $denied   = false;
         $prevDate = (string) $row->booking_date;
         $prevTime = (string) $row->booking_time;
         try {
@@ -270,11 +288,24 @@ trait StaffBooking
             }
             try {
                 $slotOk = $this->freeFor($date, $time, $tz, $now, $this->slotConfig($ev), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
+                // S1-12: the place of the new time (the operator may work somewhere else then); out of the scope = not moved. A booking with a resource stays where the resource is.
+                $newLoc = (int) ($row->location_id ?? 0);
+                if ($slotOk && (int) ($row->resource_id ?? 0) <= 0 && (int) ($row->operator_id ?? 0) > 0 && Planner::hasColumn($db, 'location_id')) {
+                    $newLoc = Planner::locationFor($db, (int) $row->operator_id, null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
+                }
+                if ($slotOk && !StaffScope::allows($scope, (int) ($row->operator_id ?? 0), $newLoc > 0 ? $newLoc : null)) {
+                    $slotOk = false;
+                    $denied = true;
+                }
                 if ($slotOk) {
                     $seq     = (int) ($row->seq ?? 0) + 1;
                     $newTs   = (new \DateTime($date . ' ' . $time . ':00', $tz))->getTimestamp();
                     $plan    = json_decode((string) ($row->reminder_cfg ?? ''), true);
                     $changes = (object) ['id' => $row->id, 'booking_date' => $date, 'booking_time' => $time, 'updated' => Factory::getDate()->toSql(), 'seq' => $seq];
+                    if ($newLoc > 0 && $newLoc !== (int) ($row->location_id ?? 0) && Planner::hasColumn($db, 'location_id')) {
+                        $changes->location_id = $newLoc;
+                        $row->location_id     = $newLoc;
+                    }
                     foreach (Planner::utcRange($db, $date, $time, $tz, $this->rowDuration($row)) as $col => $val) {
                         $changes->$col = $val;
                     }
@@ -290,6 +321,9 @@ trait StaffBooking
                 if ($locked) {
                     Planner::release($db, $locks);
                 }
+            }
+            if ($denied) {
+                return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
             }
             if (!$slotOk) {
                 return ['status' => 'taken', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')];
