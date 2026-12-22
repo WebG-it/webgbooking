@@ -130,7 +130,7 @@ final class OperatorAgenda
     /** One line of plain words: control characters and line breaks become a space. */
     private static function oneLine(string $s): string
     {
-        return trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $s));
+        return trim((string) preg_replace('/\p{Cc}+/u', ' ', $s));
     }
 
     private static function h(string $s): string
