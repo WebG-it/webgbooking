@@ -41,6 +41,7 @@ use WebG\Plugin\System\Webgbooking\Booking\Settings;
 use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
+use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
@@ -7158,6 +7159,114 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     )->execute();
                 }
             }
+        } catch (\Throwable $e) {
+        }
+
+        return $res;
+    }
+
+    /**
+     * The evening agenda (S1-10): at the hour chosen in the options, each operator with an email gets ONE email with the bookings of the
+     * next day (hour, service, name of the customer; nothing else, see OperatorAgenda). No booking = no email. One send per operator and day:
+     * the register is a row of the key/value table, taken with a plain INSERT (the primary key lets one process in) BEFORE sending and given
+     * back if the send fails, so two processes at once, or a task run every five minutes, never write twice and a failure is retried.
+     *
+     * @return array{operators:int, sent:int, failed:int, skipped:int}  skipped = operators with nothing on the agenda or no email
+     */
+    public function runOperatorAgenda(?int $nowTs = null): array
+    {
+        $res = ['operators' => 0, 'sent' => 0, 'failed' => 0, 'skipped' => 0];
+
+        try {
+            if (!(bool) $this->params->get('agenda_enabled', 0)) {
+                return $res;
+            }
+
+            $this->useSiteLanguage();
+
+            $tz     = new \DateTimeZone($this->siteTz());
+            $nowTs  = $nowTs ?? time();
+            $minute = OperatorAgenda::parseTime((string) $this->params->get('agenda_time', '20:00'));
+            if (!OperatorAgenda::isDue($nowTs, $tz, $minute)) {
+                return $res;
+            }
+
+            $db   = Factory::getContainer()->get(DatabaseInterface::class);
+            $date = OperatorAgenda::tomorrow($nowTs, $tz);
+
+            $ops = $db->setQuery(
+                $db->getQuery(true)
+                    ->select([$db->quoteName('id'), $db->quoteName('title'), $db->quoteName('email'), $db->quoteName('is_default')])
+                    ->from($db->quoteName('#__webgbooking_operators'))
+                    ->where($db->quoteName('state') . ' = 1')
+                    ->order($db->quoteName('id'))
+            )->loadObjectList();
+            if (!$ops) {
+                return $res;
+            }
+            $defaultId = 0;
+            foreach ($ops as $o) {
+                if ((int) $o->is_default === 1) {
+                    $defaultId = (int) $o->id;
+                    break;
+                }
+            }
+
+            $rows = $db->setQuery(
+                $db->getQuery(true)
+                    ->select([$db->quoteName('operator_id'), $db->quoteName('booking_time'), $db->quoteName('event_name'), $db->quoteName('customer_name'), $db->quoteName('status')])
+                    ->from($db->quoteName('#__webgbooking_bookings'))
+                    ->where($db->quoteName('booking_date') . ' = :d')
+                    ->whereIn($db->quoteName('status'), OperatorAgenda::LISTED, \Joomla\Database\ParameterType::STRING)
+                    ->bind(':d', $date)
+            )->loadObjectList();
+            $byOp = OperatorAgenda::group($rows ?: [], $defaultId);
+
+            $mf        = Factory::getContainer()->get(MailerFactoryInterface::class);
+            $dateLabel = (new \DateTimeImmutable($date, $tz))->format('d/m/Y');
+            $texts     = [
+                'subject'      => Text::_('PLG_SYSTEM_WEBGBOOKING_AGENDA_SUBJECT'),
+                'intro'        => Text::_('PLG_SYSTEM_WEBGBOOKING_AGENDA_INTRO'),
+                'service_none' => Text::_('PLG_SYSTEM_WEBGBOOKING_AGENDA_SERVICE_NONE'),
+                'footer'       => Text::_('PLG_SYSTEM_WEBGBOOKING_AGENDA_FOOTER'),
+            ];
+
+            foreach ($ops as $o) {
+                $res['operators']++;
+                $opId  = (int) $o->id;
+                $email = trim((string) $o->email);
+                $lines = $byOp[$opId] ?? [];
+                if (!$lines || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    $res['skipped']++;
+                    continue;
+                }
+
+                $key = OperatorAgenda::claimKey($opId, $date);
+                try {
+                    $db->setQuery(
+                        'INSERT INTO ' . $db->quoteName('#__webgbooking_kv') . ' (' . $db->quoteName('k') . ',' . $db->quoteName('v') . ',' . $db->quoteName('updated') . ') VALUES ('
+                        . $db->quote($key) . ',' . $db->quote((string) \count($lines)) . ',' . $db->quote(Factory::getDate()->toSql()) . ')'
+                    )->execute();
+                } catch (\Throwable $e) {
+                    continue; // already sent (or being sent) for this operator and day
+                }
+
+                try {
+                    $m = OperatorAgenda::render((string) $o->title, $dateLabel, $lines, $texts);
+                    $this->sendHtmlMail($mf, $email, $m['subject'], $m['html'], '', 'PUBLISH', $m['text']);
+                    $res['sent']++;
+                } catch (\Throwable $e) {
+                    $res['failed']++;
+                    $this->kvDelete($key);
+                }
+            }
+
+            // the register of the sends: a few days are enough
+            $db->setQuery(
+                $db->getQuery(true)->delete($db->quoteName('#__webgbooking_kv'))
+                    ->where($db->quoteName('k') . ' LIKE ' . $db->quote('agenda:%'))
+                    ->where($db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-10 days')->toSql()))
+            )->execute();
         } catch (\Throwable $e) {
         }
 

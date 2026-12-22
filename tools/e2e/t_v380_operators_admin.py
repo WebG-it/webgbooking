@@ -475,6 +475,37 @@ caps = unit('caps')
 check('I10 with the licence off the limit is back to one (Capabilities counts nothing of Studio)', caps.get('all') == [] and caps.get('limits', {}).get('operators') == 1, caps)
 cfg_set(VALID)
 
+# ------------------------------------------------------------------ K. the evening agenda note on the operator form (S1-10: options of the core, off by default)
+def comp_params(d):
+    cur = sql("SELECT IFNULL(params,'{}') FROM joom_extensions WHERE type='component' AND element='com_webgbooking'") or '{}'
+    try:
+        o = json.loads(cur)
+    except Exception:
+        o = {}
+    o = o if isinstance(o, dict) else {}
+    o.update(d)
+    sql("UPDATE joom_extensions SET params='%s' WHERE type='component' AND element='com_webgbooking'" % json.dumps(o).replace("'", "''"))
+
+
+clean_ops()
+resp = save(adm, token(adm), 0, {'title': 'Dr. Agenda', 'email': 'agenda@example.invalid', 'state': '1'})
+resp2 = save(adm, token(adm), 0, {'title': 'Dr. Senzamail', 'email': '', 'state': '1'})
+kid = next((r['id'] for r in ops() if r['title'] == 'Dr. Agenda'), 0)
+nid2 = next((r['id'] for r in ops() if r['title'] == 'Dr. Senzamail'), 0)
+comp_params({'agenda_enabled': '0', 'agenda_time': '20:00'})
+h = adm.get(EDIT + str(kid))
+check('K1 the agenda email is off by default: the form says so', 'id="wgb-agenda-note" data-state="off"' in h and 'switched off' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])
+comp_params({'agenda_enabled': '1', 'agenda_time': '19:30'})
+h = adm.get(EDIT + str(kid))
+check('K2 on, an operator with an email: the form says he gets it, with the hour', 'data-state="on"' in h and '19:30' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])
+h = adm.get(EDIT + str(nid2))
+check('K3 on, an operator with no email: the form says he will not get it', 'data-state="noemail"' in h and 'no valid email' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])
+comp_params({'agenda_enabled': '1', 'agenda_time': '<script>x</script>'})
+h = adm.get(EDIT + str(kid))
+check('K4 a rubbish hour in the options is never printed (falls back to 20:00)', '<script>x' not in h and '20:00' in h and 'data-state="on"' in h)
+comp_params({'agenda_enabled': '0', 'agenda_time': '20:00'})
+check('K5 the screens write nothing in the options: opening the form did not change them', json.loads(sql("SELECT params FROM joom_extensions WHERE type='component' AND element='com_webgbooking'")).get('agenda_enabled') == '0')
+
 # ------------------------------------------------------------------ J. clean up
 clean_ops()
 cfg_set({})
