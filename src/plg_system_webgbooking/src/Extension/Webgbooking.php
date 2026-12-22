@@ -43,6 +43,7 @@ use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\Events;
+use WebG\Plugin\System\Webgbooking\Service\Labels;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
@@ -881,7 +882,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     private function directLabels(): array
     {
-        return [
+        // the words of the sector (Labels) fill the placeholders, if any: with the generic preset nothing changes
+        return array_map([Labels::class, 'fill'], [
             'minutes'     => Text::_('PLG_SYSTEM_WEBGBOOKING_MINUTES'),
             'meet'        => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'),
             'phone'       => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE'),
@@ -893,7 +895,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'index_empty' => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_INDEX_EMPTY'),
             'nf_title'    => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_NF_TITLE'),
             'nf_text'     => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_NF_TEXT'),
-        ];
+        ]);
     }
 
     /** $operatorSlug: the link /prenota/<service>/<operator>; an operator who does not take this service is a page not found, never another operator. */

@@ -73,7 +73,10 @@ final class Labels
         $map    = [];
         foreach (self::WORDS as $w) {
             foreach ([$w => '', $w . 's' => 'S'] as $name => $plural) {
-                $map['%' . $name . '%'] = self::word($sector, $w, $plural !== '');
+                $word = self::word($sector, $w, $plural !== '');
+                $map['%' . $name . '%']   = $word;
+                // %operator_l%: the same word in lower case, for the middle of a sentence
+                $map['%' . $name . '_l%'] = mb_strtolower($word);
             }
         }
 
@@ -95,7 +98,8 @@ final class Labels
                 $v = '';
             }
             if ($v !== '') {
-                return mb_substr(strip_tags($v), 0, 60);
+                // no "%": the word goes into strings that sprintf fills afterwards
+                return mb_substr(str_replace('%', '', strip_tags($v)), 0, 60);
             }
             $sector = 'generic';
         }
