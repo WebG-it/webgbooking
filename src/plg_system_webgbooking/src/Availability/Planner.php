@@ -531,8 +531,8 @@ final class Planner
 
     /**
      * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2); the arithmetic is {@see Windows::forDay()},
-     * this reads what it needs. The base is the hours of the site (the service's own hours and days) for the default operator, for an operator
-     * who follows the site (use_site_hours = 1), for a resource and when nothing is configured: on a working day that is one window, otherwise
+     * this reads what it needs. The base is the hours of the site (the service's own hours and days) for an operator
+     * who follows the site (use_site_hours = 1; the first operator too until he has hours of his own), for a resource and when nothing is configured: on a working day that is one window, otherwise
      * none. An operator with his own hours has exactly the rows of his schedule that are valid on that date and weekday (several rows = shifts and
      * pauses), each cut to the opening hours of its place when that place has hours of its own (`locations.hours`; a place with NULL hours limits
      * nobody, so an operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in the order
@@ -550,7 +550,9 @@ final class Planner
         $own = false;
         if ($operatorId > 0 && $resourceId <= 0) {
             $op  = self::operatorById($db, $operatorId);
-            $own = $op !== null && empty($op->is_default) && empty($op->use_site_hours);
+            // 0.38.0 (S1-13): the first operator (is_default) follows the site until he has hours of his own: he is "own" only when he asked for
+            // them (use_site_hours = 0) AND has at least one row; without rows he follows the site, so nothing changes from 0.37.0. The others as before.
+            $own = $op !== null && empty($op->use_site_hours) && (empty($op->is_default) || !empty($h['s'][$operatorId]));
         }
 
         return Windows::forDay([

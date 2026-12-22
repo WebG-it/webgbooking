@@ -322,9 +322,12 @@ sch_post(adm, tk, BOB, [dict(weekday='1', start='', end='')], use='1')
 check('B47 saving Bob never touches the stretches of Anna', sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % ANNA) == '3' and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % BOB) == '0')
 sn = snap()
 h = adm.get(V('schedule', '&operator=%d' % DEF))
-check('B48 the first operator: the page says it follows the hours of the site and has no form to save', 'follows the hours of the site' in h and 'name="schedule.save"' not in h and 'value="schedule.save"' not in h)
+check('B48 the first operator (S1-13): the page says he follows the hours of the site until he has his own, and has the form to save', 'follows the hours of the site' in h and 'until you give him own hours' in h and 'value="schedule.save"' in h and 'id="wgb_use_own"' in h and ' disabled' not in h[h.find('wgb_use_site') - 80:h.find('wgb_use_site') + 400], h[h.find('wgb-studio-schedule'):][:300])
 resp = sch_post(adm, tk, DEF, rows, use='0')
-check('B49 a write for the first operator is refused with a message, nothing changes', snap() == sn and 'follows the hours of the site' in follow(adm, resp))
+check('B49 a write for the first operator is accepted now: three stretches stored for him, own hours', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3' and sql('SELECT use_site_hours FROM joom_webgbooking_operators WHERE id=%d' % DEF) == '0' and 'Saved' in follow(adm, resp))
+sql('DELETE FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF)
+sql('UPDATE joom_webgbooking_operators SET use_site_hours=1 WHERE id=%d' % DEF)
+sn = snap()
 resp = raw(adm, 'POST', SUBMIT('schedule'), {'action': 'schedule.zap', 'operator': str(ANNA), tk: '1'})
 check('B50 an unknown action is refused politely', snap() == sn and 'does not exist' in follow(adm, resp))
 
@@ -644,6 +647,56 @@ st_, _, h = raw(adm, 'GET', V('schedule', '&operator=' + urllib.parse.quote("%d 
 check('F4b an operator with SQL in the address is read as a number: a page of the hours screen, no PHP error', st_ == 200 and 'wgb-studio-schedule' in h and not re.search(r'(?i)(fatal error|stack trace|uncaught)', h), (st_, re.sub(r'\s+', ' ', h[:200])))
 h = adm.get(V('exceptions', '&layout=edit&id=%s' % urllib.parse.quote('"><script>alert(8)</script>')))
 check('F5 a hostile id in the address of the form: no script, no PHP error', '<script>alert(8)' not in h and not SECRET_ERR.search(h))
+
+# ------------------------------------------------------------------ G. the first operator with his own hours (S1-13)
+print('--- G. first operator own hours')
+for t in ('schedules', 'exceptions', 'service_operator'):
+    sql('DELETE FROM joom_webgbooking_' + t)
+sql('UPDATE joom_webgbooking_operators SET use_site_hours=1')
+sql('UPDATE joom_webgbooking_locations SET hours=NULL, timezone=NULL')
+sql('REPLACE INTO joom_webgbooking_service_operator (service_id,operator_id,visible,ordering) VALUES (%d,%d,1,0)' % (svc, DEF))
+check('G0 the first operator alone, no rows, follows the site (as the 0.37.0): the grid of the site, nothing on Saturday', slots(cfg, MON) == SITE and slots(cfg, SAT) == [], slots(cfg, MON)[:3])
+# own hours with no stretch: the first operator keeps the site (the others would be closed); the page says so
+resp = sch_post(adm, tk, DEF, [dict(weekday='1', start='', end='')], use='0')
+page = follow(adm, resp)
+check('G1 own hours without a stretch for the first operator: saved, a warning that he follows the site, and the slots are the site grid', resp[0] == 303 and sql('SELECT use_site_hours FROM joom_webgbooking_operators WHERE id=%d' % DEF) == '0' and 'until you add one he follows the hours of the site' in page and slots(cfg, MON) == SITE, re.sub(r'\s+', ' ', page[page.find('Saved'):page.find('Saved') + 200]))
+check('G1b the same page, shown again, keeps the warning', 'until you add one he follows the hours of the site' in adm.get(V('schedule', '&operator=%d' % DEF)))
+rowsF = [dict(weekday='1', start='10:00', end='12:00'), dict(weekday='1', start='15:00', end='16:30'), dict(weekday='6', start='09:00', end='11:00')]
+resp = sch_post(adm, tk, DEF, rowsF, use='0')
+check('G2 own hours with stretches: stored for the first operator only (Anna untouched)', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3' and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % ANNA) == '0')
+check('G3 the public slots follow him: Monday = his two stretches, Saturday opens (his own Saturday), Tuesday nothing', slots(cfg, MON) == grid([(600, 720), (900, 990)]) and slots(cfg, SAT) == grid([(540, 660)]) and slots(cfg, TUE) == [], slots(cfg, MON))
+h = adm.get(V('schedule', '&operator=%d' % DEF))
+vals = re.findall(r'name="jform\[rows\]\[\d+\]\[(start|end)\]"[^>]*value="([^"]*)"', h)
+check('G4 read back: the page shows his stored times, own hours selected', ('start', '10:00') in vals and ('end', '16:30') in vals and re.search(r'id="wgb_use_own" value="0" checked', h) is not None)
+# the intersection with the place, as for the others
+sql("UPDATE joom_webgbooking_locations SET hours='%s' WHERE id=%d" % (json.dumps({'1': [[660, 960]]}), LOC))
+check('G5 cut to the opening hours of the place (Mon 11:00-16:00): his stretches 10-12 and 15-16:30 give 11-12 and 15-16', slots(cfg, MON) == grid([(660, 720), (900, 960)]), slots(cfg, MON))
+page = adm.get(V('schedule', '&operator=%d' % DEF))
+check('G6 the page warns about the stretch that goes out of the place (same sentences as for the others)', 'alert-warning' in page and 'Monday' in page)
+sql('UPDATE joom_webgbooking_locations SET hours=NULL WHERE id=%d' % LOC)
+# exceptions as today
+resp = ex_post(adm, tk, 0, {'scope': 'operator', 'operator_id': str(DEF), 'date_from': MON, 'date_to': MON, 'start': '10:00', 'end': '11:00', 'kind': 'closed'})
+check('G7 an exception of the first operator still works on top of his own hours', resp[0] == 303 and slots(cfg, MON) == grid([(660, 720), (900, 990)]), slots(cfg, MON))
+sql('DELETE FROM joom_webgbooking_exceptions')
+# back to the site
+resp = sch_post(adm, tk, DEF, rowsF, use='1')
+check('G8 back to "the hours of the site": the stretches stay but are not used, the grid of the site is back (Saturday closed)', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3' and slots(cfg, MON) == SITE and slots(cfg, SAT) == [], slots(cfg, MON)[:3])
+resp = sch_post(adm, tk, DEF, [dict(weekday='1', start='', end='')], use='1')
+check('G9 saving "site" with no rows empties his stretches; the grid is the site', sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '0' and slots(cfg, MON) == SITE)
+# hostile POSTs on the first operator: same refusals as for the others, nothing changes
+sn = snap()
+for name, r_ in {'G10 time 25:00': [dict(weekday='1', start='25:00', end='26:00')], 'G11 end before start': [dict(weekday='1', start='12:00', end='10:00')], 'G12 weekday 7': [dict(weekday='7', start='09:00', end='10:00')],
+                 'G13 time with SQL': [dict(weekday='1', start="9:00'; DROP TABLE joom_users;--", end='10:00')], 'G14 place that does not exist': [dict(weekday='1', start='09:00', end='10:00', location='999')],
+                 'G15 101 stretches': [dict(weekday='1', start='09:00', end='09:30')] * 101}.items():
+    resp = sch_post(adm, tk, DEF, r_, use='0')
+    check('%s: refused, nothing changes, no PHP error page' % name, snap() == sn and resp[0] == 303 and not SECRET_ERR.search(resp[2]), (resp[0], resp[2][:150]))
+resp = sch_post(adm, tk, DEF, rowsF, use='0', notoken=True)
+check('G16 without the token: refused, nothing changes', snap() == sn and resp[0] in (303, 403), resp[0])
+resp = sch_post(adm, tk, DEF, [dict(weekday='1', start='09:00', end='10:00', operator_id=str(ANNA))], use='0', extra={'jform[rows][1][operator_id]': str(ANNA)})
+check('G17 a row that carries another operator id is saved for the operator of the form only', sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % ANNA) == '0' and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '1')
+sch_post(adm, tk, DEF, [dict(weekday='1', start='', end='')], use='1')
+sql('UPDATE joom_webgbooking_operators SET use_site_hours=1')
+sql('DELETE FROM joom_webgbooking_schedules')
 
 # ------------------------------------------------------------------ J. clean up
 reset_struct()
