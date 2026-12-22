@@ -64,6 +64,9 @@ def normalise(pages):
                 c.get('labels', {}).pop(k, None)
             for k in ('rcCall', 'rcConfirmed', 'rcMail', 'rcMailWait', 'rcPending'):   # 0.36.3: the summary after the booking, new labels added on purpose
                 c.get('labels', {}).pop(k, None)
+            c.pop('hold', None)                                        # 0.38.0 S1-6: the hold time of a payment is always in the configuration, and three labels of the operator step: new keys, added on purpose
+            for k in ('anyOperator', 'changeOperator', 'stepOperator'):
+                c.get('labels', {}).pop(k, None)
             c.pop('title', None)                                       # 0.35.x: the title of the element is in the configuration since the direct page
             c.pop('siteTz', None)                                      # 0.35.2: the zone of the site, for the zone menu
             c.get('labels', {}).pop('tzLabel', None)
@@ -97,7 +100,27 @@ n_html, n_cfg = normalise(new_pages)
 bad_markup = [n for n in o_html if o_html[n] != n_html.get(n)]
 check('S2 the markup around the widget is identical, element by element', not bad_markup, bad_markup[:5])
 bad_cfg = [n for n in o_cfg if o_cfg[n] != n_cfg.get(n)]
-check('S3 the widget configuration (labels, price text, duration, places, questions, availability token content) is identical', not bad_cfg, bad_cfg[:5])
+def _cdiff(a, b, path=''):
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = []
+        for k in sorted(set(a) | set(b)):
+            if k not in a:
+                out.append(path + '/' + k + ' (new)')
+            elif k not in b:
+                out.append(path + '/' + k + ' (gone)')
+            else:
+                out += _cdiff(a[k], b[k], path + '/' + k)
+        return out
+    if isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        out = []
+        for i, (x, y) in enumerate(zip(a, b)):
+            out += _cdiff(x, y, path + '[%d]' % i)
+        return out
+    return [] if a == b else [path]
+
+
+_detail = {n: sorted(set(d for x, y in zip(o_cfg[n], n_cfg.get(n, [])) for d in _cdiff(x, y))) for n in bad_cfg[:5]}
+check('S3 the widget configuration (labels, price text, duration, places, questions, availability token content) is identical', not bad_cfg, _detail)
 diffs = []
 for i, (n, a) in old_tok.items():
     b = new_tok[i][1]

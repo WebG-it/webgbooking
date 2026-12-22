@@ -85,11 +85,19 @@ check('U0 the old package %s installs' % OLDV, 'successfully' in out, out)
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 check('U1 the installed version is %s' % OLDV, ver() == OLDV, ver())
 reset_env(render=False)
-tp.set_mock_key(SK)
-tp.init(stripe_sk=SK, stripe_whsec=WHSEC, stripe_mode='test', host_name='Studio-Rossi')
+if OLDN >= [0, 36, 0]:
+    tp.set_mock_key(SK)
+    tp.init(stripe_sk=SK, stripe_whsec=WHSEC, stripe_mode='test', host_name='Studio-Rossi')
+else:
+    # before 0.36.0 the options live in the PLUGIN: the test options go where that release reads them (as t_v350_same does)
+    sql("UPDATE joom_extensions SET params='{}' WHERE element='com_webgbooking' AND type='component'")
+    jx('php /tmp/mock/init.php row=plugin >/dev/null')
 jx(RENDER)
 sql("INSERT INTO joom_webgbooking_eventtypes (slug,title,created) VALUES ('prova-uno','Prova uno',NOW()),('prova-due','Prova due',NOW())")
 OLD_COLS = {t: cols_of(t) for t in ('bookings', 'eventtypes', 'google', 'kv')}
+# the columns 0.37.0 added (who, where, UTC): a row written by the page has them, a row written straight in the table by hand does not and the migration fills it
+NEW37 = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats']
+HASH_COLS = [c for c in OLD_COLS['bookings'] if c not in NEW37]
 
 ids = {}
 if RICH:
@@ -121,6 +129,7 @@ def raw(date, time_, status, name, dur='30', extra=None):
     return i
 
 
+PAGE_IDS = list(ids.values())
 ids['past'] = raw('2026-11-10', '09:30', 'confirmed', 'Passata')
 ids['past_paid'] = raw('2026-11-12', '15:00', 'completed', 'Passatapagata', extra=True)
 ids['past_cancelled'] = raw('2026-11-14', '16:00', 'cancelled', 'Passataannullata')
@@ -132,8 +141,9 @@ check('U3 the old site holds %s bookings: past, future, cancelled, paid' % total
 ev = {n: page_cfg(n)['ev'] for n in ('hour', 'half', 'avail', 'paid30', 'def')}
 slots_before = slots(ev)
 check('U4 the slots of a month are readable for five elements', all(len(v) > 40 for v in slots_before.values()), {k: len(v) for k, v in slots_before.items()})
+SNAPMAX = sql('SELECT MAX(id) FROM joom_webgbooking_bookings')
 snap = {
-    'rows': grab(OLD_COLS['bookings']),
+    'rows': grab(HASH_COLS),
     'types': grab(OLD_COLS['eventtypes'], 'eventtypes'),
     'google': sql('SELECT * FROM joom_webgbooking_google'),
     'comp': sql("SELECT params FROM joom_extensions WHERE element='com_webgbooking' AND type='component'"),
@@ -144,7 +154,16 @@ snap = {
 }
 check('U4b the scheduled task of the reminders and the update site exist before the update', snap['tasks'] != '' and snap['sites'] != '', (snap['tasks'][:80], snap['sites'][:120]))
 if HAS37:
-    snap['new37'] = grab(['id'] + [c for c in cols_of('bookings') if c not in OLD_COLS['bookings']])
+    snap['new37'] = sql('SELECT id,%s FROM joom_webgbooking_bookings WHERE id IN (%s) ORDER BY id' % (','.join(NEW37), ','.join(str(v) for v in PAGE_IDS) or '0'))
+
+# Studio 1.0.0 refuses an older core (it declares 0.38.0 as the minimum): nothing is written
+ADV = os.environ.get('WGB_ADVANCE_DIR', '')
+STUDIOZ = (glob.glob(os.path.join(ADV, 'dist', 'plg_webgbooking_studio-1.0.0.zip')) or [''])[0]
+if STUDIOZ:
+    sql("DELETE FROM joom_extensions WHERE element='studio' AND folder='webgbooking'")      # the kit may hold a Studio from a previous run
+    out = install(STUDIOZ)
+    check('V1 Studio 1.0.0 does NOT install on the old core %s (minimum 0.38.0): refused, no row written' % OLDV,
+          sql("SELECT COUNT(*) FROM joom_extensions WHERE element='studio' AND folder='webgbooking'") == '0', out)
 
 # ------------------------------------------------------------------ the update
 out = install(NEWZ)
@@ -152,7 +171,9 @@ check('U5 %s installs over %s with the ordinary update (no uninstall)' % (NEWV, 
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 check('U6 the nine tables of the structure exist (booking_resource is the one of 0.38.0)', all(table_exists(t) for t in ALL_TABLES), [t for t in ALL_TABLES if not table_exists(t)])
 check('U7 the columns of the old version come first and in the same order, none removed', all(cols_of(t)[:len(c)] == c for t, c in OLD_COLS.items()), '')
-check('U8 every old column of the bookings is identical before and after, row by row (hash)', grab(OLD_COLS['bookings']) == snap['rows'], '')
+_now = grab(HASH_COLS)
+_d = [(x, y) for x, y in zip(snap['rows'].split('\n'), _now.split('\n')) if x != y]
+check('U8 every old column of the bookings is identical before and after, row by row (hash)', _now == snap['rows'], _d[:2])
 check('U9 event types, Google row identical', grab(OLD_COLS['eventtypes'], 'eventtypes') == snap['types'] and sql('SELECT * FROM joom_webgbooking_google') == snap['google'], '')
 comp_now = sql("SELECT params FROM joom_extensions WHERE element='com_webgbooking' AND type='component'")
 plug_now = sql("SELECT params FROM joom_extensions WHERE element='webgbooking' AND folder='system' AND type='plugin'")
@@ -168,7 +189,7 @@ check('U11 the kv store lost no key', set(snap['kv'].split()) <= set(kv_now), se
 check('U12 the scheduled task of the reminders is where it was (type, title, state, rules)', tasks() == snap['tasks'], (tasks()[:120], snap['tasks'][:120]))
 check('U13 the update site of the package, component and plugins is the same (address, enabled)', update_sites() == snap['sites'], (update_sites(), snap['sites']))
 if HAS37:
-    check('U14 the columns the 0.37.0 filled (operator, location, UTC ...) are untouched', grab(['id'] + [c for c in cols_of('bookings') if c not in OLD_COLS['bookings']]) == snap['new37'], '')
+    check('U14 the columns the 0.37.0 filled on the bookings made through the page (operator, location, UTC ...) are untouched', sql('SELECT id,%s FROM joom_webgbooking_bookings WHERE id IN (%s) ORDER BY id' % (','.join(NEW37), ','.join(str(v) for v in PAGE_IDS) or '0')) == snap['new37'], '')
 lid, oid = sql('SELECT id FROM joom_webgbooking_locations WHERE is_default=1'), sql('SELECT id FROM joom_webgbooking_operators WHERE is_default=1')
 n = sql('SELECT COUNT(*) FROM joom_webgbooking_bookings')
 check('U15 ONE default location and ONE default operator, every booking points to them', sql('SELECT COUNT(*) FROM joom_webgbooking_locations') == '1' and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '1' and sql('SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE operator_id=%s AND location_id=%s' % (oid, lid)) == n, sql('SELECT operator_id, location_id FROM joom_webgbooking_bookings'))
@@ -189,4 +210,9 @@ check('U21 the scheduled task and the update sites are still the same after the 
 rr = book('hour', day(8), '10:00', email='dopo@example.invalid', name='Dopo Aggiornamento')
 check('U22 a booking made after the update works (Google, email)', rr.get('ok') is True and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='dopo@example.invalid' AND google_event_id IS NOT NULL AND google_event_id<>''") == '1', rr)
 check('U23 and it is written whole: operator, location, UTC instants', sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='dopo@example.invalid' AND operator_id=%s AND location_id=%s AND start_utc IS NOT NULL" % (oid, lid)) == '1', '')
+if STUDIOZ:
+    out = install(STUDIOZ)
+    check('V2 Studio 1.0.0 installs on top of the new core, with no manual step', 'successfully' in out and sql("SELECT COUNT(*) FROM joom_extensions WHERE element='studio' AND folder='webgbooking'") == '1', out)
+    check('V3 ... the old bookings are still identical (old columns)', sql('SELECT %s FROM joom_webgbooking_bookings WHERE id<=%s ORDER BY id' % (','.join(HASH_COLS), SNAPMAX)) == snap['rows'], '')
+    check('V4 ... and the public booking still works', book('hour', day(9), '10:00', email='studio@example.invalid', name='Con Studio').get('ok') is True, '')
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))

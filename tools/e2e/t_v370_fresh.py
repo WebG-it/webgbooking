@@ -21,7 +21,7 @@ check('F1 the nine tables of the new schema exist on a new install, `sessions` a
 check('F2 the bookings and the event types carry the new columns', {'operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats'} <= set(cols('bookings')) and {'kind', 'grid_step', 'any_mode', 'category'} <= set(cols('eventtypes')), '')
 loc = sql('SELECT title, timezone, IFNULL(hours,"NULL"), is_default FROM joom_webgbooking_locations').split('\n')
 opr = sql('SELECT title, use_site_hours, google_write_calendar IS NULL, is_default FROM joom_webgbooking_operators').split('\n')
-check('F3 one default location (site name, hours NULL, site zone Europe/Rome) and one default operator (site name: no host option on a new site, follows the site hours)', loc == ['wgbtest\tEurope/Rome\tNULL\t1'] and opr == ['wgbtest\t1\t1\t1'], (loc, opr))
+check('F3 one default location (site name, hours NULL, zone NULL = the site, read live (0.38.0)) and one default operator (site name: no host option on a new site, follows the site hours)', loc == ['wgbtest\tNULL\tNULL\t1'] and opr == ['wgbtest\t1\t1\t1'], (loc, opr))
 reg = sql("SELECT v FROM joom_webgbooking_kv WHERE k='migr:0370'")
 check('F4 the register migr:0370 is there, no booking to fill', '"utc_filled":0' in reg, reg)
 d = (datetime.date.today() + datetime.timedelta(days=1))
