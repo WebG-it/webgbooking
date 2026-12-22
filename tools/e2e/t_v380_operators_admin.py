@@ -464,7 +464,7 @@ u = unit('pack', {'caps': ['pack.studio', 'operators.multi'], 'readOnly': True, 
 check('I5 the package refuses a write by itself when it is told it is read only (not only the component)', u.get('exception', '').endswith('NotAllowed') and u.get('code') == 403 and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '2', u)
 u = unit('pack', {'caps': ['pack.studio', 'operators.multi'], 'post': POST(title='Fourth'), 'can': {'create': False, 'edit': True, 'state': True}})
 check('I6 the package refuses a create when the user has no create right (403)', u.get('exception', '').endswith('NotAllowed') and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '2', u)
-u = unit('pack', {'pack': 'studio', 'caps': ['pack.studio', 'operators.multi'], 'view': 'agenda', 'post': POST(title='Fifth'), 'can': {'create': True, 'edit': True, 'state': True}})
+u = unit('pack', {'pack': 'studio', 'caps': ['pack.studio', 'operators.multi'], 'view': 'nosuchview', 'post': POST(title='Fifth'), 'can': {'create': True, 'edit': True, 'state': True}})
 check('I7 a view Studio does not have is not answered (the component then says not found)', u.get('handled') is False and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '2', u)
 u = unit('pack', {'pack': 'clinica', 'caps': ['pack.studio', 'operators.multi'], 'post': POST(title='Sixth'), 'can': {'create': True, 'edit': True, 'state': True}})
 check('I8 a question for another package is not answered by Studio', u.get('handled') is False and sql('SELECT COUNT(*) FROM joom_webgbooking_operators') == '2', u)
