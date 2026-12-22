@@ -122,6 +122,12 @@ class PackController extends BaseController
         if ($mode === PackAdminEvent::MODE_SUBMIT && $readOnly) {
             throw new NotAllowed(Text::_('COM_WEBGBOOKING_PACK_READONLY'), 403);
         }
+        $show = $can;
+        if ($mode !== PackAdminEvent::MODE_SUBMIT) {
+            // a screen is read: Joomla has no token on a GET, so a package gets no right to write while it displays
+            // (a link in a mail cannot make it act); every write goes through pack.submit. The real rights go to the package as `show`, to draw the buttons.
+            $can = ['create' => false, 'edit' => false, 'state' => false];
+        }
 
         // roles with a scope (S1-7): where this user may act; a package limits its screens and its writes to it
         $db     = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
@@ -132,6 +138,6 @@ class PackController extends BaseController
             'structure' => StaffScope::forStructure($db, $user),
         ];
 
-        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can, $scopes));
+        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can, $show, $scopes));
     }
 }

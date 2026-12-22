@@ -42,7 +42,10 @@ final class PackAdminEvent extends BookingEvent
      * @param   Input     $input         The request.
      * @param   bool      $readOnly      The licence of the package is not valid: nothing may be written (a MODE_SUBMIT never arrives).
      * @param   string[]  $capabilities  What is on now (Capabilities::all()).
-     * @param   array{create:bool,edit:bool,state:bool}  $can  The rights of the user on the component (core.create, core.edit, core.edit.state).
+     * @param   array{create:bool,edit:bool,state:bool}  $can  The rights the package may ACT on: the rights of the user on the component (core.create, core.edit,
+     *                                                       core.edit.state) in a write, none at all in a display (a GET has no token, so a screen can never write).
+     * @param   array{create:bool,edit:bool,state:bool}|null  $show  The rights of the user, for DRAWING only (which buttons to show): in a display they are the real
+     *                                                       rights while `can` is empty; null = the same as `can`.
      * @param   array<string,array>|null  $scopes  Roles with a scope (S1-7): where the user may act, as StaffScope gives it, for each of view, edit, schedule, structure.
      *                                                       null = no limit (a user with no role, and the tests).
      */
@@ -54,6 +57,7 @@ final class PackAdminEvent extends BookingEvent
         private bool $readOnly,
         private array $capabilities,
         private array $can,
+        private ?array $show = null,
         private ?array $scopes = null
     ) {
         parent::__construct(self::NAME, []);
@@ -115,6 +119,17 @@ final class PackAdminEvent extends BookingEvent
         }
 
         return isset($this->scopes[$kind]) && \is_array($this->scopes[$kind]) ? $this->scopes[$kind] : \WebG\Plugin\System\Webgbooking\Service\StaffScope::denied();
+    }
+
+    /**
+     * Does the user have this right? For drawing a screen only (show a button or not). It never allows a write: a write is done by pack.submit,
+     * where can() holds the real rights and the token has been checked.
+     *
+     * @param string $right create | edit | state
+     */
+    public function mayShow(string $right): bool
+    {
+        return !empty(($this->show ?? $this->can)[$right]);
     }
 
     /** Answer a display: the HTML (the package escapes everything it writes) and the title of the page (a plain text or a language key). */

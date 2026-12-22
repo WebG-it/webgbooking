@@ -26,6 +26,7 @@ final class Probe extends CMSPlugin implements SubscriberInterface
             E\AdminMenuEvent::NAME => 'menu',
             E\BuilderElementsEvent::NAME => 'elements',
             E\LicenceStatusEvent::NAME => 'licence',
+            E\PackAdminEvent::NAME => 'adminPack',
         ];
     }
 
@@ -84,6 +85,12 @@ final class Probe extends CMSPlugin implements SubscriberInterface
         if (!empty($c['set_operator'])) {
             $e->set('operator_id', (int) $c['set_operator']);
         }
+        if (!empty($c['set_money'])) {
+            // a hostile or buggy package tries to write what is the server's: price, duration, time taken
+            $e->set('amount_cents', 1);
+            $e->set('duration_min', 5);
+            $e->set('status', 'confirmed');
+        }
         if (!empty($c['set_resource'])) {
             $e->set('resource_id', (int) $c['set_resource']);
         }
@@ -137,6 +144,23 @@ final class Probe extends CMSPlugin implements SubscriberInterface
             foreach ($list as $name => $path) {
                 $e->add($pack, $name, $path);
             }
+        }
+    }
+
+    /** S1-12a: what a package is given when the component asks it for a screen (GET) and for a write (POST): the rights it may act on and the ones to draw with. */
+    public function adminPack(E\PackAdminEvent $e): void
+    {
+        if ($e->getPack() !== 'probe') {
+            return;
+        }
+        $this->log($e->getName(), [
+            'mode' => $e->getMode(), 'can' => [$e->can('create'), $e->can('edit'), $e->can('state')],
+            'show' => [$e->mayShow('create'), $e->mayShow('edit'), $e->mayShow('state')],
+        ]);
+        if ($e->getMode() === E\PackAdminEvent::MODE_SUBMIT) {
+            $e->redirectTo('index.php?option=com_webgbooking', 'probe-saved');
+        } else {
+            $e->handle('<p id="probe-screen">probe</p>', 'Probe');
         }
     }
 

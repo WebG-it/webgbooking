@@ -412,22 +412,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $refusal = null;
             try {
                 // what the chosen operator changes for the service: duration, buffers and price (the service's own values where he changes nothing)
-                $evC    = $chosen !== null ? $this->evFor($ev, $chosen) : $ev;
-                $priceC = $price;
-                if ($chosen !== null && isset($chosen['ov']['price'])) {
-                    $op = (array) $chosen['ov']['price'];
-                    if (!empty($op['invalid'])) {
-                        // an override that cannot be read is refused, never sold for free
-                        $this->alertStaff('price-invalid', Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_SUBJECT'), Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_BODY'), 24);
-                        $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
-                    } else {
-                        $priceC = (int) $op['amt'] > 0 ? ['amt' => (int) $op['amt'], 'cur' => (string) ($op['cur'] ?? ($price['cur'] ?? 'EUR')), 'label' => (string) ($price['label'] ?? '')] : [];
-                    }
-                }
-                $priced = (int) ($priceC['amt'] ?? 0) > 0 && \in_array(strtoupper((string) ($priceC['cur'] ?? 'EUR')), self::CURRENCIES, true);
-                if ($priced && $sk === '') {
-                    $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
-                }
+                [$evC, $priceC, $priced, $refusal] = $this->pricingFor($ev, $price, $chosen, $sk);
                 if ($chosen === null) {
                     $taken = true;
                 } elseif ($refusal !== null) {
@@ -459,9 +444,6 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         'manage_token'    => bin2hex(random_bytes(16)),
                         'google_event_id' => '',
                         'custom_data'     => $customData,
-                        'duration_min'    => $evC['dur'],
-                        'buffer_before'   => $evC['bb'],
-                        'buffer_after'    => $evC['ba'],
                         'location'        => $loc,
                         'event_name'      => $ev['name'],
                         'reminder_cfg'    => (string) json_encode($rem),
@@ -476,19 +458,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                             'analytics'  => (string) ($actions['analytics'] ?? ''),
                         ]),
                     ];
-                    if (!$priced) {
-                        $row->fx_state = 'pending';
-                        $row->fx_steps = '{}';
-                        $row->fx_tries = 0;
-                    }
-                    if ($priced) {
-                        // Slot is HELD (not confirmed) until Stripe says paid: nothing is sent or created yet.
-                        $row->status         = 'awaiting_payment';
-                        $row->payment_status = 'pending';
-                        $row->amount_cents   = (int) $priceC['amt'];
-                        $row->currency       = strtoupper(substr((string) ($priceC['cur'] ?? 'EUR'), 0, 3));
-                        $row->hold_until     = Factory::getDate('+' . $this->holdMinutes() . ' minutes')->toSql();
-                    }
+                    $this->applyPricing($row, $evC, $priceC, $priced);
                     // who, where and when in absolute time (the columns of 0.37.0), always written together with the local date and time
                     if ((int) $chosen['id'] > 0 && Planner::hasColumn($db, 'operator_id')) {
                         $row->operator_id = (int) $chosen['id'];
@@ -509,8 +479,21 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $evC['dur']) as $col => $val) {
                         $row->$col = $val;
                     }
+                    // what a package may not touch: the status, the money and the time taken are the server's (recomputed below for the operator it names)
+                    $frozen = ['status', 'amount_cents', 'currency', 'payment_status', 'hold_until', 'duration_min', 'buffer_before', 'buffer_after', 'start_utc', 'end_utc', 'fx_state', 'fx_steps', 'fx_tries', 'base_status'];
+                    $keep   = [];
+                    foreach ($frozen as $k) {
+                        $keep[$k] = $row->$k ?? null;
+                    }
                     // the packages may refuse (message) or fill operator / location / resource of the new row
                     $refusal = Events::beforeBook($row, $date, $time);
+                    foreach ($keep as $k => $v) {
+                        if ($v === null) {
+                            unset($row->$k);
+                        } else {
+                            $row->$k = $v;
+                        }
+                    }
                     if ($refusal !== null) {
                         $row = null;
                     } else {
@@ -535,7 +518,21 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         // the resources the booking really ends with: all the chosen ones, unless a package replaced the first
                         $newIds = $newRes ? array_map(static fn($r) => (int) $r['id'], $newRes) : [];
                         $more   = array_values(array_diff($this->candLocks($db, $date, $opNew, $newIds), $locks));
-                        if ($newCand === null || $newRes === null) {
+                        if ($newCand !== null && $newRes !== null && $moved) {
+                            // the operator named by the package has his own duration, buffers and price for this service: the row is
+                            // priced and timed again on HIM (an override that cannot be read refuses, never sells for free; a paid
+                            // operator with no Stripe key refuses), and the time it takes is recomputed before his locks are checked
+                            [$evC, $priceC, $priced, $refusal] = $this->pricingFor($ev, $price, $newCand, $sk);
+                            if ($refusal === null) {
+                                $this->applyPricing($row, $evC, $priceC, $priced);
+                                foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $evC['dur']) as $col => $val) {
+                                    $row->$col = $val;
+                                }
+                            }
+                        }
+                        if ($refusal !== null) {
+                            $row = null;
+                        } elseif ($newCand === null || $newRes === null) {
                             $row   = null;
                             $taken = true;
                         } elseif ($more && !Planner::acquire($db, $more)) {
@@ -548,6 +545,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                                 $row   = null;
                                 $taken = true;
                             } else {
+                                unset($row->base_status);
                                 $db->insertObject('#__webgbooking_bookings', $row, 'id');
                                 // every resource of the booking, written under the same locks (the link table; bookings.resource_id keeps the first)
                                 Planner::linkResources($db, (int) $row->id, $newIds);
@@ -6039,6 +6037,64 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
 
         return $ev;
+    }
+
+    /**
+     * Duration, buffers and price of a booking taken by this candidate: the service's own values where he changes nothing.
+     * Returns [event rules, price, is it paid, refusal message or null]. An override that cannot be read is refused (never sold for
+     * free); a paid booking with no Stripe key is refused. Called for the operator the server chose and again for the one a package names.
+     */
+    private function pricingFor(array $ev, array $price, ?array $cand, string $sk): array
+    {
+        $evC     = $cand !== null ? $this->evFor($ev, $cand) : $ev;
+        $priceC  = $price;
+        $refusal = null;
+        if ($cand !== null && isset($cand['ov']['price'])) {
+            $op = (array) $cand['ov']['price'];
+            if (!empty($op['invalid'])) {
+                $this->alertStaff('price-invalid', Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_SUBJECT'), Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_PRICE_BODY'), 24);
+                $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
+            } else {
+                $priceC = (int) $op['amt'] > 0 ? ['amt' => (int) $op['amt'], 'cur' => (string) ($op['cur'] ?? ($price['cur'] ?? 'EUR')), 'label' => (string) ($price['label'] ?? '')] : [];
+            }
+        }
+        $priced = (int) ($priceC['amt'] ?? 0) > 0 && \in_array(strtoupper((string) ($priceC['cur'] ?? 'EUR')), self::CURRENCIES, true);
+        if ($priced && $sk === '') {
+            $refusal = Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE');
+        }
+
+        return [$evC, $priceC, $priced, $refusal];
+    }
+
+    /**
+     * Writes on the row (not yet inserted) what depends on who takes it: duration, buffers, and the money. A paid booking is HELD
+     * (awaiting_payment, amount, hold) until Stripe says paid; a free one is confirmed (or pending, when the element confirms by hand)
+     * and its effects start at once. Called again when a package moves the booking to another operator, so the previous state is undone.
+     */
+    private function applyPricing(object $row, array $evC, array $priceC, bool $priced): void
+    {
+        $row->duration_min  = (int) $evC['dur'];
+        $row->buffer_before = (int) $evC['bb'];
+        $row->buffer_after  = (int) $evC['ba'];
+        if (!isset($row->base_status)) {
+            // the status a free booking gets (set once, before any package runs: it is not a column, see the INSERT)
+            $row->base_status = (string) $row->status;
+        }
+        foreach (['fx_state', 'fx_steps', 'fx_tries', 'payment_status', 'amount_cents', 'currency', 'hold_until'] as $k) {
+            unset($row->$k);
+        }
+        if ($priced) {
+            $row->status         = 'awaiting_payment';
+            $row->payment_status = 'pending';
+            $row->amount_cents   = (int) $priceC['amt'];
+            $row->currency       = strtoupper(substr((string) ($priceC['cur'] ?? 'EUR'), 0, 3));
+            $row->hold_until     = Factory::getDate('+' . $this->holdMinutes() . ' minutes')->toSql();
+        } else {
+            $row->status   = $row->base_status;
+            $row->fx_state = 'pending';
+            $row->fx_steps = '{}';
+            $row->fx_tries = 0;
+        }
     }
 
     /** The availability rules with the duration and buffers a booking row (about to be written) really has: it is checked as it will be stored. */
