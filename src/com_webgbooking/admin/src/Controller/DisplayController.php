@@ -17,6 +17,7 @@ use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\Database\DatabaseInterface;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 class DisplayController extends BaseController
 {
@@ -28,6 +29,12 @@ class DisplayController extends BaseController
         if (!Factory::getApplication()->getIdentity()->authorise('core.manage', 'com_webgbooking')) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
+    }
+
+    /** Roles with a scope (S1-7): the export holds only the bookings the user may see ("1 = 1" when there is nothing to limit). */
+    private function scopeCondition(DatabaseInterface $db): string
+    {
+        return StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id')) ?? '1 = 1';
     }
 
     /** Stream all bookings as a CSV download (Excel/Sheets compatible). */
@@ -45,6 +52,7 @@ class DisplayController extends BaseController
             $db->getQuery(true)
                 ->select('*')
                 ->from($db->quoteName('#__webgbooking_bookings'))
+                ->where($this->scopeCondition($db))
                 ->order($db->quoteName('booking_date') . ' DESC')
                 ->order($db->quoteName('booking_time') . ' DESC')
         )->loadObjectList();
@@ -110,6 +118,7 @@ class DisplayController extends BaseController
             $db->getQuery(true)
                 ->select('*')
                 ->from($db->quoteName('#__webgbooking_bookings'))
+                ->where($this->scopeCondition($db))
                 ->order($db->quoteName('booking_date') . ' DESC')
                 ->order($db->quoteName('booking_time') . ' DESC')
         )->loadObjectList();

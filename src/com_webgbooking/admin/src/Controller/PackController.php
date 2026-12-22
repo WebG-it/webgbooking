@@ -23,6 +23,7 @@ use WebG\Plugin\System\Webgbooking\Service\AdminMenu;
 use WebG\Plugin\System\Webgbooking\Service\Capabilities;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\Licence;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
  * The controller that delegates (plan 5): the screens of the packages (Studio, Clinica ...) live in their plugins and are served
@@ -122,6 +123,15 @@ class PackController extends BaseController
             throw new NotAllowed(Text::_('COM_WEBGBOOKING_PACK_READONLY'), 403);
         }
 
-        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can));
+        // roles with a scope (S1-7): where this user may act; a package limits its screens and its writes to it
+        $db     = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+        $scopes = [
+            'view'      => StaffScope::forView($db, $user),
+            'edit'      => StaffScope::forEdit($db, $user),
+            'schedule'  => StaffScope::forSchedule($db, $user),
+            'structure' => StaffScope::forStructure($db, $user),
+        ];
+
+        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can, $scopes));
     }
 }

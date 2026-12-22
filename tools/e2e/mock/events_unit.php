@@ -119,6 +119,8 @@ switch ($op) {
         $out = isset($arg['id']) ? $eng->{$arg['m']}((int) $arg['id']) : $eng->{$arg['m']}();
         break;
     case 'status_changed':
+        // the model is the admin's: it acts for a user (roles with a scope, S1-7), here the super user of the test site
+        $app->loadIdentity(Factory::getContainer()->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserByUsername('admin'));
         $m = new WebG\Component\Webgbooking\Administrator\Model\BookingModel([], new \Joomla\CMS\MVC\Factory\MVCFactory('WebG\Component\Webgbooking'));
         $m->setDatabase(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class));
         $out = ['n' => $m->setStatus($arg['ids'], $arg['status'])];

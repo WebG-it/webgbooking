@@ -98,11 +98,14 @@ class HtmlView extends BaseHtmlView
 
         try {
             $db = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
-            $n  = (int) $db->setQuery(
-                $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_bookings'))
-                    ->where($db->quoteName('fx_state') . ' IN (' . $db->quote('retry') . ',' . $db->quote('failed') . ')')
-                    ->where($db->quoteName('status') . ' IN (' . $db->quote('pending') . ',' . $db->quote('confirmed') . ')')
-            )->loadResult();
+            $fq = $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_bookings'))
+                ->where($db->quoteName('fx_state') . ' IN (' . $db->quote('retry') . ',' . $db->quote('failed') . ')')
+                ->where($db->quoteName('status') . ' IN (' . $db->quote('pending') . ',' . $db->quote('confirmed') . ')');
+            $fs = \WebG\Plugin\System\Webgbooking\Service\StaffScope::condition(\WebG\Plugin\System\Webgbooking\Service\StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+            if ($fs !== null) {
+                $fq->where($fs);
+            }
+            $n  = (int) $db->setQuery($fq)->loadResult();
             if ($n > 0) {
                 $out[] = ['danger', Text::sprintf('COM_WEBGBOOKING_BANNER_FX', $n)];
             }

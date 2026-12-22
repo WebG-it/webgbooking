@@ -7,5 +7,9 @@
         <action name="core.edit" title="JACTION_EDIT" />
         <action name="core.edit.state" title="JACTION_EDITSTATE" />
         <action name="core.delete" title="JACTION_DELETE" />
+        <action name="webgbooking.agenda.view" title="COM_WEBGBOOKING_ACTION_AGENDA_VIEW" description="COM_WEBGBOOKING_ACTION_AGENDA_VIEW_DESC" />
+        <action name="webgbooking.booking.edit" title="COM_WEBGBOOKING_ACTION_BOOKING_EDIT" description="COM_WEBGBOOKING_ACTION_BOOKING_EDIT_DESC" />
+        <action name="webgbooking.schedule.own" title="COM_WEBGBOOKING_ACTION_SCHEDULE_OWN" description="COM_WEBGBOOKING_ACTION_SCHEDULE_OWN_DESC" />
+        <action name="webgbooking.structure" title="COM_WEBGBOOKING_ACTION_STRUCTURE" description="COM_WEBGBOOKING_ACTION_STRUCTURE_DESC" />
     </section>
 </access>

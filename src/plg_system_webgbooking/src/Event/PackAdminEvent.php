@@ -43,6 +43,8 @@ final class PackAdminEvent extends BookingEvent
      * @param   bool      $readOnly      The licence of the package is not valid: nothing may be written (a MODE_SUBMIT never arrives).
      * @param   string[]  $capabilities  What is on now (Capabilities::all()).
      * @param   array{create:bool,edit:bool,state:bool}  $can  The rights of the user on the component (core.create, core.edit, core.edit.state).
+     * @param   array<string,array>|null  $scopes  Roles with a scope (S1-7): where the user may act, as StaffScope gives it, for each of view, edit, schedule, structure.
+     *                                                       null = no limit (a user with no role, and the tests).
      */
     public function __construct(
         private string $pack,
@@ -51,7 +53,8 @@ final class PackAdminEvent extends BookingEvent
         private Input $input,
         private bool $readOnly,
         private array $capabilities,
-        private array $can
+        private array $can,
+        private ?array $scopes = null
     ) {
         parent::__construct(self::NAME, []);
     }
@@ -96,6 +99,22 @@ final class PackAdminEvent extends BookingEvent
     public function can(string $right): bool
     {
         return !empty($this->can[$right]);
+    }
+
+    /**
+     * Where may the user act? The scope of his roles for this kind of work (view | edit | schedule | structure), as StaffScope gives it:
+     * restricted, all, operators, locations. A user with no role, and a request that came without scopes, get no limit. A kind that is not
+     * one of the four gets nothing (never "all" by mistake).
+     *
+     * @return array{restricted:bool,all:bool,operators:int[],locations:int[]}
+     */
+    public function scope(string $kind): array
+    {
+        if ($this->scopes === null) {
+            return \WebG\Plugin\System\Webgbooking\Service\StaffScope::unrestricted();
+        }
+
+        return isset($this->scopes[$kind]) && \is_array($this->scopes[$kind]) ? $this->scopes[$kind] : \WebG\Plugin\System\Webgbooking\Service\StaffScope::denied();
     }
 
     /** Answer a display: the HTML (the package escapes everything it writes) and the title of the page (a plain text or a language key). */
