@@ -22,8 +22,9 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
-        $this->form = $this->get('Form');
-        $this->item = $this->get('Item');
+        $model      = $this->getModel();
+        $this->form = $model->getForm();
+        $this->item = $model->getItem();
 
         Factory::getApplication()->getInput()->set('hidemainmenu', true);
         ToolbarHelper::title(Text::_((int) ($this->item->id ?? 0) > 0 ? 'COM_WEBGBOOKING_ET_EDIT' : 'COM_WEBGBOOKING_ET_NEW'), 'calendar');

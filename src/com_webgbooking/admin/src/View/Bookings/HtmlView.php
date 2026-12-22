@@ -30,11 +30,12 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
-        $this->items         = $this->get('Items');
-        $this->pagination    = $this->get('Pagination');
-        $this->state         = $this->getModel()->getState();
-        $this->filterForm    = $this->get('FilterForm');
-        $this->activeFilters = $this->get('ActiveFilters');
+        $model               = $this->getModel();
+        $this->items         = $model->getItems();
+        $this->pagination    = $model->getPagination();
+        $this->state         = $model->getState();
+        $this->filterForm    = $model->getFilterForm();
+        $this->activeFilters = $model->getActiveFilters();
         $this->stats         = $this->getModel()->getStats();
 
         $user               = Factory::getApplication()->getIdentity();
@@ -120,10 +121,11 @@ class HtmlView extends BaseHtmlView
         ToolbarHelper::title(Text::_('COM_WEBGBOOKING'), 'calendar');
 
         if ($this->canEditState) {
-            ToolbarHelper::custom('booking.confirm', 'check', '', 'COM_WEBGBOOKING_TB_CONFIRM', true);
-            ToolbarHelper::custom('booking.complete', 'checkin', '', 'COM_WEBGBOOKING_TB_COMPLETE', true);
-            ToolbarHelper::custom('booking.noshow', 'minus', '', 'COM_WEBGBOOKING_TB_NOSHOW', true);
-            ToolbarHelper::custom('booking.cancel', 'cancel', '', 'COM_WEBGBOOKING_TB_CANCEL', true);
+            $toolbar = $this->getDocument()->getToolbar();
+            $toolbar->standardButton('check', 'COM_WEBGBOOKING_TB_CONFIRM', 'booking.confirm')->listCheck(true);
+            $toolbar->standardButton('checkin', 'COM_WEBGBOOKING_TB_COMPLETE', 'booking.complete')->listCheck(true);
+            $toolbar->standardButton('minus', 'COM_WEBGBOOKING_TB_NOSHOW', 'booking.noshow')->listCheck(true);
+            $toolbar->standardButton('cancel', 'COM_WEBGBOOKING_TB_CANCEL', 'booking.cancel')->listCheck(true);
             ToolbarHelper::divider();
         }
 

@@ -1,1 +1,3 @@
 src/pkg_webgbooking/packages/*.zip
+__pycache__/
+*.pyc

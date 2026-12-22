@@ -47,7 +47,7 @@ class EventtypeTable extends Table
             $slug = substr($slug, 0, 63) . '-' . bin2hex(random_bytes(8));
         }
         $this->slug = $slug;
-        $db = $this->getDbo();
+        $db = $this->getDatabase();
         $dup = (int) $db->setQuery(
             $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_eventtypes'))
                 ->where($db->quoteName('slug') . ' = ' . $db->quote($slug))->where($db->quoteName('id') . ' != ' . (int) $this->id)

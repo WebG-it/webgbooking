@@ -2674,8 +2674,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return;
             }
             $doc = $app->getDocument();
-            if ($doc && method_exists($doc, 'addScriptDeclaration')) {
-                $doc->addScriptDeclaration($this->gaScript($d));
+            if ($doc && method_exists($doc, 'getWebAssetManager')) {
+                $doc->getWebAssetManager()->addInlineScript($this->gaScript($d));
             }
         } catch (\Throwable $e) {
         }
@@ -3088,15 +3088,16 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      *
      * @param   array<string,mixed>      $options   transport options
      * @param   string|string[]|null     $adapters  transports to try, null = the available ones
+     * @param   bool                     $proxy     false = never the proxy of the Global Configuration (the client of the webhooks: it connects to the address that was checked, a proxy would resolve the name again)
      */
-    private function httpClient(array $options = [], $adapters = null): FrameworkHttp
+    private function httpClient(array $options = [], $adapters = null, bool $proxy = true): FrameworkHttp
     {
         $options += [
             'userAgent'     => (new Version())->getUserAgent('Joomla', true, false),
             'curl.certpath' => CaBundle::getBundledCaBundlePath(),
         ];
         $app = Factory::getApplication();
-        if ($app->get('proxy_enable') && \function_exists('curl_init')) {
+        if ($proxy && $app->get('proxy_enable') && \function_exists('curl_init')) {
             $curl = (array) ($options['transport.curl'] ?? []);
             $curl[CURLOPT_PROXY] = $app->get('proxy_host') . ':' . $app->get('proxy_port');
             if ($user = $app->get('proxy_user')) {
@@ -3121,10 +3122,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'follow_location' => false,
             'transport.curl'  => [
                 CURLOPT_RESOLVE        => [$pin['host'] . ':' . $pin['port'] . ':' . $ip],
+                CURLOPT_PROXY          => '',   // no proxy, not even the one of the environment: a proxy would resolve the name again and the pinned address would be ignored
                 CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                 CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
             ],
-        ], ['curl']);
+        ], ['curl'], false);
     }
 
     /** A webhook that must not be sent: say why in the log (Italian, no values), tell the staff once, and answer 'refused' (not worth a retry). */
