@@ -121,12 +121,13 @@ class PackController extends BaseController
         if ($mode === PackAdminEvent::MODE_SUBMIT && $readOnly) {
             throw new NotAllowed(Text::_('COM_WEBGBOOKING_PACK_READONLY'), 403);
         }
+        $show = $can;
         if ($mode !== PackAdminEvent::MODE_SUBMIT) {
             // a screen is read: Joomla has no token on a GET, so a package gets no right to write while it displays
-            // (a link in a mail cannot make it act); every write goes through pack.submit. The real rights stay for the menu only.
+            // (a link in a mail cannot make it act); every write goes through pack.submit. The real rights go to the package as `show`, to draw the buttons.
             $can = ['create' => false, 'edit' => false, 'state' => false];
         }
 
-        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can));
+        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can, $show));
     }
 }
