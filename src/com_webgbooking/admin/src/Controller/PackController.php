@@ -69,7 +69,7 @@ class PackController extends BaseController
     {
         $event = $this->ask(PackAdminEvent::MODE_SUBMIT);
         $red   = $event->getRedirect();
-        $pack  = (string) $this->input->get('pack', '', 'string');
+        $pack  = (string) $this->app->getInput()->get('pack', '', 'string');
 
         if ($red === null) {
             // a package that did not answer a write did nothing: say so, never "saved"
@@ -99,7 +99,7 @@ class PackController extends BaseController
         ];
 
         if ($mode === PackAdminEvent::MODE_SUBMIT) {
-            if (strtoupper($this->input->getMethod()) !== 'POST') {
+            if (strtoupper($this->app->getInput()->getMethod()) !== 'POST') {
                 throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
             }
             if (!Session::checkToken('post')) {
@@ -111,8 +111,8 @@ class PackController extends BaseController
         }
 
         // the names are read as typed and judged as typed: a name that is cleaned into a valid one ("../studio" into "studio") is not served
-        $pack = (string) $this->input->get('pack', '', 'string');
-        $view = (string) $this->input->get('view', '', 'string');
+        $pack = (string) $this->app->getInput()->get('pack', '', 'string');
+        $view = (string) $this->app->getInput()->get('view', '', 'string');
         if (!BookingEvent::packOk($pack) || ($view !== '' && !preg_match('/^[a-z][a-z0-9_]{0,31}$/', $view))
             || !\array_key_exists($pack, Capabilities::declared())) {
             throw new \RuntimeException(Text::_('COM_WEBGBOOKING_PACK_NOTFOUND'), 404);
@@ -138,6 +138,6 @@ class PackController extends BaseController
             'structure' => StaffScope::forStructure($db, $user),
         ];
 
-        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->input, $readOnly, Capabilities::all(), $can, $show, $scopes));
+        return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->app->getInput(), $readOnly, Capabilities::all(), $can, $show, $scopes));
     }
 }

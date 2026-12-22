@@ -19,7 +19,10 @@ namespace WebG\Plugin\System\Webgbooking\Extension;
 use Joomla\CMS\Component\ComponentHelper;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\FileLayout;
-use Joomla\CMS\Http\HttpFactory;
+use Composer\CaBundle\CaBundle;
+use Joomla\CMS\Version;
+use Joomla\Http\Http as FrameworkHttp;
+use Joomla\Http\HttpFactory;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Mail\MailerFactoryInterface;
@@ -1490,7 +1493,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function stripeCall(string $method, string $path, array $form, string $sk): array
     {
         try {
-            $http    = (new HttpFactory())->getHttp();
+            $http    = $this->httpClient();
             $url     = 'https://api.stripe.com' . $path;
             $headers = ['Authorization' => 'Bearer ' . $sk];
 
@@ -3079,6 +3082,32 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return ['host' => $host, 'port' => $port, 'ip' => $ips[0]];
     }
 
+    /**
+     * HTTP client of the Joomla framework (Joomla\Http), with what the CMS client added on top: the user agent of Joomla, the certificate bundle shipped with
+     * Joomla (never the one of the host) and the proxy of the Global Configuration. Same timeouts, headers and errors as before: the callers did not change.
+     *
+     * @param   array<string,mixed>      $options   transport options
+     * @param   string|string[]|null     $adapters  transports to try, null = the available ones
+     */
+    private function httpClient(array $options = [], $adapters = null): FrameworkHttp
+    {
+        $options += [
+            'userAgent'     => (new Version())->getUserAgent('Joomla', true, false),
+            'curl.certpath' => CaBundle::getBundledCaBundlePath(),
+        ];
+        $app = Factory::getApplication();
+        if ($app->get('proxy_enable') && \function_exists('curl_init')) {
+            $curl = (array) ($options['transport.curl'] ?? []);
+            $curl[CURLOPT_PROXY] = $app->get('proxy_host') . ':' . $app->get('proxy_port');
+            if ($user = $app->get('proxy_user')) {
+                $curl[CURLOPT_PROXYUSERPWD] = $user . ':' . $app->get('proxy_pass');
+            }
+            $options['transport.curl'] = $curl;
+        }
+
+        return (new HttpFactory())->getHttp($options, $adapters);
+    }
+
     /** An HTTP client that connects to the address safeTarget() approved, and never follows a redirect. */
     private function pinnedHttp(array $pin)
     {
@@ -3088,7 +3117,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         $ip = strpos($pin['ip'], ':') !== false ? '[' . $pin['ip'] . ']' : $pin['ip'];
 
-        return (new HttpFactory())->getHttp([
+        return $this->httpClient([
             'follow_location' => false,
             'transport.curl'  => [
                 CURLOPT_RESOLVE        => [$pin['host'] . ':' . $pin['port'] . ':' . $ip],
@@ -3357,7 +3386,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** One Brevo API call. Returns [http code, decoded body]. Throws on a transport error (the caller retries). */
     private function brevoCall(string $method, string $path, ?array $body, string $key): array
     {
-        $http = (new HttpFactory())->getHttp();
+        $http = $this->httpClient();
         $h    = ['api-key' => $key, 'accept' => 'application/json', 'Content-Type' => 'application/json'];
         $url  = 'https://api.brevo.com' . $path;
         $resp = $method === 'GET' ? $http->get($url, $h, 15) : $http->post($url, (string) json_encode($body), $h, 15);
@@ -3512,7 +3541,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         try {
             $h    = ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'];
-            $http = (new HttpFactory())->getHttp();
+            $http = $this->httpClient();
             if ($method === 'GET') {
                 $resp = $http->get($url, $h, 10);
             } elseif ($method === 'PUT') {
@@ -5525,7 +5554,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $csec     = trim((string) $this->params->get('google_client_secret', ''));
             $redirect = Uri::root() . 'index.php?option=com_ajax&group=system&plugin=webgbooking&format=raw&action=oauth';
 
-            $resp = (new HttpFactory())->getHttp()->post(
+            $resp = $this->httpClient()->post(
                 'https://oauth2.googleapis.com/token',
                 [
                     'code'          => $code,
@@ -5604,7 +5633,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Exchange the (encrypted) refresh token for a Google access token. */
     private function googleAccessToken(string $refreshEnc): string
     {
-        $resp = (new HttpFactory())->getHttp()->post(
+        $resp = $this->httpClient()->post(
             'https://oauth2.googleapis.com/token',
             [
                 'client_id'     => trim((string) $this->params->get('google_client_id', '')),
@@ -5761,7 +5790,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $gid = 'bk' . substr(hash_hmac('sha256', 'gevt|' . $row->id, (string) $this->getApplication()->get('secret')), 0, 40);
             $payload['id'] = $gid;
             $hdr  = ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'];
-            $http = (new HttpFactory())->getHttp();
+            $http = $this->httpClient();
             $base = 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events';
 
             // sendUpdates=all => Google emails the calendar invite to the customer and the guest (only on the real insert).
@@ -6486,7 +6515,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $min = (new \DateTime($from . ' 00:00:00', $tz))->format(\DateTime::RFC3339);
             $max = (new \DateTime($toExclusive . ' 00:00:00', $tz))->format(\DateTime::RFC3339);
 
-            $resp = (new HttpFactory())->getHttp()->post(
+            $resp = $this->httpClient()->post(
                 'https://www.googleapis.com/calendar/v3/freeBusy',
                 json_encode([
                     'timeMin' => $min,
@@ -6839,7 +6868,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             $cal  = $g->calendar_id ?: 'primary';
-            $resp = (new HttpFactory())->getHttp()->delete(
+            $resp = $this->httpClient()->delete(
                 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode($eventId) . '?sendUpdates=all',
                 ['Authorization' => 'Bearer ' . $token],
                 15
@@ -7050,7 +7079,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $start = $row->booking_date . 'T' . $row->booking_time . ':00';
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
-            (new HttpFactory())->getHttp()->patch(
+            $this->httpClient()->patch(
                 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode((string) $row->google_event_id) . '?sendUpdates=all',
                 json_encode([
                     'start'       => ['dateTime' => $start, 'timeZone' => $tz],

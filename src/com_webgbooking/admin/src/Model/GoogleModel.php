@@ -12,7 +12,10 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\CMS\Http\HttpFactory;
+use Composer\CaBundle\CaBundle;
+use Joomla\CMS\Version;
+use Joomla\Http\Http as FrameworkHttp;
+use Joomla\Http\HttpFactory;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Uri\Uri;
@@ -221,16 +224,42 @@ class GoogleModel extends BaseDatabaseModel
         return 'error';
     }
 
+    /**
+     * HTTP client of the Joomla framework (Joomla\Http), with what the CMS client added on top: the user agent of Joomla, the certificate bundle shipped with
+     * Joomla (never the one of the host) and the proxy of the Global Configuration. Same timeouts, headers and errors as before: the callers did not change.
+     *
+     * @param   array<string,mixed>      $options   transport options
+     * @param   string|string[]|null     $adapters  transports to try, null = the available ones
+     */
+    private function httpClient(array $options = [], $adapters = null): FrameworkHttp
+    {
+        $options += [
+            'userAgent'     => (new Version())->getUserAgent('Joomla', true, false),
+            'curl.certpath' => CaBundle::getBundledCaBundlePath(),
+        ];
+        $app = Factory::getApplication();
+        if ($app->get('proxy_enable') && \function_exists('curl_init')) {
+            $curl = (array) ($options['transport.curl'] ?? []);
+            $curl[CURLOPT_PROXY] = $app->get('proxy_host') . ':' . $app->get('proxy_port');
+            if ($user = $app->get('proxy_user')) {
+                $curl[CURLOPT_PROXYUSERPWD] = $user . ':' . $app->get('proxy_pass');
+            }
+            $options['transport.curl'] = $curl;
+        }
+
+        return (new HttpFactory())->getHttp($options, $adapters);
+    }
+
     /** Tab (worksheet) titles of a spreadsheet. @return array<int,string> */
     private function listTabs(string $token, string $sheetId, string &$err = ''): array
     {
-        $resp = (new HttpFactory())->getHttp()->get(
+        $resp = $this->httpClient()->get(
             'https://sheets.googleapis.com/v4/spreadsheets/' . rawurlencode($sheetId) . '?fields=sheets.properties.title',
             ['Authorization' => 'Bearer ' . $token]
         );
 
-        $body = (string) $resp->body;
-        if ((int) $resp->code === 403 && (stripos($body, 'SERVICE_DISABLED') !== false || stripos($body, 'accessNotConfigured') !== false || stripos($body, 'has not been used in project') !== false)) {
+        $body = (string) $resp->getBody();
+        if ($resp->getStatusCode() === 403 && (stripos($body, 'SERVICE_DISABLED') !== false || stripos($body, 'accessNotConfigured') !== false || stripos($body, 'has not been used in project') !== false)) {
             $err = 'api_disabled';
         }
         $data = json_decode($body, true) ?: [];
@@ -250,7 +279,7 @@ class GoogleModel extends BaseDatabaseModel
     {
         $refresh = $this->dec($refreshEnc);
 
-        $resp = (new HttpFactory())->getHttp()->post(
+        $resp = $this->httpClient()->post(
             'https://oauth2.googleapis.com/token',
             [
                 'client_id'     => trim((string) $params->get('google_client_id', '')),
@@ -261,7 +290,7 @@ class GoogleModel extends BaseDatabaseModel
             ['Content-Type' => 'application/x-www-form-urlencoded']
         );
 
-        $data  = json_decode((string) $resp->body, true);
+        $data  = json_decode((string) $resp->getBody(), true);
         $data  = is_array($data) ? $data : [];
         $token = (string) ($data['access_token'] ?? '');
 
@@ -279,18 +308,18 @@ class GoogleModel extends BaseDatabaseModel
     /** @return array<int, array<string, mixed>> */
     private function fetchCalendars(string $token): array
     {
-        $resp = (new HttpFactory())->getHttp()->get(
+        $resp = $this->httpClient()->get(
             'https://www.googleapis.com/calendar/v3/users/me/calendarList?maxResults=250',
             ['Authorization' => 'Bearer ' . $token]
         );
 
-        $data = json_decode((string) $resp->body, true) ?: [];
+        $data = json_decode((string) $resp->getBody(), true) ?: [];
 
         if (isset($data['error'])) {
             $err = $data['error'];
             $msg = is_array($err) ? (string) ($err['message'] ?? '') : (string) $err;
 
-            throw new \RuntimeException(Text::sprintf('COM_WEBGBOOKING_LOG_CAL_REFUSED', (int) $resp->code, substr((string) preg_replace('/[^A-Za-z0-9 .,:;()\/-]/', '', $msg), 0, 300)));
+            throw new \RuntimeException(Text::sprintf('COM_WEBGBOOKING_LOG_CAL_REFUSED', $resp->getStatusCode(), substr((string) preg_replace('/[^A-Za-z0-9 .,:;()\/-]/', '', $msg), 0, 300)));
         }
 
         return $data['items'] ?? [];

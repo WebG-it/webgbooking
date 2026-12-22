@@ -175,7 +175,7 @@ class BookingController extends BaseController
     /** Selected row ids from the list checkboxes (cid[]) or a single id. */
     private function cid(): array
     {
-        $input = $this->input;
+        $input = $this->app->getInput();
         $cid   = (array) $input->get('cid', [], 'array');
 
         if (!$cid && $input->getInt('id', 0) > 0) {
