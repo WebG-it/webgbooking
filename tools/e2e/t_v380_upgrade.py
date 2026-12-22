@@ -213,6 +213,7 @@ check('U23 and it is written whole: operator, location, UTC instants', sql("SELE
 if STUDIOZ:
     out = install(STUDIOZ)
     check('V2 Studio 1.0.0 installs on top of the new core, with no manual step', 'successfully' in out and sql("SELECT COUNT(*) FROM joom_extensions WHERE element='studio' AND folder='webgbooking'") == '1', out)
+    check('V2b ... and it switched itself on at the first install (enabled = 1)', sql("SELECT enabled FROM joom_extensions WHERE element='studio' AND folder='webgbooking'") == '1', '')
     check('V3 ... the old bookings are still identical (old columns)', sql('SELECT %s FROM joom_webgbooking_bookings WHERE id<=%s ORDER BY id' % (','.join(HASH_COLS), SNAPMAX)) == snap['rows'], '')
     check('V4 ... and the public booking still works', book('hour', day(9), '10:00', email='studio@example.invalid', name='Con Studio').get('ok') is True, '')
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))

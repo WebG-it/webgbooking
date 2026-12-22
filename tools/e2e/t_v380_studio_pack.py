@@ -87,6 +87,11 @@ compat = sql("SELECT enabled FROM joom_extensions WHERE type='plugin' AND folder
 check('B3 Behaviour - Backward Compatibility is OFF on this Joomla (the proof is on Joomla 6 pure)', compat in ('', '0'), compat)
 check('B4 the update server of Licenze is registered for it, with www', sql("SELECT COUNT(*) FROM joom_update_sites WHERE location LIKE 'https://www.webg.it/index.php?option=com_webglicense&task=updates.xml&product=webgbooking-advance-studio&format=raw'") == '1',
       sql("SELECT location FROM joom_update_sites WHERE location LIKE '%glicense%'"))
+check('B4b FIRST install: the plugin switched itself on (enabled = 1), nothing to do by hand', sql("SELECT enabled FROM joom_extensions WHERE type='plugin' AND folder='webgbooking' AND element='studio'") == '1')
+ext_enable('webgbooking', 'studio', False)
+sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/studio.zip'], inp=data)
+out2 = jx('cd /var/www/html && php cli/joomla.php extension:install --path=/tmp/studio.zip 2>&1 | tail -3')
+check('B4c an UPDATE (same package over itself) does not switch on what the user switched off (enabled stays 0)', 'successfully' in out2 and sql("SELECT enabled FROM joom_extensions WHERE type='plugin' AND folder='webgbooking' AND element='studio'") == '0', out2)
 ext_enable('webgbooking', 'studio', True)
 check('B5 the manifest is studio.xml (the name Joomla needs to map the namespace) and the language files are installed (both languages)',
       all(jx('test -f /var/www/html/plugins/webgbooking/studio/%s && echo y' % f).strip() == 'y' for f in ('studio.xml', 'language/en-GB/plg_webgbooking_studio.sys.ini', 'language/it-IT/plg_webgbooking_studio.sys.ini')))
