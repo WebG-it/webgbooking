@@ -455,9 +455,9 @@ svc = add_service('primo', 'Primo')
 enable(svc, DEF, 0)
 pcfg = direct_cfg('primo')
 SITEG = ['%02d:%02d' % (m // 60, m % 60) for m in range(540, 1080 - 29, 30)]
-check('J0 no rows, use_site_hours = 1: the grid of the site (Monday), nothing on Saturday', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == [], slots(pcfg, MON)[:3])
+check('J0 no rows, use_site_hours = 1: the grid of the site on Monday and Saturday (the site is open on both)', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == SITEG, slots(pcfg, MON)[:3])
 sql('UPDATE joom_webgbooking_operators SET use_site_hours=0 WHERE id=%d' % DEF)
-check('J1 use_site_hours = 0 but no row: the first operator keeps following the site (the others would be closed)', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == [], slots(pcfg, MON)[:3])
+check('J1 use_site_hours = 0 but no row: the first operator keeps following the site (the others would be closed)', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == SITEG, slots(pcfg, MON)[:3])
 sql("INSERT INTO joom_webgbooking_schedules (operator_id,weekday,start_min,end_min) VALUES (%d,1,600,720),(%d,1,900,1020),(%d,6,540,660)" % (DEF, DEF, DEF))
 want = ['10:00', '10:30', '11:00', '11:30', '15:00', '15:30', '16:00', '16:30']
 check('J2 own hours: Monday = 10-12 and 15-17 only, Saturday opens (09-11), Tuesday closed', slots(pcfg, MON) == want and slots(pcfg, SAT) == ['09:00', '09:30', '10:00', '10:30'] and slots(pcfg, D7) == [], slots(pcfg, MON))
@@ -467,7 +467,7 @@ check('J3 a booking outside his stretch is refused, one inside books with him', 
 check('J3b the booked slot is gone, the others stay', '10:00' not in slots(pcfg, MON) and '10:30' in slots(pcfg, MON))
 sql('DELETE FROM joom_webgbooking_bookings')
 sql('UPDATE joom_webgbooking_operators SET use_site_hours=1 WHERE id=%d' % DEF)
-check('J4 back to "follows the site": the rows are kept but not used, slots = the site grid', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == [] and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3')
+check('J4 back to "follows the site": the rows are kept but not used, slots = the site grid', slots(pcfg, MON) == SITEG and slots(pcfg, SAT) == SITEG and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3')
 sql('UPDATE joom_webgbooking_operators SET use_site_hours=0 WHERE id=%d' % DEF)
 # the place cuts him as it cuts the others; an exception wins over his hours
 sql("UPDATE joom_webgbooking_locations SET hours=%s WHERE is_default=1" % q('{"1":[[660,960]]}'))
