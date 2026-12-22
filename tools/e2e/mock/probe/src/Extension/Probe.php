@@ -115,6 +115,10 @@ final class Probe extends CMSPlugin implements SubscriberInterface
         if (!empty($this->cfg()['steps'])) {
             $e->setSteps(array_merge($e->getSteps(), [['id' => 'operator', 'label' => 'Operator']]));
         }
+        if (!empty($this->cfg()['drop_step'])) {
+            $drop = (array) $this->cfg()['drop_step'];
+            $e->setSteps(array_values(array_filter($e->getSteps(), static fn($x) => !\in_array($x['id'], $drop, true))));
+        }
     }
 
     public function menu(E\AdminMenuEvent $e): void

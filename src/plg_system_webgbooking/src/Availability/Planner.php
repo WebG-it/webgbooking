@@ -214,6 +214,9 @@ final class Planner
         foreach ($rows as $o) {
             $row = ['id' => (int) $o->id, 'slug' => (string) ($o->slug ?? ''), 'title' => mb_substr((string) ($o->title ?? ''), 0, 120)];
             $ov  = self::overrideOf($o);
+            if (!empty($ov['price']['invalid'])) {
+                continue; // a price that cannot be read: the booking would be refused, so the operator is not offered
+            }
             if (isset($ov['dur'])) {
                 $row['dur'] = (int) $ov['dur'];
             }
@@ -223,7 +226,7 @@ final class Planner
             $out[] = $row;
         }
 
-        return $out;
+        return \count($out) < 2 ? [] : $out;
     }
 
     /** The id of the operator with this slug among those who take the service (0 = none: the link is refused). */

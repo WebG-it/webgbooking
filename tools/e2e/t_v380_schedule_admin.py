@@ -459,6 +459,55 @@ check('D48 an operator id inside a row is ignored: the row is Bob\'s and Anna\'s
       and sql('SELECT IFNULL(duration,"n") FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == 'n')
 sql('DELETE FROM joom_webgbooking_service_operator WHERE operator_id=%d' % BOB)
 
+# ------------------------------------------------------------------ D2. a price above 500 (S1-6): confirmed in the form, saved all the same, said again after
+print('--- D2. price above 500')
+h = adm.get(V('services', '&operator=%d' % ANNA))
+check('D50 the services form carries the confirmation of a price above 500 (the script is in the page)', 'adminForm' in h and 'window.confirm' in h and '500' in h.split('window.confirm')[0][-400:] + h.split('window.confirm')[1][:100], '')
+resp = sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'price': '500', 'currency': 'EUR', 'visible': '1'}})
+page = follow(adm, resp)
+check('D51 exactly 500: saved, no warning', sql('SELECT price_amount FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == '500' and 'check it is not a typo' not in page, (sql('SELECT price_amount FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)), 'check it is not a typo' in page, re.sub(r'\s+', ' ', re.sub('<[^>]+>', ' ', page))[:300]))
+resp = sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'price': '500,01', 'currency': 'EUR', 'visible': '1'}})
+page = follow(adm, resp)
+check('D52 500,01: saved all the same and the answer warns, naming the service', sql('SELECT price_amount FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == '500,01' and 'check it is not a typo' in page and 'alert-warning' in page, re.sub(r'\s+', ' ', re.sub('<[^>]+>', ' ', page))[-400:])
+resp = sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'price': '1234', 'currency': 'EUR', 'visible': '1'}, str(svc2): {'on': '1', 'price': '10'}})
+page = follow(adm, resp)
+mm = re.search(r'the price of (.*?) is above 500', re.sub(r'\s+', ' ', re.sub('<[^>]+>', ' ', page)))
+check('D53 two services, one high: only the high one is named', bool(mm) and mm.group(1).strip() == 'Visita', mm and mm.group(1))
+resp = sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'price': '5000000', 'currency': 'EUR', 'visible': '1'}})
+check('D54 an absurd amount that the form accepts (7 digits) is still just a warning, saved', sql('SELECT price_amount FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == '5000000')
+sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'price': '<script>alert(1)</script>', 'currency': 'EUR'}})
+check('D55 a price with HTML is refused and the saved one is untouched', sql('SELECT price_amount FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == '5000000')
+sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'duration': '45', 'buffer_before': '10', 'buffer_after': '5', 'price': '40,50', 'currency': 'EUR', 'visible': '1'}, str(svc2): {'on': ''}})
+sql('DELETE FROM joom_webgbooking_service_operator WHERE operator_id=%d AND service_id=%d' % (ANNA, svc2))
+
+# ------------------------------------------------------------------ D3. the step of the operator in the public page (S1-6): the option of Studio, the licence, different prices
+print('--- D3. step list')
+
+
+def studio_param(v):
+    sql("UPDATE joom_extensions SET params='%s' WHERE element='studio' AND folder='webgbooking'" % json.dumps({'operator_step': v}))
+
+
+steps_svc = add_service('perpassi', 'Per i passi', duration='30')
+sql('REPLACE INTO joom_webgbooking_service_operator (service_id,operator_id,visible,ordering) VALUES (%d,%d,1,0),(%d,%d,1,1)' % (steps_svc, ANNA, steps_svc, BOB))
+studio_param('1')
+c = direct_cfg('perpassi')
+check('D60 option on (default): the page starts by asking who', [x['id'] for x in c.get('steps', [])][:1] == ['operator'] and c.get('askOp') is True and c.get('anyOk') is True, c.get('steps'))
+studio_param('0')
+c = direct_cfg('perpassi')
+check('D61 option off, same price for all: no question, calendar first, "any operator" implied', 'operator' not in [x['id'] for x in c.get('steps', [])] and c.get('askOp') is False and c.get('operators'), (c.get('steps'), c.get('askOp')))
+sql('UPDATE joom_webgbooking_service_operator SET price_amount=20, price_currency="EUR" WHERE service_id=%d AND operator_id=%d' % (steps_svc, BOB))
+c = direct_cfg('perpassi')
+check('D62 option off but the prices differ: the question stays (the price must be clear before paying)', [x['id'] for x in c.get('steps', [])][:1] == ['operator'] and c.get('askOp') is True and c.get('anyOk') is False, (c.get('steps'), c.get('anyOk')))
+sql('UPDATE joom_webgbooking_service_operator SET price_amount=NULL, price_currency=NULL WHERE service_id=%d' % steps_svc)
+cfg_set({})
+c = direct_cfg('perpassi')
+check('D63 licence not valid: Studio changes nothing, the public page keeps the core steps (the question is asked)', [x['id'] for x in c.get('steps', [])][:1] == ['operator'] and c.get('askOp') is True, c.get('steps'))
+cfg_set(VALID)
+studio_param('1')
+sql('DELETE FROM joom_webgbooking_service_operator WHERE service_id=%d' % steps_svc)
+sql('DELETE FROM joom_webgbooking_eventtypes WHERE id=%d' % steps_svc)
+
 # ------------------------------------------------------------------ E. token, rights, licence
 print('--- E. token, rights, licence')
 sql('DELETE FROM joom_webgbooking_service_operator')
