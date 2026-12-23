@@ -46,6 +46,7 @@ use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\Events;
+use WebG\Plugin\System\Webgbooking\Service\GoogleCalendar;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -187,6 +188,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     /** The operator the visitor chose (0 = "any operator"): read from the request once per call, checked by planCands() against the ones of the service. */
     private int $onlyOperator = 0;
+
+    /** The Google Calendar client of the site, built on first use (googleCalendar()). */
+    private ?GoogleCalendar $gcal = null;
 
     /** Create a booking (POST, CSRF-protected). Always answers with JSON and stops. */
     private function handleBook($input): void
@@ -5632,22 +5636,35 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return (string) openssl_decrypt(substr($raw, 16), 'aes-256-cbc', $key, OPENSSL_RAW_DATA, substr($raw, 0, 16));
     }
 
-    /** Exchange the (encrypted) refresh token for a Google access token. */
+    /**
+     * The Google Calendar client of the site (service of the core, the only place that talks to Google Calendar): one per request. It uses the
+     * HTTP client of this plugin (httpClient()), the key-value store and the log of this plugin, and the client id and secret of the Options.
+     * Public so that a package asks the core instead of calling Google by itself.
+     */
+    public function googleCalendar(): GoogleCalendar
+    {
+        return $this->gcal ??= new GoogleCalendar(
+            fn() => $this->httpClient(),
+            fn(string $stored): string => $this->dec($stored),
+            fn(string $k): ?string => $this->kvGet($k),
+            function (string $k, string $v): void {
+                $this->kvSet($k, $v);
+            },
+            function (string $k, bool $prefix): void {
+                $this->kvDelete($k, $prefix);
+            },
+            function (string $line): void {
+                $this->wlog($line);
+            },
+            (string) $this->params->get('google_client_id', ''),
+            (string) $this->params->get('google_client_secret', '')
+        );
+    }
+
+    /** Exchange the (encrypted) refresh token for a Google access token ('' = none). */
     private function googleAccessToken(string $refreshEnc): string
     {
-        $resp = $this->httpClient()->post(
-            'https://oauth2.googleapis.com/token',
-            [
-                'client_id'     => trim((string) $this->params->get('google_client_id', '')),
-                'client_secret' => trim((string) $this->params->get('google_client_secret', '')),
-                'refresh_token' => $this->dec($refreshEnc),
-                'grant_type'    => 'refresh_token',
-            ],
-            ['Content-Type' => 'application/x-www-form-urlencoded'],
-            15
-        );
-
-        return (json_decode(self::httpBody($resp), true) ?: [])['access_token'] ?? '';
+        return $this->googleCalendar()->accessToken($refreshEnc);
     }
 
     /** Text for a Google event: no markup, no angle brackets (Google would show them as HTML), no control characters, bounded. */
@@ -5791,21 +5808,20 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             // instead of creating a second event, so a retry after a lost answer finds the event that already exists.
             $gid = 'bk' . substr(hash_hmac('sha256', 'gevt|' . $row->id, (string) $this->getApplication()->get('secret')), 0, 40);
             $payload['id'] = $gid;
-            $hdr  = ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'];
-            $http = $this->httpClient();
-            $base = 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events';
+            $gc = $this->googleCalendar();
 
             // sendUpdates=all => Google emails the calendar invite to the customer and the guest (only on the real insert).
-            $resp = $http->post($base . '?' . ($phone ? '' : 'conferenceDataVersion=1&') . 'sendUpdates=all', json_encode($payload), $hdr, 15);
-            $code = self::httpCode($resp);
+            $q    = ($phone ? [] : ['conferenceDataVersion' => 1]) + ['sendUpdates' => 'all'];
+            $r    = $gc->insertEvent($token, $cal, $payload, $q);
+            $code = $r['code'];
 
             if ($code === 409) {
                 // already created by an earlier attempt whose answer we never saw: fetch it
-                $resp = $http->get($base . '/' . rawurlencode($gid), ['Authorization' => 'Bearer ' . $token], 15);
-                $code = self::httpCode($resp);
+                $r    = $gc->getEvent($token, $cal, $gid);
+                $code = $r['code'];
             }
 
-            $data = json_decode(self::httpBody($resp), true) ?: [];
+            $data = $r['data'];
 
             if ($code >= 200 && $code < 300 && !empty($data['id']) && ($data['status'] ?? '') !== 'cancelled') {
                 $row->google_event_id = (string) $data['id'];
@@ -5832,15 +5848,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if ($meetUrl !== '') {
                 // Google makes the Meet link, so it is only known now: add it to the description and to the place. sendUpdates=none:
                 // the invite already went out with the Meet block, a second email for a text change would only confuse.
-                try {
-                    $http->patch(
-                        $base . '/' . rawurlencode((string) $row->google_event_id) . '?sendUpdates=none',
-                        json_encode(['description' => $this->gcalDescription($row, $meetUrl), 'location' => $this->gcalLocation($row, $meetUrl)]),
-                        $hdr,
-                        15
-                    );
-                } catch (\Throwable $e) {
-                }
+                $gc->patchEvent($token, $cal, (string) $row->google_event_id, ['description' => $this->gcalDescription($row, $meetUrl), 'location' => $this->gcalLocation($row, $meetUrl)], 'none');
             }
 
             return $meetUrl;
@@ -6499,61 +6507,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     private function googleBusyMap(object $g, string $from, string $toExclusive, \DateTimeZone $tz, bool $cache, array $reads): ?array
     {
-        try {
-            $ckey = 'fb:' . md5($from . '|' . $toExclusive . '|' . $tz->getName() . '|' . implode(',', $reads));
+        $gc  = $this->googleCalendar();
+        $map = $gc->freeBusy((string) $g->refresh_token, $from, $toExclusive, $tz, $cache, $reads);
 
-            if ($cache) {
-                $hit = json_decode((string) $this->kvGet($ckey), true);
-                if (\is_array($hit) && isset($hit['t'], $hit['map']) && time() - (int) $hit['t'] < 90) {
-                    return (array) $hit['map'];
-                }
-            }
-
-            $token = $this->googleAccessToken((string) $g->refresh_token);
-            if ($token === '') {
-                return $this->googleBusyFailed('token');
-            }
-
-            $min = (new \DateTime($from . ' 00:00:00', $tz))->format(\DateTime::RFC3339);
-            $max = (new \DateTime($toExclusive . ' 00:00:00', $tz))->format(\DateTime::RFC3339);
-
-            $resp = $this->httpClient()->post(
-                'https://www.googleapis.com/calendar/v3/freeBusy',
-                json_encode([
-                    'timeMin' => $min,
-                    'timeMax' => $max,
-                    'items'   => array_map(fn($id) => ['id' => $id], $reads),
-                ]),
-                ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'],
-                15
-            );
-
-            $code = self::httpCode($resp);
-            $data = (array) json_decode(self::httpBody($resp), true);
-            if ($code < 200 || $code >= 300 || isset($data['error']) || !isset($data['calendars'])) {
-                return $this->googleBusyFailed('http' . $code);
-            }
-
-            $map = [];
-            foreach ($data['calendars'] as $id => $c) {
-                if (!empty($c['errors'])) {
-                    return $this->googleBusyFailed('calendar');
-                }
-                $list = [];
-                foreach (($c['busy'] ?? []) as $b) {
-                    if (isset($b['start'], $b['end'])) {
-                        $list[] = [strtotime($b['start']), strtotime($b['end'])];
-                    }
-                }
-                $map[(string) $id] = $list;
-            }
-
-            $this->kvSet($ckey, (string) json_encode(['t' => time(), 'map' => $map]));
-
-            return $map;
-        } catch (\Throwable $e) {
-            return $this->googleBusyFailed('exception');
-        }
+        return $map ?? $this->googleBusyFailed($gc->lastFailure() ?: 'exception');
     }
 
     private function googleBusyFailed(string $why): ?array
@@ -6567,7 +6524,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** The freeBusy cache must not outlive a change we made to the calendar. */
     private function purgeBusyCache(): void
     {
-        $this->kvDelete('fb:', true);
+        $this->googleCalendar()->purgeBusyCache();
     }
 
     /** Load a non-cancelled booking by its management token. */
@@ -6869,17 +6826,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return false;
             }
 
-            $cal  = $g->calendar_id ?: 'primary';
-            $resp = $this->httpClient()->delete(
-                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode($eventId) . '?sendUpdates=all',
-                ['Authorization' => 'Bearer ' . $token],
-                15
-            );
-
-            $code = self::httpCode($resp);
+            $cal = $g->calendar_id ?: 'primary';
 
             // 204/200 = deleted, 404/410 = already gone: both mean the calendar no longer holds it.
-            return ($code >= 200 && $code < 300) || $code === 404 || $code === 410;
+            return $this->googleCalendar()->deleteEvent($token, $cal, $eventId)['ok'];
         } catch (\Throwable $e) {
             return false;
         }
@@ -7081,17 +7031,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $start = $row->booking_date . 'T' . $row->booking_time . ':00';
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
-            $this->httpClient()->patch(
-                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode((string) $row->google_event_id) . '?sendUpdates=all',
-                json_encode([
-                    'start'       => ['dateTime' => $start, 'timeZone' => $tz],
-                    'end'         => ['dateTime' => $end, 'timeZone' => $tz],
-                    'description' => $this->gcalDescription($row),
-                    'location'    => $this->gcalLocation($row),
-                ]),
-                ['Authorization' => 'Bearer ' . $token, 'Content-Type' => 'application/json'],
-                15
-            );
+            $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, [
+                'start'       => ['dateTime' => $start, 'timeZone' => $tz],
+                'end'         => ['dateTime' => $end, 'timeZone' => $tz],
+                'description' => $this->gcalDescription($row),
+                'location'    => $this->gcalLocation($row),
+            ]);
         } catch (\Throwable $e) {
         }
     }
