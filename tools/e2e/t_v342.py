@@ -17,7 +17,7 @@ check('Q1 curl not usable: the pinned HTTP client is NOT built (the call is refu
 r = php_json('php /tmp/mock/nocurl.php')
 check('Q1b curl usable: the client is built (normal case)', r.get('curl_usable') is True and r.get('client') is not None, r)
 code = open(os.path.join(SRC, 'src', 'Extension', 'Webgbooking.php'), encoding='utf-8').read()
-check("Q1c the pinned client asks for the curl transport only (getHttp(..., ['curl']))", re.search(r"\],\s*\['curl'\]\);", code) is not None, '')
+check("Q1c the pinned client asks for the curl transport only and never the proxy (httpClient(..., ['curl'], false))", re.search(r"\],\s*\['curl'\],\s*false\);", code) is not None, '')
 check('Q1d both callers handle the missing client: the webhook is refused (staff told), the newsletter webhook is skipped with a log line', "WHY_NOCURL" in code and "LOG_NL_NOCURL" in code, '')
 
 # 2. httpUrlOk

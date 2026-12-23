@@ -10,5 +10,5 @@ Checker: joomla-extensions/jedchecker develop, commit 3feba61 (14 rules). Joomla
 - warning [encoding] /packages/plg_system_webgbooking/src/Extension/Webgbooking.php:2828 You've used encoding in this file. This is not an error, but a JED editor will have to review this file.
 - warning [Jamss] /packages/com_webgbooking/admin/tmpl/email/default.php:108 ? COM_JEDCHECKER_ERROR_JAMSS_PATTERN#18 - IFRAME element
 - warning [Jamss] /packages/plg_system_webgbooking/src/Booking/FooterText.php:92 ? COM_JEDCHECKER_ERROR_JAMSS_PATTERN#21 - At least two characters in hexadecimal or octal notation
-- warning [Jamss] /packages/plg_system_webgbooking/src/Extension/Webgbooking.php:5655 ? COM_JEDCHECKER_ERROR_JAMSS_PATTERN#21 - At least two characters in hexadecimal or octal notation
+- warning [Jamss] /packages/plg_system_webgbooking/src/Extension/Webgbooking.php:5657 ? COM_JEDCHECKER_ERROR_JAMSS_PATTERN#21 - At least two characters in hexadecimal or octal notation
 - warning [Jamss] /packages/plg_system_webgbooking/yootheme/elements/booking/templates/template.php:82 String found$GLOBALS
