@@ -103,11 +103,24 @@ switch ($op) {
             'origin' => [$af->getOrigin(), $af->getBooking()->id],
         ];
         break;
+    case 'pack':
+        // 0.38.0 S1-4: an onWebgbookingAdminPack event as the controller of the component would send it, answered by the packages installed
+        $_POST = $arg['post'] ?? [];
+        $ev = new E\PackAdminEvent((string) ($arg['pack'] ?? 'studio'), (string) ($arg['mode'] ?? 'submit'), (string) ($arg['view'] ?? 'operators'), new \Joomla\Input\Input(), !empty($arg['readOnly']), (array) ($arg['caps'] ?? []), (array) ($arg['can'] ?? ['create' => true, 'edit' => true, 'state' => true]));
+        try {
+            $ev  = S\Events::adminPack($ev);
+            $out = ['handled' => $ev->isHandled(), 'redirect' => $ev->getRedirect()];
+        } catch (\Throwable $x) {
+            $out = ['exception' => get_class($x), 'code' => $x->getCode()];
+        }
+        break;
     case 'engine':
         $eng = $app->bootPlugin('webgbooking', 'system');
-        $out = isset($arg['id']) ? $eng->{$arg['m']}((int) $arg['id']) : $eng->{$arg['m']}();
+        $out = isset($arg['id']) ? ($arg['m'] === 'adminCancelBooking' ? $eng->adminCancelBooking((int) $arg['id'], \WebG\Plugin\System\Webgbooking\Service\StaffScope::unrestricted()) : $eng->{$arg['m']}((int) $arg['id'])) : $eng->{$arg['m']}();
         break;
     case 'status_changed':
+        // the model is the admin's: it acts for a user (roles with a scope, S1-7), here the super user of the test site
+        $app->loadIdentity(Factory::getContainer()->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserByUsername('admin'));
         $m = new WebG\Component\Webgbooking\Administrator\Model\BookingModel([], new \Joomla\CMS\MVC\Factory\MVCFactory('WebG\Component\Webgbooking'));
         $m->setDatabase(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class));
         $out = ['n' => $m->setStatus($arg['ids'], $arg['status'])];

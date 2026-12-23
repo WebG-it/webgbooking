@@ -83,9 +83,11 @@ def main():
     ap.add_argument('--containers', nargs='+', default=['wgbtest-5-j', 'wgbtest-6-j'])
     ap.add_argument('--sha', default='')
     ap.add_argument('--max-errors', type=int, default=0)
+    ap.add_argument('--max-compat', type=int, default=0, help='compatibility notes allowed (Marco: none, Joomla 6 and ready for 7)')
     a = ap.parse_args()
     zpath = os.path.abspath(a.zip) if a.zip else newest_zip()
-    ver = re.search(r'pkg_webgbooking-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath).group(1)
+    mm = re.search(r'((?:pkg_webgbooking|plg_webgbooking_[a-z]+))-([0-9][0-9A-Za-z.\-]*?)\.zip', zpath)
+    ver = mm.group(2) if mm.group(1) == 'pkg_webgbooking' else mm.group(1) + '-' + mm.group(2)   # also a single paid-package plugin zip (S1-1)
     tmp = tempfile.mkdtemp(prefix='jedcheck_')
     try:
         pkgdir = os.path.join(tmp, 'pkg')
@@ -124,6 +126,14 @@ def main():
             open(rp, 'w', encoding='utf-8', newline='\n').write('\n'.join(lines) + '\n')
             print('J%s (Joomla %s, PHP %s): %d errors, %d warnings, %d compat, %d exceptions -> %s' % (major, jver, php, d['errori'], d['avvisi'], d['compat'], d.get('eccezioni', 0), os.path.relpath(rp, ROOT)))
             worst = max(worst, d['errori'] + d.get('eccezioni', 0))
+            if d['compat'] > a.max_compat:
+                worst = max(worst, 1000 + d['compat'])
+                print('J%s: %d compatibility notes (allowed %d)' % (major, d['compat'], a.max_compat))
+        # fixed gate: nothing marked @deprecated in the sources of Joomla 6 is used (the JED notes only see a few of them)
+        r = subprocess.run([sys.executable, os.path.join(HERE, 'deprecated_scan.py'), '--src', pkgdir, '--container', a.containers[0]], capture_output=True, text=True, env=ENV, encoding='utf-8', errors='replace')
+        print((r.stdout + r.stderr).strip()[-1500:])
+        if r.returncode != 0:
+            worst = max(worst, 2000)
         return 1 if worst > a.max_errors else 0
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

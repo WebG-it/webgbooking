@@ -22,6 +22,7 @@ use WebG\Plugin\System\Webgbooking\Event\AfterRescheduleEvent;
 use WebG\Plugin\System\Webgbooking\Event\AfterStatusChangeEvent;
 use WebG\Plugin\System\Webgbooking\Event\BeforeBookEvent;
 use WebG\Plugin\System\Webgbooking\Event\CandidatesEvent;
+use WebG\Plugin\System\Webgbooking\Event\PackAdminEvent;
 use WebG\Plugin\System\Webgbooking\Event\SlotsFilterEvent;
 use WebG\Plugin\System\Webgbooking\Event\StepListEvent;
 
@@ -76,6 +77,27 @@ final class Events
             Factory::getApplication()->getDispatcher()->dispatch($event->getName(), $event);
         } catch (\Throwable $e) {
             // never the data of a booking: only which event and the class of the exception (its message may carry values of the customer)
+            self::log($event->getName() . ': ' . \get_class($e));
+        }
+
+        return $event;
+    }
+
+    /**
+     * The screens of a package inside the component. Unlike every other event the refusals of the package are NOT swallowed:
+     * a package that says "not allowed" (Joomla's NotAllowed, an HTTP code) reaches the user as it is. Any other failure is logged by
+     * class and the event comes back unanswered (the component then shows "not found"), never the text of the exception.
+     */
+    public static function adminPack(PackAdminEvent $event): PackAdminEvent
+    {
+        if (!self::listening(PackAdminEvent::NAME)) {
+            return $event;
+        }
+        try {
+            Factory::getApplication()->getDispatcher()->dispatch($event->getName(), $event);
+        } catch (\Joomla\CMS\Access\Exception\NotAllowed $e) {
+            throw $e;
+        } catch (\Throwable $e) {
             self::log($event->getName() . ': ' . \get_class($e));
         }
 

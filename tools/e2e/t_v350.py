@@ -90,7 +90,8 @@ check('D3c a link with tracking parameters (utm_*) opens the page', st4 == 200 a
 st4, h4, b4 = direct('/it/prenota/chiamata-30')
 check('D3d a language prefix in front (multilingual sites) is accepted', st4 == 200 and ours(b4), st4)
 st4, h4, b4 = direct('/prenota/chiamata-30/altro')
-check('D3e extra path segments after the slug are not taken over', not ours(b4), st4)
+# 0.38.0 S1-6: /prenota/<service>/<operator> is the link of an operator; an operator that does not exist (or does not take the service) is OUR page not found (404, no booking widget), never another operator
+check('D3e a second segment that is no operator of the service gives the page not found (404), never a booking page', st4 == 404 and 'data-wgb=' not in b4, st4)
 st, h, b = direct('/prenota/non-esiste')
 check('D4 an unknown slug under /prenota is NOT taken over (the site answers its own 404)', not ours(b) and st != 200, (st, ours(b)))
 st, h, b = direct('/index.php?option=com_webgbooking&view=book&event=non-esiste')

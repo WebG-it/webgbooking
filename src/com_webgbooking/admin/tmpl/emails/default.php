@@ -11,6 +11,7 @@
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 
 /** @var \WebG\Component\Webgbooking\Administrator\View\Emails\HtmlView $this */
 $e = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
@@ -36,10 +37,10 @@ $groups = ['customer' => 'COM_WEBGBOOKING_EMG_CUSTOMER', 'guest' => 'COM_WEBGBOO
         <?php foreach ($groups as $g => $gl) : ?>
             <?php $rows = array_filter($this->items, static fn($i) => $i['group'] === $g); ?>
             <?php if (!$rows) { continue; } ?>
-            <h2 class="h4 mt-4"><?php echo Text::_($gl); ?></h2>
+            <h2 class="h4 mt-4"><?php echo htmlspecialchars(LabelHelper::text($gl), ENT_QUOTES, 'UTF-8'); ?></h2>
             <div class="table-responsive">
                 <table class="table table-striped align-middle">
-                    <caption class="visually-hidden"><?php echo Text::_($gl); ?></caption>
+                    <caption class="visually-hidden"><?php echo htmlspecialchars(LabelHelper::text($gl), ENT_QUOTES, 'UTF-8'); ?></caption>
                     <thead>
                         <tr>
                             <th scope="col"><?php echo Text::_('COM_WEBGBOOKING_EM_COL_EMAIL'); ?></th>

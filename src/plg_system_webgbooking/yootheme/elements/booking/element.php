@@ -85,6 +85,11 @@ return [
             'options' => $wgbTypeChoices,
             'default' => '',
         ],
+        'event_operator' => [
+            'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR'),
+            'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR_DESC'),
+            'type' => 'text',
+        ],
         'event_duration' => [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_DURATION_MINUTES'),
             'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_LENGTH_OF_THIS_APPOINTMENT'),
@@ -436,7 +441,7 @@ return [
                 ],
                 [
                     'title' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_EVENT'),
-                    'fields' => ['event_type', 'event_duration', 'event_buffer_before', 'event_buffer_after', 'event_location', 'avail_start', 'avail_end', 'avail_day_1', 'avail_day_2', 'avail_day_3', 'avail_day_4', 'avail_day_5', 'avail_day_6', 'avail_day_0', 'avail_days', 'avail_notice', 'avail_window', 'price_amount', 'price_currency', 'price_label', 'redirect_url'],
+                    'fields' => ['event_type', 'event_operator', 'event_duration', 'event_buffer_before', 'event_buffer_after', 'event_location', 'avail_start', 'avail_end', 'avail_day_1', 'avail_day_2', 'avail_day_3', 'avail_day_4', 'avail_day_5', 'avail_day_6', 'avail_day_0', 'avail_days', 'avail_notice', 'avail_window', 'price_amount', 'price_currency', 'price_label', 'redirect_url'],
                 ],
                 [
                     'title' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_FORM'),

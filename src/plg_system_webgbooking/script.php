@@ -381,6 +381,10 @@ return new class () implements InstallerScriptInterface {
             'service_resource' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('service_id') . ' INT UNSIGNED NOT NULL,' . $n('resource_type') . ' VARCHAR(20) NULL,'
                 . $n('resource_id') . ' INT UNSIGNED NULL,' . $n('qty') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,'
                 . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_service') . ' (' . $n('service_id') . ')',
+            // 0.38.0: every resource a booking uses (a service can ask for several: bookings.resource_id keeps the first); created the same way
+            // on a new install and on every update, from any older version
+            'booking_resource' => $n('booking_id') . ' INT UNSIGNED NOT NULL,' . $n('resource_id') . ' INT UNSIGNED NOT NULL,'
+                . 'PRIMARY KEY (' . $n('booking_id') . ',' . $n('resource_id') . '),KEY ' . $n('idx_resource') . ' (' . $n('resource_id') . ')',
             // minutes are minutes from midnight in the time zone of the location
             'schedules' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('operator_id') . ' INT UNSIGNED NOT NULL,' . $n('weekday') . ' TINYINT UNSIGNED NOT NULL,'
                 . $n('start_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('end_min') . ' SMALLINT UNSIGNED NOT NULL,' . $n('location_id') . ' INT UNSIGNED NULL,' . $n('resource_id') . ' INT UNSIGNED NULL,'
@@ -399,6 +403,23 @@ return new class () implements InstallerScriptInterface {
                 $db->setQuery('CREATE TABLE IF NOT EXISTS ' . $n('#__webgbooking_' . $name) . ' (' . $body . $std)->execute();
             } catch (\Throwable $e) {
                 $problems[] = 'table ' . $name . ': ' . $e->getMessage();
+            }
+        }
+
+        // 0.38.0: the keys the planner reads schedules and exceptions with; a table that exists without them (made by hand, or by a partial run) gets them,
+        // a table that has them is left alone, and no row is touched
+        $keys = [
+            ['schedules', 'idx_operator_day', ['operator_id', 'weekday']],
+            ['exceptions', 'idx_scope', ['scope', 'scope_id', 'date_from', 'date_to']],
+        ];
+        foreach ($keys as [$table, $key, $cols]) {
+            try {
+                $has = $db->setQuery('SHOW INDEX FROM ' . $n('#__webgbooking_' . $table) . ' WHERE ' . $n('Key_name') . ' = ' . $db->quote($key))->loadResult();
+                if (!$has) {
+                    $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_' . $table) . ' ADD KEY ' . $n($key) . ' (' . implode(',', array_map($n, $cols)) . ')')->execute();
+                }
+            } catch (\Throwable $e) {
+                $problems[] = 'index ' . $table . '.' . $key . ': ' . $e->getMessage();
             }
         }
 

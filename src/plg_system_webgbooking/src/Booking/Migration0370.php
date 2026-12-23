@@ -112,10 +112,12 @@ final class Migration0370
         if ($id > 0) {
             return $id;
         }
-        // hours NULL = the opening hours are the Options of the site
+        // hours NULL = the opening hours are the Options of the site; timezone NULL = the zone of the site, read live (a zone written here would be
+        // frozen to the day of the migration and shift the shifts of the operators when the admin corrects the offset of Joomla afterwards; $tz is
+        // kept in the signature for the callers, the window of the site is never converted anyway, see Availability\Windows)
         $db->setQuery(
             'INSERT INTO ' . $db->quoteName($t) . ' (' . implode(',', array_map([$db, 'quoteName'], ['title', 'slug', 'timezone', 'hours', 'state', 'ordering', 'is_default'])) . ') VALUES ('
-            . $db->quote(mb_substr($title, 0, 190)) . ',' . $db->quote(self::freeSlug($db, $t, 'default')) . ',' . $db->quote($tz) . ',NULL,1,0,1)'
+            . $db->quote(mb_substr($title, 0, 190)) . ',' . $db->quote(self::freeSlug($db, $t, 'default')) . ',NULL,NULL,1,0,1)'
         )->execute();
 
         return (int) $db->insertid();

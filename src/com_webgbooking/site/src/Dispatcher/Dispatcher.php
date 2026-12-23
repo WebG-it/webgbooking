@@ -27,7 +27,7 @@ class Dispatcher extends ComponentDispatcher
             $engine = $this->app->bootPlugin('webgbooking', 'system');
             if (method_exists($engine, 'renderDirectPage')) {
                 // answers and ends the request
-                $engine->renderDirectPage((string) $this->input->getString('event', ''));
+                $engine->renderDirectPage((string) $this->app->getInput()->getString('event', ''));
 
                 return;
             }

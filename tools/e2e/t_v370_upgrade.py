@@ -32,7 +32,7 @@ OLDZ = os.environ.get('WGB_E2E_OLDZIP') or os.path.join(ROOT, 'dist', 'pkg_webgb
 _z = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgbooking-*.zip')), key=vkey)
 NEWZ = os.environ.get('WGB_E2E_NEWZIP') or _z[-1]
 
-NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff']
+NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource']
 NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats']
 NEW_SERVICE_COLS = ['kind', 'grid_step', 'any_mode', 'category']
 NEW_INDEXES = ['idx_operator_start', 'idx_resource_start', 'idx_location_start', 'idx_session']
@@ -174,7 +174,7 @@ out = install(NEWZ)
 check('U5 the new package (%s) installs over it' % os.path.basename(NEWZ), 'successfully' in out, out)
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 
-check('U6 the eight new tables exist and `sessions` / `gcal_channels` do not (they belong to later releases)', all(table_exists(t) for t in NEW_TABLES) and not table_exists('sessions') and not table_exists('gcal_channels'), [t for t in NEW_TABLES if not table_exists(t)])
+check('U6 the nine new tables exist (the ninth, booking_resource, is 0.38.0) and `sessions` / `gcal_channels` do not (they belong to later releases)', all(table_exists(t) for t in NEW_TABLES) and not table_exists('sessions') and not table_exists('gcal_channels'), [t for t in NEW_TABLES if not table_exists(t)])
 check('U7 the thirteen new columns of the bookings, the four of the event types and the four indexes exist',
       set(NEW_BOOKING_COLS) <= set(cols_of('bookings')) and set(NEW_SERVICE_COLS) <= set(cols_of('eventtypes')) and all(sql("SHOW INDEX FROM joom_webgbooking_bookings WHERE Key_name='%s'" % ix) for ix in NEW_INDEXES),
       (set(NEW_BOOKING_COLS) - set(cols_of('bookings')), set(NEW_SERVICE_COLS) - set(cols_of('eventtypes'))))
@@ -189,7 +189,8 @@ check('U12 the kv store lost nothing and gained only the register migr:0370', se
 # the defaults
 loc = sql('SELECT title, slug, timezone, IFNULL(hours,"NULL"), state, is_default FROM joom_webgbooking_locations').split('\n')
 opr = sql('SELECT title, user_id IS NULL, use_site_hours, google_write_calendar IS NULL, google_read_calendars IS NULL, state, is_default FROM joom_webgbooking_operators').split('\n')
-check('U13 ONE default location: title = name of the site, hours NULL (= the Options), site time zone, active', loc == ['%s\tdefault\tEurope/Rome\tNULL\t1\t1' % SITE], loc)
+# 0.38.0 (S1-12b): the zone of the default place is NULL = the zone of the site, read live (a zone written at migration time would be frozen)
+check('U13 ONE default location: title = name of the site, hours NULL (= the Options), time zone NULL (= the site, read live), active', loc == ['%s\tdefault\tNULL\tNULL\t1\t1' % SITE], loc)
 check('U14 ONE default operator: title = the host option, follows the hours of the site, calendars NULL (= the Google row), active', opr == ['%s\t1\t1\t1\t1\t1\t1' % HOST], opr)
 check('U15 no row in service_operator, service_resource, schedules, exceptions, staff, resources (the engine must give the slots of today)', all(sql('SELECT COUNT(*) FROM joom_webgbooking_%s' % t) == '0' for t in ('service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'resources')), '')
 

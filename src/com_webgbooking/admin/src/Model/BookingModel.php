@@ -13,6 +13,7 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Plugin\PluginHelper;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
  * Single-booking operations for the admin: read one, change status, delete.
@@ -30,14 +31,43 @@ class BookingModel extends BaseDatabaseModel
         }
 
         $db = $this->getDatabase();
+        $q  = $db->getQuery(true)
+            ->select('*')
+            ->from($db->quoteName('#__webgbooking_bookings'))
+            ->where($db->quoteName('id') . ' = :id')
+            ->bind(':id', $id, \Joomla\Database\ParameterType::INTEGER);
+        // roles with a scope (S1-7): a booking out of the scope does not exist for the user (the same answer as a number that is not a booking)
+        $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        if ($scope !== null) {
+            $q->where($scope);
+        }
 
-        return $db->setQuery(
-            $db->getQuery(true)
-                ->select('*')
-                ->from($db->quoteName('#__webgbooking_bookings'))
-                ->where($db->quoteName('id') . ' = :id')
-                ->bind(':id', $id, \Joomla\Database\ParameterType::INTEGER)
-        )->loadObject() ?: null;
+        return $db->setQuery($q)->loadObject() ?: null;
+    }
+
+    /**
+     * Of these ids, the ones the user may CHANGE (S1-7: level edit and ACL booking.edit; everything for a user with no role). Every action on
+     * bookings of this model starts here, so a number sent by hand for somebody else's booking is dropped before anything is touched.
+     *
+     * @param   int[]  $ids
+     * @return  int[]
+     */
+    private function editable(array $ids): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        if (!$ids) {
+            return [];
+        }
+        $db    = $this->getDatabase();
+        $scope = StaffScope::condition(StaffScope::forEdit($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        if ($scope === null) {
+            return $ids;
+        }
+
+        return array_map('intval', $db->setQuery(
+            $db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__webgbooking_bookings'))
+                ->whereIn($db->quoteName('id'), $ids)->where($scope)
+        )->loadColumn() ?: []);
     }
 
     /** Outcome of the last deleteItems() call (Google events removed with the rows). */
@@ -54,7 +84,7 @@ class BookingModel extends BaseDatabaseModel
      */
     public function cancelBookings(array $ids): int
     {
-        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        $ids = $this->editable($ids);
         $this->cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'refund' => 0, 'engine' => true];
 
         if (!$ids) {
@@ -79,8 +109,10 @@ class BookingModel extends BaseDatabaseModel
             return $this->writeStatus($ids, 'cancelled');
         }
 
+        // S1-12: the engine takes the scope of the user (level edit) and checks it on every booking again
+        $scope = StaffScope::forEdit($this->getDatabase(), Factory::getApplication()->getIdentity());
         foreach ($ids as $id) {
-            $r = $engine->adminCancelBooking($id);
+            $r = $engine->adminCancelBooking($id, $scope);
 
             if (($r['status'] ?? '') === 'already') {
                 $this->cancelReport['already']++;
@@ -115,7 +147,7 @@ class BookingModel extends BaseDatabaseModel
      */
     public function setStatus(array $ids, string $status): int
     {
-        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        $ids = $this->editable($ids);
 
         if (!$ids || !\in_array($status, self::STATUSES, true)) {
             return 0;
@@ -134,6 +166,9 @@ class BookingModel extends BaseDatabaseModel
      */
     public function confirmAndNotify(int $id): array
     {
+        if (!$this->editable([$id])) {
+            return ['status' => 'missing', 'mail' => false];
+        }
         try {
             if (PluginHelper::isEnabled('system', 'webgbooking')) {
                 $engine = Factory::getApplication()->bootPlugin('webgbooking', 'system');
@@ -191,7 +226,7 @@ class BookingModel extends BaseDatabaseModel
      */
     public function deleteItems(array $ids): int
     {
-        $ids = array_values(array_filter(array_map('intval', $ids), static fn($i) => $i > 0));
+        $ids = $this->editable($ids);
         $this->deleteReport = ['google_ok' => 0, 'google_fail' => 0, 'engine' => true];
 
         if (!$ids) {

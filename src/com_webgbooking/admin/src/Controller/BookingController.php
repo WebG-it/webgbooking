@@ -13,6 +13,7 @@ namespace WebG\Component\Webgbooking\Administrator\Controller;
 use Joomla\CMS\Access\Exception\NotAllowed;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
 
@@ -46,9 +47,9 @@ class BookingController extends BaseController
         try {
             $r = $id > 0 ? $this->getModel('Booking')->confirmAndNotify($id) : ['status' => 'missing', 'mail' => false];
             if (($r['status'] ?? '') === 'ok' && ($r['mail'] ?? null) === 'off') {
-                $this->setMessage(Text::_('COM_WEBGBOOKING_CONFIRMNOTIFY_OFF'), 'message');
+                $this->setMessage(LabelHelper::text('COM_WEBGBOOKING_CONFIRMNOTIFY_OFF'), 'message');
             } elseif (($r['status'] ?? '') === 'ok') {
-                $this->setMessage(Text::_(!empty($r['mail']) ? 'COM_WEBGBOOKING_CONFIRMNOTIFY_OK' : 'COM_WEBGBOOKING_CONFIRMNOTIFY_MAILFAIL'), !empty($r['mail']) ? 'message' : 'warning');
+                $this->setMessage(LabelHelper::text(!empty($r['mail']) ? 'COM_WEBGBOOKING_CONFIRMNOTIFY_OK' : 'COM_WEBGBOOKING_CONFIRMNOTIFY_MAILFAIL'), !empty($r['mail']) ? 'message' : 'warning');
             } elseif (($r['status'] ?? '') === 'already' || ($r['status'] ?? '') === 'missing') {
                 $this->setMessage(Text::_('COM_WEBGBOOKING_CONFIRMNOTIFY_ALREADY'), 'warning');
             } else {
@@ -174,7 +175,7 @@ class BookingController extends BaseController
     /** Selected row ids from the list checkboxes (cid[]) or a single id. */
     private function cid(): array
     {
-        $input = $this->input;
+        $input = $this->app->getInput();
         $cid   = (array) $input->get('cid', [], 'array');
 
         if (!$cid && $input->getInt('id', 0) > 0) {

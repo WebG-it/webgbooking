@@ -24,6 +24,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
+use WebG\Plugin\System\Webgbooking\Service\Labels;
 
 final class EmailTemplates
 {
@@ -118,7 +119,7 @@ final class EmailTemplates
     public static function defaults(string $key, ?string $tag = null): array
     {
         $lang = $tag !== null ? self::language($tag) : null;
-        $get  = static fn(string $k): string => $lang ? $lang->_(self::P . $k) : Text::_(self::P . $k);
+        $get  = static fn(string $k): string => Labels::fill($lang ? $lang->_(self::P . $k) : Text::_(self::P . $k));
         $up   = strtoupper($key);
         $out  = [];
         foreach (self::fields($key) as $f) {

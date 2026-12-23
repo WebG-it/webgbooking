@@ -48,6 +48,97 @@ final class Planner
         self::$defaultOp      = null;
         self::$defaultLoc     = null;
         self::$hours          = null;
+        self::$exMonth        = [];
+        self::$tables         = [];
+    }
+
+    /** Tables looked up already (cached per request). @var array<string,bool> */
+    private static array $tables = [];
+
+    /**
+     * Does this table exist? (the booking_resource table of 0.38.0 may be missing if its migration failed: then the old behaviour, no error).
+     * A probe that fails for any other reason than "no such table" answers false for this call but is NOT remembered: a passing error of the
+     * database must not stay as "the table is not there" for the rest of the request.
+     */
+    public static function hasTable(DatabaseInterface $db, string $table): bool
+    {
+        return self::tableState($db, $table) === 'yes';
+    }
+
+    /**
+     * Three answers, because "it is not there" and "I could not tell" are not the same (S1-12, sentinella 22-12): `yes`, `no` (the server says the
+     * table does not exist: error 1146, or the usual words) and `error` (any other failure of the probe). Only yes and no are cached.
+     *
+     * @return  string  yes | no | error
+     */
+    public static function tableState(DatabaseInterface $db, string $table): string
+    {
+        if (isset(self::$tables[$table])) {
+            return self::$tables[$table] ? 'yes' : 'no';
+        }
+        try {
+            $db->setQuery('SELECT 1 FROM ' . $db->quoteName($table) . ' LIMIT 1')->loadResult();
+            self::$tables[$table] = true;
+
+            return 'yes';
+        } catch (\Throwable $e) {
+            if ((int) $e->getCode() === 1146 || preg_match('/\b1146\b|doesn\'t exist|does not exist|no such table/i', $e->getMessage())) {
+                self::$tables[$table] = false;
+
+                return 'no';
+            }
+
+            return 'error';
+        }
+    }
+
+    /**
+     * Every resource a stored booking uses: the one in bookings.resource_id (the first) and the ones in the link table
+     * `#__webgbooking_booking_resource` (0.38.0: a service can ask for several). The first comes first, the others by id.
+     *
+     * @return  list<int>
+     */
+    public static function bookingResources(DatabaseInterface $db, object $row): array
+    {
+        $first = (int) ($row->resource_id ?? 0);
+        $ids   = $first > 0 ? [$first] : [];
+        $bid   = (int) ($row->id ?? 0);
+        if ($bid > 0 && self::hasTable($db, '#__webgbooking_booking_resource')) {
+            try {
+                $more = $db->setQuery('SELECT ' . $db->quoteName('resource_id') . ' FROM ' . $db->quoteName('#__webgbooking_booking_resource') . ' WHERE ' . $db->quoteName('booking_id') . ' = ' . $bid . ' ORDER BY ' . $db->quoteName('resource_id'))->loadColumn() ?: [];
+                foreach ($more as $m) {
+                    if ((int) $m > 0 && !\in_array((int) $m, $ids, true)) {
+                        $ids[] = (int) $m;
+                    }
+                }
+            } catch (\Throwable $e) {
+            }
+        }
+
+        return $ids;
+    }
+
+    /**
+     * Write every resource a new booking uses in the link table (the first one also stays in bookings.resource_id). Run it under the
+     * locks, right after the booking is inserted. Without the table nothing is written and nothing fails: the booking then holds its first
+     * resource alone, as in 0.37.0.
+     *
+     * @param  list<int>  $resourceIds
+     */
+    public static function linkResources(DatabaseInterface $db, int $bookingId, array $resourceIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $resourceIds), static fn($i) => $i > 0)));
+        if ($bookingId <= 0 || !$ids || !self::hasTable($db, '#__webgbooking_booking_resource')) {
+            return;
+        }
+        try {
+            $vals = [];
+            foreach ($ids as $i) {
+                $vals[] = '(' . $bookingId . ',' . $i . ')';
+            }
+            $db->setQuery('INSERT IGNORE INTO ' . $db->quoteName('#__webgbooking_booking_resource') . ' (' . $db->quoteName('booking_id') . ',' . $db->quoteName('resource_id') . ') VALUES ' . implode(',', $vals))->execute();
+        } catch (\Throwable $e) {
+        }
     }
 
     /** Does the bookings table have this column (so the planner can write it)? */
@@ -111,7 +202,7 @@ final class Planner
                 $out = [$def];
                 if ($serviceId > 0 && self::structureOn()) {
                     $rows = $db->setQuery(
-                        'SELECT o.* FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
+                        'SELECT o.*, so.' . $db->quoteName('duration') . ' AS so_duration, so.' . $db->quoteName('buffer_before') . ' AS so_buffer_before, so.' . $db->quoteName('buffer_after') . ' AS so_buffer_after, so.' . $db->quoteName('price_amount') . ' AS so_price_amount, so.' . $db->quoteName('price_currency') . ' AS so_price_currency FROM ' . $db->quoteName('#__webgbooking_service_operator', 'so')
                         . ' JOIN ' . $db->quoteName('#__webgbooking_operators', 'o') . ' ON o.' . $db->quoteName('id') . ' = so.' . $db->quoteName('operator_id')
                         . ' WHERE so.' . $db->quoteName('service_id') . ' = ' . $serviceId . ' AND so.' . $db->quoteName('visible') . ' = 1 AND o.' . $db->quoteName('state') . ' = 1'
                         . ' ORDER BY so.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('ordering') . ', o.' . $db->quoteName('id')
@@ -126,6 +217,50 @@ final class Planner
         }
 
         return self::$operatorCache[$serviceId] = $out;
+    }
+
+    /**
+     * The operators a visitor may choose for a service, for the page: id, slug, title, and what the operator changes for the service
+     * (minutes, price as cents with its currency). Empty unless two or more operators take the service (one operator = nothing to choose).
+     * Read from the database on the server; the page only shows it, the booking recomputes everything from the operator id.
+     *
+     * @return  list<array{id:int,slug:string,title:string,dur?:int,price?:array{amt:int,cur:?string}}>
+     */
+    public static function publicOperators(DatabaseInterface $db, int $serviceId): array
+    {
+        $rows = self::operators($db, $serviceId);
+        if ($serviceId <= 0 || \count($rows) < 2) {
+            return [];
+        }
+        $out = [];
+        foreach ($rows as $o) {
+            $row = ['id' => (int) $o->id, 'slug' => (string) ($o->slug ?? ''), 'title' => mb_substr((string) ($o->title ?? ''), 0, 120)];
+            $ov  = self::overrideOf($o);
+            if (!empty($ov['price']['invalid'])) {
+                continue; // a price that cannot be read: the booking would be refused, so the operator is not offered
+            }
+            if (isset($ov['dur'])) {
+                $row['dur'] = (int) $ov['dur'];
+            }
+            if (isset($ov['price']['amt'])) {
+                $row['price'] = ['amt' => (int) $ov['price']['amt'], 'cur' => $ov['price']['cur'] ?? null];
+            }
+            $out[] = $row;
+        }
+
+        return \count($out) < 2 ? [] : $out;
+    }
+
+    /** The id of the operator with this slug among those who take the service (0 = none: the link is refused). */
+    public static function operatorIdBySlug(DatabaseInterface $db, int $serviceId, string $slug): int
+    {
+        foreach (self::publicOperators($db, $serviceId) as $o) {
+            if ($o['slug'] !== '' && strcasecmp($o['slug'], $slug) === 0) {
+                return $o['id'];
+            }
+        }
+
+        return 0;
     }
 
     /**
@@ -151,7 +286,7 @@ final class Planner
      * single Google row). One candidate keeps the key "site" (the key the packages have always seen); several are "op:<id>".
      *
      * @param   list<object>  $operators
-     * @return  list<array{id:int,key:string,cal:?array}>
+     * @return  list<array{id:int,key:string,cal:?array,ov?:array}>  "ov" is only there when the operator has an override for the service (see overrideOf)
      */
     public static function candidates(array $operators): array
     {
@@ -161,10 +296,58 @@ final class Planner
         $solo = \count($operators) === 1;
         $out  = [];
         foreach ($operators as $o) {
-            $out[] = ['id' => (int) $o->id, 'key' => $solo ? 'site' : 'op:' . (int) $o->id, 'cal' => self::readCalendars($o)];
+            $c  = ['id' => (int) $o->id, 'key' => $solo ? 'site' : 'op:' . (int) $o->id, 'cal' => self::readCalendars($o)];
+            $ov = self::overrideOf($o);
+            if ($ov !== null) {
+                $c['ov'] = $ov;
+            }
+            $out[] = $c;
         }
 
         return $out;
+    }
+
+    /**
+     * What one operator changes for one service (the row of service_operator; empty or unreadable = the value of the service, absent in the
+     * result = nothing changed): "dur" minutes (5..480), "bb" and "ba" buffers in minutes (0..240), "price" = ['amt' => cents, 'cur' => ?string]
+     * (amt 0 = free for this operator, cur null = the currency of the service) or ['invalid' => true] when the text cannot be read as an amount
+     * or the currency is not supported (a price nobody can read is never sold for free: the booking is refused). Read only from the database
+     * on the server, never from the request.
+     *
+     * @return  array{dur?:int,bb?:int,ba?:int,price?:array}|null
+     */
+    public static function overrideOf(object $o): ?array
+    {
+        $num = static function ($v, int $lo, int $hi): ?int {
+            $v = trim((string) ($v ?? ''));
+
+            return ($v !== '' && is_numeric($v) && (int) $v >= $lo) ? max($lo, min($hi, (int) $v)) : null;
+        };
+        $out = [];
+        $d   = $num($o->so_duration ?? null, 1, 480);
+        if ($d !== null) {
+            $out['dur'] = max(5, $d);
+        }
+        $b = $num($o->so_buffer_before ?? null, 0, 240);
+        if ($b !== null) {
+            $out['bb'] = $b;
+        }
+        $a = $num($o->so_buffer_after ?? null, 0, 240);
+        if ($a !== null) {
+            $out['ba'] = $a;
+        }
+        $raw = trim((string) ($o->so_price_amount ?? ''));
+        if ($raw !== '') {
+            $amt = \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::parseAmountStrict($raw);
+            $cur = strtoupper(trim((string) ($o->so_price_currency ?? '')));
+            if ($amt === null || ($cur !== '' && !\in_array($cur, \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::CURRENCIES, true))) {
+                $out['price'] = ['invalid' => true];
+            } else {
+                $out['price'] = ['amt' => (int) $amt, 'cur' => $cur !== '' ? $cur : null];
+            }
+        }
+
+        return $out ?: null;
     }
 
     /** The calendars an operator reads for busy times: its own list, or null for "those of the Google row". */
@@ -277,8 +460,12 @@ final class Planner
             ->where($db->quoteName('booking_date') . ' >= ' . $db->quote($lo))
             ->where($db->quoteName('booking_date') . ' <= ' . $db->quote($hi));
         if ($resourceId > 0) {
-            // a resource is used only by the bookings that name it
-            $q->where($db->quoteName('resource_id') . ' = ' . $resourceId);
+            // a resource is used by the bookings that name it in resource_id (the first) or in the link table (all of them, 0.38.0)
+            $named = $db->quoteName('resource_id') . ' = ' . $resourceId;
+            if (self::hasTable($db, '#__webgbooking_booking_resource')) {
+                $named .= ' OR ' . $db->quoteName('id') . ' IN (SELECT ' . $db->quoteName('booking_id') . ' FROM ' . $db->quoteName('#__webgbooking_booking_resource') . ' WHERE ' . $db->quoteName('resource_id') . ' = ' . $resourceId . ')';
+            }
+            $q->where('(' . $named . ')');
         } elseif ($operatorId > 0 && self::hasColumn($db, 'operator_id')) {
             $q->where('(' . $db->quoteName('operator_id') . ' = ' . $operatorId . ' OR ' . $db->quoteName('operator_id') . ' IS NULL)');
         }
@@ -290,18 +477,29 @@ final class Planner
     // Working windows of an operator or a resource (schedules and exceptions), and the resources a service asks for
     // ------------------------------------------------------------------------------------------------
 
-    /** All schedules and exceptions, read once per request (the tables are small). @var array{s:array,e:array}|null */
+    /** All schedules and the places, read once per request (the tables are small). @var array{s:array,l:array}|null */
     private static ?array $hours = null;
+
+    /** The exceptions that touch a calendar month, one read per month asked for (never the whole table). @var array<string,list<object>> by 'Y-m' */
+    private static array $exMonth = [];
 
     private static function loadHours(DatabaseInterface $db): array
     {
         if (self::$hours === null) {
-            self::$hours = ['s' => [], 'e' => []];
+            self::$hours = ['s' => [], 'l' => []];
             try {
-                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules'))->loadObjectList() ?: [] as $r) {
+                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [] as $r) {
                     self::$hours['s'][(int) $r->operator_id][] = $r;
                 }
-                self::$hours['e'] = $db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_exceptions'))->loadObjectList() ?: [];
+                try {
+                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ', ' . $db->quoteName('timezone') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
+                } catch (\Throwable $e) {
+                    // a table without the timezone column: the hours alone, every place follows the zone of the site
+                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
+                }
+                foreach ($locs as $l) {
+                    self::$hours['l'][(int) $l->id] = ['hours' => Windows::parseLocationHours($l->hours), 'tz' => isset($l->timezone) && Windows::zone($l->timezone) !== null ? trim((string) $l->timezone) : null];
+                }
             } catch (\Throwable $e) {
             }
         }
@@ -310,85 +508,89 @@ final class Planner
     }
 
     /**
-     * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2). The base is the hours of the site (the
-     * event's own hours and days) for the default operator, for an operator who follows the site (use_site_hours = 1), for a resource and
-     * when nothing is configured: on a working day that is one window, otherwise none. An operator with his own hours has exactly the
-     * rows of his schedule that are valid on that date and weekday (several rows = shifts and pauses). The exceptions then win, in this
-     * order: closed removes a stretch (or the day), open adds one. Scopes: the whole site, the place, this operator, this resource.
-     * With the tables empty the result is the single window of the site, which is what the plugin always did.
+     * The exceptions that can matter on one day: the rows whose dates reach into the calendar month of that day, one day more on each side (the
+     * zone of a place can move a stretch to the next or the previous day). One read per month asked for, with the dates as bound values, so a long
+     * history of closed days is never read to answer one day. A row that is not a date range is not returned by the query and Windows skips it anyway.
      *
-     * @param   int[]  $siteDays  working weekdays of the site (0 = Sunday)
-     * @return  list<array{0:int,1:int}>
+     * @return  list<object>
      */
-    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays): array
+    private static function exceptionsFor(DatabaseInterface $db, string $date): array
     {
-        $w   = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
-        $h   = self::loadHours($db);
-        $own = false;
-        $win = [];
-        if ($operatorId > 0 && $resourceId <= 0) {
-            $op = self::operatorById($db, $operatorId);
-            if ($op !== null && empty($op->is_default) && empty($op->use_site_hours)) {
-                $own = true;
-                foreach ($h['s'][$operatorId] ?? [] as $r) {
-                    if ((int) $r->weekday === $w && ($r->valid_from === null || $r->valid_from <= $date) && ($r->valid_to === null || $r->valid_to >= $date) && (int) $r->end_min > (int) $r->start_min) {
-                        $win[] = [(int) $r->start_min, (int) $r->end_min];
-                    }
-                }
-            }
+        if (!preg_match('/^(\d{4})-(\d{2})-\d{2}$/', $date, $m)) {
+            return [];
         }
-        if (!$own && \in_array($w, $siteDays, true)) {
-            $win = [[$siteStart, $siteEnd]];
-        }
-        foreach ($h['e'] as $x) {
-            if ($x->date_from > $date || $x->date_to < $date) {
-                continue;
-            }
-            $hit = match ((string) $x->scope) {
-                'site'     => true,
-                'location' => $locationId > 0 && (int) $x->scope_id === $locationId,
-                'operator' => $operatorId > 0 && $resourceId <= 0 && (int) $x->scope_id === $operatorId,
-                'resource' => $resourceId > 0 && (int) $x->scope_id === $resourceId,
-                default    => false,
-            };
-            if (!$hit) {
-                continue;
-            }
-            $s = $x->start_min === null ? 0 : (int) $x->start_min;
-            $e = $x->end_min === null ? 1440 : (int) $x->end_min;
-            if ($e <= $s) {
-                continue;
-            }
-            if ((string) $x->kind === 'open') {
-                $win[] = [$x->start_min === null ? $siteStart : $s, $x->end_min === null ? $siteEnd : $e];
-            } else {
-                $cut = [];
-                foreach ($win as [$a, $b]) {
-                    if ($e <= $a || $s >= $b) {
-                        $cut[] = [$a, $b];
-                        continue;
-                    }
-                    if ($s > $a) {
-                        $cut[] = [$a, $s];
-                    }
-                    if ($e < $b) {
-                        $cut[] = [$e, $b];
-                    }
-                }
-                $win = $cut;
-            }
-        }
-        usort($win, static fn($a, $b) => $a[0] <=> $b[0]);
-        $merged = [];
-        foreach ($win as $x) {
-            if ($merged && $x[0] <= $merged[\count($merged) - 1][1]) {
-                $merged[\count($merged) - 1][1] = max($merged[\count($merged) - 1][1], $x[1]);
-            } else {
-                $merged[] = $x;
+        $key = $m[1] . '-' . $m[2];
+        if (!isset(self::$exMonth[$key])) {
+            self::$exMonth[$key] = [];
+
+            try {
+                $first = new \DateTimeImmutable($key . '-01', new \DateTimeZone('UTC'));
+                $from  = $first->modify('-1 day')->format('Y-m-d');
+                $to    = $first->modify('last day of this month')->modify('+1 day')->format('Y-m-d');
+                $q     = $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_exceptions'))
+                    ->where($db->quoteName('date_from') . ' <= :to')->where($db->quoteName('date_to') . ' >= :from')->order($db->quoteName('id'))
+                    ->bind(':to', $to)->bind(':from', $from);
+                self::$exMonth[$key] = $db->setQuery($q)->loadObjectList() ?: [];
+            } catch (\Throwable $e) {
             }
         }
 
-        return $merged;
+        return self::$exMonth[$key];
+    }
+
+    /**
+     * The opening hours of a location (`#__webgbooking_locations.hours`), a JSON week: {"0":[[startMin,endMin],...],...,"6":[...]} with the
+     * weekday as key (0 = Sunday), minutes from midnight in the time zone of the site, a day that is missing or has an empty list = closed.
+     * null (the column is NULL) or anything that is not a week of that shape (broken JSON, a list, an empty object) = no opening hours of its
+     * own: the location follows the site and does not limit anybody. Pairs that are not two integers 0..1440 with start before end are dropped.
+     *
+     * @return  array<int,list<array{0:int,1:int}>>|null  by weekday, null = no hours of its own
+     */
+    public static function parseLocationHours($json): ?array
+    {
+        return Windows::parseLocationHours($json);
+    }
+
+    /**
+     * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2); the arithmetic is {@see Windows::forDay()},
+     * this reads what it needs. The base is the hours of the site (the service's own hours and days) for an operator
+     * who follows the site (use_site_hours = 1; the first operator too until he has hours of his own), for a resource and when nothing is configured: on a working day that is one window, otherwise
+     * none. An operator with his own hours has exactly the rows of his schedule that are valid on that date and weekday (several rows = shifts and
+     * pauses), each cut to the opening hours of its place when that place has hours of its own (`locations.hours`; a place with NULL hours limits
+     * nobody, so an operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in the order
+     * site, place, operator, resource: closed removes a stretch (or the day), open adds one. A place-wide exception applies to the place of each shift,
+     * and the minutes of a place with a time zone of its own are turned into the clock of the site. With the tables empty the result is the single
+     * window of the site, which is what the plugin always did.
+     *
+     * @param   int[]                $siteDays  working weekdays of the site (0 = Sunday)
+     * @param   \DateTimeZone|null   $siteTz    zone of the site, for the places that have a zone of their own (null = no conversion)
+     * @return  list<array{0:int,1:int}>
+     */
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null): array
+    {
+        $h   = self::loadHours($db);
+        $own = false;
+        if ($operatorId > 0 && $resourceId <= 0) {
+            $op  = self::operatorById($db, $operatorId);
+            // 0.38.0 (S1-13): the first operator (is_default) follows the site until he has hours of his own: he is "own" only when he asked for
+            // them (use_site_hours = 0) AND has at least one row; without rows he follows the site, so nothing changes from 0.37.0. The others as before.
+            $own = $op !== null && empty($op->use_site_hours) && (empty($op->is_default) || !empty($h['s'][$operatorId]));
+        }
+
+        return Windows::forDay([
+            'day'               => $date,
+            'operatorId'        => $operatorId,
+            'resourceId'        => $resourceId,
+            'locationId'        => $locationId,
+            'defaultLocationId' => self::defaultLocationId($db),
+            'siteStart'         => $siteStart,
+            'siteEnd'           => $siteEnd,
+            'siteDays'          => $siteDays,
+            'own'               => $own,
+            'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
+            'locations'         => $h['l'],
+            'exceptions'        => self::exceptionsFor($db, $date),
+        ], $siteTz);
     }
 
     /** One operator by id (cached). */
@@ -498,21 +700,23 @@ final class Planner
     }
 
     /**
-     * The lock names a booking needs: its operator and its resource, for the day. Sorted, so two bookings that need the same two keys
+     * The lock names a booking needs: its operator and all its resources (an id or a list of ids), for the day. Sorted, so two bookings that need the same two keys
      * always take them in the same order and can never wait for each other. $salt keeps the names apart between sites on one server.
      *
      * @return  list<string>
      */
-    public static function lockNames(string $salt, string $date, int $operatorId, int $resourceId = 0): array
+    public static function lockNames(string $salt, string $date, int $operatorId, int|array $resourceId = 0): array
     {
         $keys = [];
         // no operator table: the key of "the site", which is one lock per day as before
         $keys[] = self::lockKey('op', max(0, $operatorId), $date);
-        if ($resourceId > 0) {
-            $keys[] = self::lockKey('res', $resourceId, $date);
+        // one resource (the old call) or the list of all the resources of the booking: one lock each
+        foreach (array_unique(array_map('intval', (array) $resourceId)) as $rid) {
+            if ($rid > 0) {
+                $keys[] = self::lockKey('res', $rid, $date);
+            }
         }
         sort($keys, SORT_STRING);
-
         return array_map(static fn($k) => 'wgb:' . substr(md5($salt . '|' . $k), 0, 24), $keys);
     }
 

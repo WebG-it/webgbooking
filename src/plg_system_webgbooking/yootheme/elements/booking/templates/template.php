@@ -31,6 +31,15 @@ if ($etypeId > 0) {
         $wopts['unavailable'] = true;
     }
     $wopts['etype'] = $etypeId;
+    // fixed filter: an operator of this service (by its slug); one who does not take the service pins nothing and the visitor sees the usual choice
+    $opSlug = strtolower(trim((string) ($props['event_operator'] ?? '')));
+    if ($opSlug !== '' && preg_match('/^[a-z0-9-]{1,120}$/', $opSlug)) {
+        try {
+            $wopts['operator'] = \WebG\Plugin\System\Webgbooking\Availability\Planner::operatorIdBySlug(\Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $etypeId, $opSlug);
+        } catch (\Throwable $e) {
+            unset($wopts['operator']);
+        }
+    }
 }
 $w         = WidgetConfig::build($props, $wopts);
 $cardClass = $w['cardClass'];

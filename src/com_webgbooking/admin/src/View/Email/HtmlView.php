@@ -28,8 +28,8 @@ class HtmlView extends BaseHtmlView
     public function display($tpl = null)
     {
         $app    = Factory::getApplication();
-        $key    = preg_replace('/[^a-z_]/', '', (string) $app->input->getString('key', ''));
-        $tag    = preg_replace('/[^A-Za-z-]/', '', (string) $app->input->getString('lang', ''));
+        $key    = preg_replace('/[^a-z_]/', '', (string) $app->getInput()->getString('key', ''));
+        $tag    = preg_replace('/[^A-Za-z-]/', '', (string) $app->getInput()->getString('lang', ''));
         $engine = EmailEngine::get();
         $this->languages = $engine ? $engine->emailLanguages() : [];
         if (!\in_array($tag, $this->languages, true)) {
@@ -45,7 +45,7 @@ class HtmlView extends BaseHtmlView
         ToolbarHelper::title(Text::_('COM_WEBGBOOKING_EM_TITLE') . ($this->data ? ': ' . $this->data['name'] : ''), 'envelope');
         if ($this->canEdit && $this->data) {
             ToolbarHelper::apply('email.save', 'JTOOLBAR_APPLY');
-            ToolbarHelper::custom('email.restore', 'undo', '', 'COM_WEBGBOOKING_EM_RESTORE', false);
+            $this->getDocument()->getToolbar()->standardButton('undo', 'COM_WEBGBOOKING_EM_RESTORE', 'email.restore')->listCheck(false);
         }
         ToolbarHelper::cancel('email.cancel', 'JTOOLBAR_CLOSE');
 

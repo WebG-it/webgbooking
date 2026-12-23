@@ -409,11 +409,66 @@ final class WidgetConfig
         ];
         // The steps of the flow: the packages may add, remove or reorder them. Without a change the configuration is
         // exactly what it always was (no "steps" key), so nothing visible moves.
-        $steps = Events::stepList([
+        // The operator of the service: a link of one operator pins it (no step), otherwise the visitor chooses (or "any"). Only when two or more
+        // operators take the service: with one (or without the Studio package) the page has no such step and books with the first free one.
+        $pin      = (int) ($opts['operator'] ?? 0);
+        $operList = [];
+        if ($etype > 0) {
+            try {
+                $operList = \WebG\Plugin\System\Webgbooking\Availability\Planner::publicOperators(\Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $etype);
+            } catch (\Throwable $e) {
+                $operList = [];
+            }
+        }
+        if ($pin > 0) {
+            $cfg['operator'] = $pin;
+        }
+        // What each operator really charges, written as the price of the page is (the same words, the same currency sign): the override of the operator,
+        // else the price of the service, else nothing to pay. The page shows it before the visitor pays; the booking never trusts it (the server computes the
+        // price again from the operator it assigns). "Any operator" is offered only when every operator charges the same: otherwise the visitor could not
+        // know the price before the operator is known.
+        $svcAmt = ($priceCfg && empty($priceCfg['invalid'])) ? (int) $priceCfg['amt'] : 0;
+        $svcCur = ($priceCfg && empty($priceCfg['invalid'])) ? (string) $priceCfg['cur'] : 'EUR';
+        $texts  = [];
+        foreach ($operList as $i => $o) {
+            $amt = isset($o['price']['amt']) ? (int) $o['price']['amt'] : $svcAmt;
+            $cur = strtoupper((string) ($o['price']['cur'] ?? $svcCur));
+            $txt = $amt > 0 ? Webgbooking::formatAmount($amt, $cur, $locale) : '';
+            $texts[]                 = $txt;
+            $operList[$i]['ptext']   = $txt;
+            unset($operList[$i]['price']);
+        }
+        $anyOk = \count(array_unique($texts)) <= 1;
+        $cfg['hold'] = max(30, min(1440, (int) $pp->get('stripe_hold_minutes', 30)));
+        $cfg['labels']['stepOperator'] = Text::_('PLG_SYSTEM_WEBGBOOKING_STEP_OPERATOR');
+        $cfg['labels']['anyOperator']  = Text::_('PLG_SYSTEM_WEBGBOOKING_ANY_OPERATOR');
+        $cfg['labels']['changeOperator'] = Text::_('PLG_SYSTEM_WEBGBOOKING_CHANGE_OPERATOR');
+        $base = [
             ['id' => 'day', 'label' => $cfg['labels']['stepDay']],
             ['id' => 'time', 'label' => $cfg['labels']['stepTime']],
             ['id' => 'details', 'label' => $cfg['labels']['stepDetails']],
-        ]);
+        ];
+        $ask = $operList && $pin === 0;
+        if ($ask) {
+            array_unshift($base, ['id' => 'operator', 'label' => $cfg['labels']['stepOperator']]);
+        }
+        $steps = Events::stepList($base);
+        if ($steps === null && $ask) {
+            $steps = $base;
+        }
+        if ($ask && $steps !== null && !\in_array('operator', array_column($steps, 'id'), true)) {
+            if ($anyOk) {
+                $ask = false; // a package took the step away: the visitor books with "any operator", whose price is the same for all
+            } else {
+                array_unshift($steps, $base[0]); // different prices: the question stays, the price must be clear before paying
+            }
+        }
+        if ($operList) {
+            $cfg['operators'] = $operList;
+            $cfg['askOp']     = $ask;
+            $cfg['anyOk']     = $anyOk;
+            $cfg['anyPrice']  = $anyOk ? ($texts[0] ?? '') : '';
+        }
         if ($steps !== null) {
             $cfg['steps'] = $steps;
         }

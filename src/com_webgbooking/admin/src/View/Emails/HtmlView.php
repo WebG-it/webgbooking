@@ -32,7 +32,7 @@ class HtmlView extends BaseHtmlView
         $this->engine    = $engine !== null;
         $this->canEdit   = $app->getIdentity()->authorise('core.edit', 'com_webgbooking');
         $this->languages = $engine ? $engine->emailLanguages() : [];
-        $want            = preg_replace('/[^A-Za-z-]/', '', (string) $app->input->getString('lang', ''));
+        $want            = preg_replace('/[^A-Za-z-]/', '', (string) $app->getInput()->getString('lang', ''));
         $this->lang      = \in_array($want, $this->languages, true) ? $want : (string) $app->getLanguage()->getTag();
         if (!\in_array($this->lang, $this->languages, true)) {
             $this->lang = $this->languages[0] ?? 'en-GB';

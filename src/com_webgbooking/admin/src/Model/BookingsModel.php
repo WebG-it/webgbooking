@@ -12,6 +12,7 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\ListModel;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 class BookingsModel extends ListModel
 {
@@ -68,10 +69,15 @@ class BookingsModel extends ListModel
         $db    = $this->getDatabase();
         $today = Factory::getDate()->format('Y-m-d');
 
-        $count = function ($where = null) use ($db) {
+        // roles with a scope (S1-7): the counters count what the user may see, not the whole site
+        $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        $count = function ($where = null) use ($db, $scope) {
             $q = $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_bookings'));
             if ($where) {
                 $q->where($where);
+            }
+            if ($scope !== null) {
+                $q->where($scope);
             }
 
             return (int) $db->setQuery($q)->loadResult();
@@ -92,6 +98,12 @@ class BookingsModel extends ListModel
         $query = $db->getQuery(true)
             ->select('*')
             ->from($db->quoteName('#__webgbooking_bookings'));
+
+        // roles with a scope (S1-7): only the bookings of the operators and locations the user is given (nothing to filter for a user with no role)
+        $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        if ($scope !== null) {
+            $query->where($scope);
+        }
 
         $search = (string) $this->getState('filter.search');
         if ($search !== '') {

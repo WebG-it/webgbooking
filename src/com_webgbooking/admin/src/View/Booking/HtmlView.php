@@ -14,6 +14,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 
 class HtmlView extends BaseHtmlView
 {
@@ -38,12 +39,12 @@ class HtmlView extends BaseHtmlView
 
         // Manual-confirmation flow: a pending booking is confirmed AND the customer is told, in one click.
         if ($this->item->status === 'pending' && Factory::getApplication()->getIdentity()->authorise('core.edit.state', 'com_webgbooking')) {
-            ToolbarHelper::custom('booking.confirmnotify', 'publish', '', 'COM_WEBGBOOKING_TB_CONFIRMNOTIFY', false);
+            $this->getDocument()->getToolbar()->standardButton('publish', LabelHelper::text('COM_WEBGBOOKING_TB_CONFIRMNOTIFY'), 'booking.confirmnotify')->listCheck(false);
         }
 
         // Cancel from the detail page too (same action as the list: Google event + customer email).
         if ($this->item->status !== 'cancelled' && Factory::getApplication()->getIdentity()->authorise('core.edit.state', 'com_webgbooking')) {
-            ToolbarHelper::custom('booking.cancel', 'cancel', '', 'COM_WEBGBOOKING_TB_CANCEL', false);
+            $this->getDocument()->getToolbar()->standardButton('cancel', 'COM_WEBGBOOKING_TB_CANCEL', 'booking.cancel')->listCheck(false);
         }
         ToolbarHelper::back('JTOOLBAR_BACK', 'index.php?option=com_webgbooking&view=bookings');
 
