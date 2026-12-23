@@ -249,6 +249,16 @@ if ($host === 'api.stripe.com') {
     $err(404, 'mock stripe: not handled');
 }
 // calendar
+if ($host === 'www.googleapis.com' && is_file(__DIR__ . '/gcal_side.php')) {          // Studio 1.1 GM: watch/stop/list incremental/move/push + "Calendar side" commands
+    require_once __DIR__ . '/gcal_side.php';
+    $gq = [];
+    foreach (explode('&', $query) as $kv) {
+        if ($kv === '') { continue; }
+        $kv = explode('=', $kv, 2); $k = urldecode($kv[0]); $v = urldecode($kv[1] ?? '');
+        if (in_array($k, ['privateExtendedProperty', 'sharedExtendedProperty'], true)) { $gq[$k][] = $v; } else { $gq[$k] = $v; }
+    }
+    if (gcs_handle($host, $method, $path, $gq, $json, $reqh, $events, $dir)) { exit; }
+}
 if ($path === '/calendar/v3/freeBusy') {
     $busy = file_exists("$dir/busy.json") ? json_decode(file_get_contents("$dir/busy.json"), true) : [];
     // 0.37.0: busy.json may also be an object {"<calendar id>": [[start,end],...]}: each requested calendar gets its own list
@@ -273,6 +283,10 @@ if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, 
     $id = $m[2] ?? '';
     if ($method === 'GET' && $id !== '') {
         if (!isset($events[$id])) { http_response_code(404); echo '{"error":"notFound"}'; exit; }
+        if (function_exists('gcs_decorate')) {
+            if (($reqh['if-none-match'] ?? '') !== '' && $reqh['if-none-match'] === gcs_etag_of($id)) { http_response_code(304); exit; }
+            echo json_encode(gcs_decorate($id, $events[$id])); exit;
+        }
         echo json_encode($events[$id]);
         exit;
     }
@@ -293,14 +307,17 @@ if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, 
         }
         $events[$id] = $ev;
         file_put_contents("$dir/events.json", json_encode($events));
+        if (function_exists('gcs_note')) { gcs_note('create', $id, rawurldecode($m[1]), $events); $resp += array_intersect_key(gcs_decorate($id, []), ['etag' => 1, 'updated' => 1, 'status' => 1]); }
         if ($gfail === 'events_lost') { http_response_code(504); exit; }   // created, but the answer never reaches the caller
         echo json_encode($resp);
         exit;
     }
     if ($method === 'PATCH' && $id !== '') {
         if (!isset($events[$id])) { http_response_code(404); echo '{"error":"notFound"}'; exit; }
+        if (function_exists('gcs_etag_of') && ($reqh['if-match'] ?? '') !== '' && $reqh['if-match'] !== gcs_etag_of($id)) { http_response_code(412); echo '{"error":{"code":412,"message":"Precondition Failed"}}'; exit; }
         $events[$id] = array_merge($events[$id], (array) $json);
         file_put_contents("$dir/events.json", json_encode($events));
+        if (function_exists('gcs_note')) { gcs_note('patch', $id, rawurldecode($m[1]), $events); echo json_encode(gcs_decorate($id, $events[$id])); exit; }
         echo json_encode($events[$id]);
         exit;
     }
@@ -308,6 +325,7 @@ if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, 
         if (!isset($events[$id])) { http_response_code(410); echo '{"error":"gone"}'; exit; }
         unset($events[$id]);
         file_put_contents("$dir/events.json", json_encode($events));
+        if (function_exists('gcs_note')) { gcs_note('delete', $id, rawurldecode($m[1]), $events); }
         http_response_code(204);
         exit;
     }
