@@ -33,7 +33,7 @@ $slug = (string) ($this->item->slug ?? '');
                 <button type="button" class="btn btn-primary" data-wgb-copy="<?php echo $e($short); ?>" data-wgb-copied="<?php echo $e(Text::_('COM_WEBGBOOKING_ET_COPIED')); ?>">
                     <span class="icon-copy" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_ET_COPY'); ?>
                 </button>
-                <a class="btn btn-secondary" href="<?php echo $e($short); ?>" target="_blank" rel="noopener"><?php echo Text::_('COM_WEBGBOOKING_ET_OPEN'); ?></a>
+                <a class="btn btn-outline-primary" href="<?php echo $e($short); ?>" target="_blank" rel="noopener"><?php echo Text::_('COM_WEBGBOOKING_ET_OPEN'); ?></a>
             </div>
             <?php if ($long !== $short) : ?>
                 <div class="small"><?php echo Text::_('COM_WEBGBOOKING_ET_LINK_ALT'); ?>

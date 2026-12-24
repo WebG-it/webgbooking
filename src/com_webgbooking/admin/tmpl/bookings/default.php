@@ -50,6 +50,8 @@ $payInfo = static function ($i): string {
 
     return $amt . ' · ' . $lbl;
 };
+// a column that would be empty on every line takes no room
+$hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payInfo($i) !== '');
 ?>
 <?php echo class_exists(\WebG\Plugin\System\Webgbooking\Service\AdminMenu::class) ? \WebG\Plugin\System\Webgbooking\Service\AdminMenu::render() : ''; // entries the packages add ?>
 <?php foreach ((array) $this->alerts as $al) : ?>
@@ -121,20 +123,16 @@ $payInfo = static function ($i): string {
                 <tr>
                     <td class="w-1 text-center"><?php echo HTMLHelper::_('grid.checkall'); ?></td>
                     <th scope="col"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_DATE', 'booking_date', $listDirn, $listOrder); ?></th>
-                    <th scope="col"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_TIME', 'booking_time', $listDirn, $listOrder); ?></th>
                     <th scope="col"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_NAME', 'customer_name', $listDirn, $listOrder); ?></th>
-                    <th scope="col"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_EMAIL', 'customer_email', $listDirn, $listOrder); ?></th>
-                    <th scope="col" class="d-none d-md-table-cell"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_PHONE', 'customer_phone', $listDirn, $listOrder); ?></th>
-                    <th scope="col" class="d-none d-lg-table-cell"><?php echo Text::_('COM_WEBGBOOKING_COL_PAYMENT'); ?></th>
-                    <th scope="col" class="d-none d-lg-table-cell"><?php echo Text::_('COM_WEBGBOOKING_COL_LOCATION'); ?></th>
-                    <th scope="col" class="d-none d-lg-table-cell"><?php echo Text::_('COM_WEBGBOOKING_COL_MEETING'); ?></th>
+                    <th scope="col" class="d-none d-md-table-cell"><?php echo Text::_('COM_WEBGBOOKING_COL_WHAT'); ?></th>
+                    <?php if ($hasPay) : ?><th scope="col" class="d-none d-lg-table-cell"><?php echo Text::_('COM_WEBGBOOKING_COL_PAYMENT'); ?></th><?php endif; ?>
                     <th scope="col"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_STATUS', 'status', $listDirn, $listOrder); ?></th>
-                    <th scope="col" class="d-none d-md-table-cell"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_CREATED', 'created', $listDirn, $listOrder); ?></th>
+                    <th scope="col" class="d-none d-xl-table-cell"><?php echo HTMLHelper::_('searchtools.sort', 'COM_WEBGBOOKING_COL_CREATED', 'created', $listDirn, $listOrder); ?></th>
                 </tr>
             </thead>
             <tbody>
                 <?php if (empty($this->items)) : ?>
-                    <tr><td colspan="11"><?php echo Text::_('COM_WEBGBOOKING_EMPTY'); ?></td></tr>
+                    <tr><td colspan="<?php echo $hasPay ? 7 : 6; ?>"><?php echo Text::_('COM_WEBGBOOKING_EMPTY'); ?></td></tr>
                 <?php else : ?>
                     <?php foreach ($this->items as $rowNum => $i) : ?>
                         <?php
@@ -144,13 +142,14 @@ $payInfo = static function ($i): string {
                         ?>
                         <tr>
                             <td class="text-center"><?php echo HTMLHelper::_('grid.id', $rowNum, (int) $i->id); ?></td>
-                            <td class="text-nowrap"><time datetime="<?php echo $esc($i->booking_date); ?>"><?php echo $esc($day($i->booking_date)); ?></time></td>
-                            <td><?php echo htmlspecialchars((string) $i->booking_time, ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td class="text-nowrap"><time datetime="<?php echo $esc($i->booking_date . ' ' . $i->booking_time); ?>"><?php echo $esc($day($i->booking_date)); ?><br><strong><?php echo $esc($i->booking_time); ?></strong></time></td>
                             <td>
                                 <a href="<?php echo $detail; ?>" class="fw-bold"><?php echo htmlspecialchars((string) $i->customer_name, ENT_QUOTES, 'UTF-8'); ?></a>
                                 <?php if (!empty($i->notes)) : ?>
                                     <span class="icon-comment text-muted ms-1" title="<?php echo htmlspecialchars((string) $i->notes, ENT_QUOTES, 'UTF-8'); ?>" aria-hidden="true"></span>
                                 <?php endif; ?>
+                                <div class="small text-break"><a href="mailto:<?php echo $esc($i->customer_email); ?>"><?php echo $esc($i->customer_email); ?></a></div>
+                                <?php if ((string) ($i->customer_phone ?? '') !== '') : ?><div class="small text-nowrap"><?php echo $esc($i->customer_phone); ?></div><?php endif; ?>
                                 <?php if (\is_array($cd) && $cd) : ?>
                                     <?php foreach ($cd as $it) : ?>
                                         <?php if (\is_array($it) && isset($it['l'])) : ?>
@@ -159,32 +158,31 @@ $payInfo = static function ($i): string {
                                     <?php endforeach; ?>
                                 <?php endif; ?>
                             </td>
-                            <td><a href="mailto:<?php echo htmlspecialchars((string) $i->customer_email, ENT_QUOTES, 'UTF-8'); ?>"><?php echo htmlspecialchars((string) $i->customer_email, ENT_QUOTES, 'UTF-8'); ?></a></td>
-                            <td class="d-none d-md-table-cell"><?php echo htmlspecialchars((string) ($i->customer_phone ?? ''), ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td class="d-none d-md-table-cell">
+                                <?php if ((string) ($i->event_name ?? '') !== '') : ?><div><?php echo $esc($i->event_name); ?></div><?php endif; ?>
+                                <?php $who = $this->operators[(int) ($i->operator_id ?? 0)] ?? ''; ?>
+                                <?php if ($who !== '') : ?><div class="small"><?php echo $esc($who); ?></div><?php endif; ?>
+                                <?php $at = ($i->location ?? '') === 'place' ? ($this->places[(int) ($i->location_id ?? 0)] ?? '') : ''; ?>
+                                <div class="small text-muted"><?php echo $esc(($at !== '' ? $at : Text::_(['phone' => 'COM_WEBGBOOKING_LOC_PHONE', 'place' => 'COM_WEBGBOOKING_LOC_PLACE'][$i->location ?? ''] ?? 'COM_WEBGBOOKING_LOC_MEET')) . (!empty($i->duration_min) ? ' · ' . (int) $i->duration_min . ' min' : '')); ?></div>
+                                <?php if (!empty($i->meeting_url)) : ?>
+                                    <div class="small"><a href="<?php echo $esc($i->meeting_url); ?>" target="_blank" rel="noopener noreferrer"><?php echo Text::_('COM_WEBGBOOKING_MEETING_LINK'); ?></a></div>
+                                <?php endif; ?>
+                            </td>
+                            <?php if ($hasPay) : ?>
                             <td class="d-none d-lg-table-cell">
                                 <?php $pi = $payInfo($i); ?>
                                 <?php if ($pi !== '') : ?>
                                     <div><?php echo htmlspecialchars($pi, ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php if (!empty($i->stripe_payment_intent) || !empty($i->stripe_session_id)) : ?>
-                                        <div class="small text-muted"><?php echo htmlspecialchars((string) ($i->stripe_payment_intent ?: $i->stripe_session_id), ENT_QUOTES, 'UTF-8'); ?></div>
+                                        <div class="small text-muted text-break"><?php echo htmlspecialchars((string) ($i->stripe_payment_intent ?: $i->stripe_session_id), ENT_QUOTES, 'UTF-8'); ?></div>
                                     <?php endif; ?>
                                 <?php endif; ?>
                             </td>
-                            <td class="d-none d-lg-table-cell">
-                                <?php echo htmlspecialchars(Text::_(['phone' => 'COM_WEBGBOOKING_LOC_PHONE', 'place' => 'COM_WEBGBOOKING_LOC_PLACE'][$i->location ?? ''] ?? 'COM_WEBGBOOKING_LOC_MEET') . (!empty($i->duration_min) ? ' · ' . (int) $i->duration_min . ' min' : ''), ENT_QUOTES, 'UTF-8'); ?>
-                                <?php if (($i->location ?? '') === 'phone' && !empty($i->customer_phone)) : ?>
-                                    <div class="small text-muted"><?php echo htmlspecialchars((string) $i->customer_phone, ENT_QUOTES, 'UTF-8'); ?></div>
-                                <?php endif; ?>
-                            </td>
-                            <td class="d-none d-lg-table-cell">
-                                <?php if (!empty($i->meeting_url)) : ?>
-                                    <a href="<?php echo htmlspecialchars((string) $i->meeting_url, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo Text::_('COM_WEBGBOOKING_MEETING_LINK'); ?></a>
-                                <?php endif; ?>
-                            </td>
+                            <?php endif; ?>
                             <td><span class="badge <?php echo $badge; ?>"><?php echo htmlspecialchars($stLabel((string) $i->status), ENT_QUOTES, 'UTF-8'); ?></span>
                                 <?php $why = Attention::explain($i); ?>
-                                <?php if ($why !== null) : ?><div class="small mt-1" style="min-width:14rem"><?php echo $esc($why['what']); ?></div><?php endif; ?></td>
-                            <td class="d-none d-md-table-cell"><?php echo HTMLHelper::_('date', $i->created, Text::_('DATE_FORMAT_LC5')); ?></td>
+                                <?php if ($why !== null) : ?><div class="small mt-1"><?php echo $esc($why['what']); ?></div><?php endif; ?></td>
+                            <td class="d-none d-xl-table-cell small"><?php echo HTMLHelper::_('date', $i->created, Text::_('DATE_FORMAT_LC5')); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>

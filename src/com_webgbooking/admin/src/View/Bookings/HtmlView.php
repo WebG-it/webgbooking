@@ -29,6 +29,9 @@ class HtmlView extends BaseHtmlView
     public $alerts = [];
     /** @var object[] the first bookings that need somebody (Attention says why) */
     public $attention = [];
+    /** @var array<int,string> who takes the booking and where, by id: only when there is more than one (with one the line would say nothing) */
+    public $operators = [];
+    public $places = [];
     public $ipDiag = '';
     /** The address of the visitors is not read well: said openly, not among the technical data. */
     public $ipBad = false;
@@ -48,12 +51,27 @@ class HtmlView extends BaseHtmlView
         $this->canDelete    = $user->authorise('core.delete', 'com_webgbooking');
 
         $this->attention = $model->getAttention();
-        $this->alerts = $this->collectAlerts();
+        $this->operators = $this->names('operators');
+        $this->places    = $this->names('locations');
+        $this->alerts    = $this->collectAlerts();
         $this->ipDiag = $this->ipDiagnostic($user);
 
         $this->addToolbar();
 
         parent::display($tpl);
+    }
+
+    /** @return array<int,string> */
+    private function names(string $table): array
+    {
+        try {
+            $db   = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+            $rows = $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'title']))->from($db->quoteName('#__webgbooking_' . $table)))->loadAssocList('id', 'title') ?: [];
+
+            return \count($rows) > 1 ? array_map('strval', $rows) : [];
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**
