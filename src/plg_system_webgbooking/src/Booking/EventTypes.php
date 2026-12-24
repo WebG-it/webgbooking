@@ -32,7 +32,7 @@ final class EventTypes
     private const ELEMENT_KEYS = [
         'event_duration', 'event_buffer_before', 'event_buffer_after', 'event_location',
         'avail_start', 'avail_end', 'avail_days', 'avail_notice', 'avail_window',
-        'price_amount', 'price_currency', 'price_label', 'custom_fields',
+        'price_amount', 'price_currency', 'price_label', 'custom_fields', 'inperson', 'inperson_places',
     ];
 
     private static function db(): DatabaseInterface
@@ -161,6 +161,8 @@ final class EventTypes
             'price_currency'      => (string) ($r->price_currency ?? ''),
             'price_label'         => (string) ($r->price_label ?? ''),
             'custom_fields'       => (string) ($r->custom_fields ?? ''),
+            'inperson'            => (int) ($r->inperson ?? 0),
+            'inperson_places'     => (string) ($r->inperson_places ?? ''),
         ];
     }
 

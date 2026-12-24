@@ -46,9 +46,10 @@ $slug = (string) ($this->item->slug ?? '');
     <?php endif; ?>
 
     <?php echo HTMLHelper::_('uitab.startTabSet', 'wgbEventType', ['active' => 'general', 'recall' => true, 'breakpoint' => 768]); ?>
-    <?php foreach (['general', 'event', 'price', 'questions', 'page'] as $fs) : ?>
+    <?php foreach (['general', 'event', 'inperson', 'price', 'questions', 'page'] as $fs) : ?>
         <?php echo HTMLHelper::_('uitab.addTab', 'wgbEventType', $fs, $this->form->getFieldsets()[$fs]->label ? Text::_($this->form->getFieldsets()[$fs]->label) : $fs); ?>
         <div class="row"><div class="col-lg-9">
+            <?php if (!empty($this->form->getFieldsets()[$fs]->description)) : ?><p class="text-muted"><?php echo Text::_($this->form->getFieldsets()[$fs]->description); ?></p><?php endif; ?>
             <?php echo $this->form->renderFieldset($fs); ?>
         </div></div>
         <?php echo HTMLHelper::_('uitab.endTab'); ?>

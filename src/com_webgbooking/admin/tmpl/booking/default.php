@@ -245,7 +245,7 @@ $dl = static function (string $label, string $valueHtml): string {
             if ($dur > 0) {
                 $meta[] = Text::sprintf('COM_WEBGBOOKING_DETAIL_MIN', $dur);
             }
-            $meta[] = $isPlace ? \WebG\Plugin\System\Webgbooking\Service\Place::label((int) ($i->location_id ?? 0)) : Text::_($isPhone ? 'COM_WEBGBOOKING_LOC_PHONE' : 'COM_WEBGBOOKING_LOC_MEET');
+            $meta[] = $isPlace ? \WebG\Plugin\System\Webgbooking\Service\Place::labelFor($i) : Text::_($isPhone ? 'COM_WEBGBOOKING_LOC_PHONE' : 'COM_WEBGBOOKING_LOC_MEET');
             echo $e(implode(', ', $meta));
             ?>
         </p>

@@ -54,6 +54,16 @@ class EventtypeModel extends AdminModel
         } else {
             $data->avail_days = $days;
         }
+        // the places are stored as JSON, the form wants the rows
+        $places = \is_array($data) ? ($data['inperson_places'] ?? '') : ($data->inperson_places ?? '');
+        if (!\is_array($places)) {
+            $places = json_decode((string) $places, true) ?: [];
+        }
+        if (\is_array($data)) {
+            $data['inperson_places'] = $places;
+        } else {
+            $data->inperson_places = $places;
+        }
 
         return $data;
     }
@@ -84,6 +94,12 @@ class EventtypeModel extends AdminModel
             $days = array_values(array_unique(array_map(static fn($d) => trim((string) $d), $days)));
             sort($days);
             $data['avail_days'] = implode(',', array_filter($days, static fn($d) => $d !== ''));
+        }
+
+        // the rows of the places: a save that does not speak of them leaves them as they are
+        if (\array_key_exists('inperson_places', $data) || \array_key_exists('inperson', $data)) {
+            $rows = $data['inperson_places'] ?? [];
+            $data['inperson_places'] = \is_array($rows) ? (string) json_encode(array_values($rows), JSON_UNESCAPED_UNICODE) : (string) $rows;
         }
 
         return parent::save($data);

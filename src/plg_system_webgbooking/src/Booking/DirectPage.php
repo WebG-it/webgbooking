@@ -172,7 +172,11 @@ final class DirectPage
         $meta = [];
         $meta[] = self::icon('clock') . '<span>' . (int) $v['duration'] . ' ' . self::e($L['minutes']) . '</span>';
         $loc = (string) $v['location'];
-        if ($loc === 'phone') {
+        if (!empty($v['ways'])) {
+            foreach ($v['ways'] as $way) {
+                $meta[] = self::icon(['meet' => 'video', 'phone' => 'phone'][$way['k']] ?? 'pin') . '<span>' . self::e($way['l']) . '</span>';
+            }
+        } elseif ($loc === 'phone') {
             $meta[] = self::icon('phone') . '<span>' . self::e($L['phone']) . '</span>';
         } elseif ($loc === 'place') {
             $meta[] = self::icon('pin') . '<span>' . self::e($L['place'] ?? '') . '</span>';

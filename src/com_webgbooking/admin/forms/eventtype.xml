@@ -71,6 +71,35 @@
             description="COM_WEBGBOOKING_ET_F_AVAIL_WINDOW_DESC" />
     </fieldset>
 
+    <fieldset name="inperson" label="COM_WEBGBOOKING_ET_TAB_INPERSON" description="COM_WEBGBOOKING_ET_TAB_INPERSON_DESC">
+        <field name="inperson" type="radio" layout="joomla.form.field.radio.switcher" default="0" filter="integer"
+            label="COM_WEBGBOOKING_ET_F_INPERSON"
+            description="COM_WEBGBOOKING_ET_F_INPERSON_DESC">
+            <option value="0">JNO</option>
+            <option value="1">JYES</option>
+        </field>
+        <field name="inperson_places" type="subform" multiple="true" max="20" layout="joomla.form.field.subform.repeatable" buttons="add,remove,move" showon="inperson:1"
+            label="COM_WEBGBOOKING_ET_F_PLACES"
+            description="COM_WEBGBOOKING_ET_F_PLACES_DESC">
+            <form>
+                <field name="title" type="text" required="true" maxlength="120" filter="string" label="COM_WEBGBOOKING_ET_PL_TITLE" description="COM_WEBGBOOKING_ET_PL_TITLE_DESC" />
+                <field name="address" type="text" required="true" maxlength="200" filter="string" label="COM_WEBGBOOKING_ET_PL_ADDRESS" />
+                <field name="info" type="text" maxlength="300" filter="string" label="COM_WEBGBOOKING_ET_PL_INFO" description="COM_WEBGBOOKING_ET_PL_INFO_DESC" />
+                <field name="days" type="checkboxes" multiple="true" label="COM_WEBGBOOKING_ET_PL_DAYS" description="COM_WEBGBOOKING_ET_PL_DAYS_DESC">
+                    <option value="1">COM_WEBGBOOKING_DAY_1</option>
+                    <option value="2">COM_WEBGBOOKING_DAY_2</option>
+                    <option value="3">COM_WEBGBOOKING_DAY_3</option>
+                    <option value="4">COM_WEBGBOOKING_DAY_4</option>
+                    <option value="5">COM_WEBGBOOKING_DAY_5</option>
+                    <option value="6">COM_WEBGBOOKING_DAY_6</option>
+                    <option value="0">COM_WEBGBOOKING_DAY_0</option>
+                </field>
+                <field name="from" type="text" size="6" maxlength="5" filter="string" hint="09:00" label="COM_WEBGBOOKING_ET_PL_FROM" description="COM_WEBGBOOKING_ET_PL_HOURS_DESC" />
+                <field name="to" type="text" size="6" maxlength="5" filter="string" hint="13:00" label="COM_WEBGBOOKING_ET_PL_TO" />
+            </form>
+        </field>
+    </fieldset>
+
     <fieldset name="price" label="COM_WEBGBOOKING_ET_TAB_PRICE">
         <field name="price_amount" type="text" size="12" maxlength="30" filter="string" hint="49,00"
             label="COM_WEBGBOOKING_ET_F_PRICE_AMOUNT"

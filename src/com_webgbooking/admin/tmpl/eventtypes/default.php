@@ -52,6 +52,9 @@ $loc       = ['meet' => 'COM_WEBGBOOKING_ET_LOC_MEET', 'phone' => 'COM_WEBGBOOKI
                         $short = LinkHelper::url((string) $item->slug);
                         $edit  = Route::_('index.php?option=com_webgbooking&task=eventtype.edit&id=' . (int) $item->id);
                         $what  = [Text::_($loc[$item->location] ?? 'COM_WEBGBOOKING_ET_LOC_MEET')];
+                        if (!empty($item->inperson) && ($nPl = \count(json_decode((string) $item->inperson_places, true) ?: [])) > 0) {
+                            $what[] = Text::plural('COM_WEBGBOOKING_ET_N_PLACES', $nPl);
+                        }
                         if ((string) $item->duration !== '') {
                             array_unshift($what, (int) $item->duration . ' ' . Text::_('COM_WEBGBOOKING_ET_MIN'));
                         }

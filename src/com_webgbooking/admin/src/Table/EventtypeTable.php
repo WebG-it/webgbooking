@@ -65,6 +65,16 @@ class EventtypeTable extends Table
         $this->ordering   = (int) $this->ordering;
         $this->location   = \in_array((string) $this->location, ['meet', 'phone', 'choice', 'place'], true) ? (string) $this->location : 'meet';
 
+        // meetings in person beside the usual way: what is wrong is said now, not discovered by a customer
+        $this->inperson = (int) ($this->inperson ?? 0) === 1 ? 1 : 0;
+        $rows           = json_decode((string) ($this->inperson_places ?? ''), true);
+        $rows           = \is_array($rows) ? $rows : [];
+        $problem        = \WebG\Plugin\System\Webgbooking\Service\InPerson::problem($rows, $this->inperson === 1);
+        if ($problem !== '') {
+            throw new \UnexpectedValueException(Text::_('COM_WEBGBOOKING_ET_ERR_PLACE_' . strtoupper($problem)));
+        }
+        $this->inperson_places = $rows ? (string) json_encode($rows, JSON_UNESCAPED_UNICODE) : '';
+
         // minutes: empty = the plugin's default; a number outside the range the widget accepts is refused
         foreach (['duration' => [5, 480], 'buffer_before' => [0, 240], 'buffer_after' => [0, 240], 'avail_notice' => [0, 720], 'avail_window' => [1, 365]] as $f => [$lo, $hi]) {
             $v = trim((string) $this->$f);

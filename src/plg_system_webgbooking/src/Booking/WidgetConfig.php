@@ -24,6 +24,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use WebG\Plugin\System\Webgbooking\Extension\Webgbooking;
+use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class WidgetConfig
@@ -182,7 +183,10 @@ final class WidgetConfig
             $availDays = $availDays ?: null;
         }
 
-        return [
+        // the places are there only when the event type has them switched on: without, the array is the one of always (the pages already open stay good)
+        $places = !empty($props['inperson']) ? InPerson::places($props['inperson_places'] ?? '') : [];
+
+        return ($places ? ['pl' => $places] : []) + [
             'ws'   => ($availWs && $availWe) ? $availWs : null,
             'we'   => ($availWs && $availWe) ? $availWe : null,
             'wd'   => $availDays,
@@ -194,6 +198,21 @@ final class WidgetConfig
             'loc'  => self::enum($props['event_location'] ?? '', ['meet', 'phone', 'choice', 'place'], 'meet'),
             'name' => mb_substr(trim(strip_tags((string) ($props['service'] ?? ''))), 0, 120),
         ];
+    }
+
+    /** The ways to meet the page shows, when the event type also offers places: [k, label, small line]. Empty = the usual flow. */
+    private static function ways(array $evCfg): array
+    {
+        $places = array_column((array) ($evCfg['pl'] ?? []), null, 'k');
+        $out    = [];
+        foreach (InPerson::ways((string) $evCfg['loc'], array_values($places)) as $way) {
+            $p     = $places[substr($way, 2)] ?? null;
+            $out[] = $p !== null
+                ? ['k' => $way, 'l' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE_AT', $p['t']), 's' => $p['a']]
+                : ['k' => $way, 'l' => Text::_($way === 'phone' ? 'PLG_SYSTEM_WEBGBOOKING_LOC_PHONE' : 'PLG_SYSTEM_WEBGBOOKING_LOC_MEET'), 's' => ''];
+        }
+
+        return $out;
     }
 
     /**
@@ -261,6 +280,7 @@ final class WidgetConfig
         $evCfg      = self::eventCfg($props);
         $etype      = (int) ($opts['etype'] ?? 0);
         $evCfgTok   = $evCfg;
+        unset($evCfgTok['pl']);     // read from the event type at every request: an address does not travel in the links
         if ($etype > 0) {
             $evCfgTok['et'] = $etype; // the small availability token names the saved type: the server reads its current definition
         }
@@ -340,6 +360,7 @@ final class WidgetConfig
             'form'      => $formToken,
             'ev'        => $evToken,
             'location'  => $evCfg['loc'],
+            'ways'      => self::ways($evCfg),
             'redirectUrl' => $redir,
             'priceInvalid' => $priceBad,
             'price'     => ($priceCfg && empty($priceCfg['invalid'])) ? ['text' => Webgbooking::formatAmount($priceCfg['amt'], $priceCfg['cur'], $locale), 'hold' => max(30, min(1440, (int) $pp->get('stripe_hold_minutes', 30)))] : null,

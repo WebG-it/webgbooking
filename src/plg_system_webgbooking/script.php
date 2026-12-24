@@ -438,6 +438,9 @@ return new class () implements InstallerScriptInterface {
             'grid_step' => 'VARCHAR(6) NULL',
             'any_mode' => 'VARCHAR(8) NULL',
             'category' => 'VARCHAR(120) NULL',
+            // meetings in person beside the usual way: off for who updates
+            'inperson' => 'TINYINT NOT NULL DEFAULT 0',
+            'inperson_places' => 'TEXT NULL',
         ];
         foreach ($svcCols as $name => $def) {
             try {

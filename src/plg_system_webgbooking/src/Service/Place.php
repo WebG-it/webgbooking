@@ -69,6 +69,21 @@ final class Place
         return $a !== '' ? Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE_AT', $a) : Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE');
     }
 
+    /** The same for a booking: the place it was made for, as it was written then, else the one of its number. */
+    public static function addressFor(object $row): string
+    {
+        $at = InPerson::of($row);
+
+        return $at !== null ? implode(', ', array_filter([$at['t'], $at['a']], 'strlen')) : self::address((int) ($row->location_id ?? 0));
+    }
+
+    public static function labelFor(object $row): string
+    {
+        $at = InPerson::of($row);
+
+        return $at !== null ? Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE_AT', self::addressFor($row) . ($at['i'] !== '' ? ' (' . $at['i'] . ')' : '')) : self::label((int) ($row->location_id ?? 0));
+    }
+
     /** @return array<int,object> */
     private static function all(): array
     {

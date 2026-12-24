@@ -162,7 +162,7 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
                                 <?php if ((string) ($i->event_name ?? '') !== '') : ?><div><?php echo $esc($i->event_name); ?></div><?php endif; ?>
                                 <?php $who = $this->operators[(int) ($i->operator_id ?? 0)] ?? ''; ?>
                                 <?php if ($who !== '') : ?><div class="small"><?php echo $esc($who); ?></div><?php endif; ?>
-                                <?php $at = ($i->location ?? '') === 'place' ? ($this->places[(int) ($i->location_id ?? 0)] ?? '') : ''; ?>
+                                <?php $at = ($i->location ?? '') === 'place' ? (\WebG\Plugin\System\Webgbooking\Service\InPerson::of($i)['t'] ?? $this->places[(int) ($i->location_id ?? 0)] ?? '') : ''; ?>
                                 <div class="small text-muted"><?php echo $esc(($at !== '' ? $at : Text::_(['phone' => 'COM_WEBGBOOKING_LOC_PHONE', 'place' => 'COM_WEBGBOOKING_LOC_PLACE'][$i->location ?? ''] ?? 'COM_WEBGBOOKING_LOC_MEET')) . (!empty($i->duration_min) ? ' · ' . (int) $i->duration_min . ' min' : '')); ?></div>
                                 <?php if (!empty($i->meeting_url)) : ?>
                                     <div class="small"><a href="<?php echo $esc($i->meeting_url); ?>" target="_blank" rel="noopener noreferrer"><?php echo Text::_('COM_WEBGBOOKING_MEETING_LINK'); ?></a></div>

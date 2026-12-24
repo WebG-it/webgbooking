@@ -16,6 +16,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
+use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -86,6 +87,7 @@ trait StaffBooking
             return $bad('PLG_SYSTEM_WEBGBOOKING_ETYPE_GONE');
         }
         $ev  = $this->resolveEvent((array) ($actions['event'] ?? []));
+        $ev  = InPerson::apply($ev, (string) ($in['way'] ?? '')) ?? $ev;   // a way that was not said keeps the usual one
         $loc = $this->resolveLocation($ev['loc'], (string) ($in['location'] ?? ''));
         if ($loc === 'phone' && !self::phoneOk($phone)) {
             return $bad('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED');
@@ -175,7 +177,7 @@ trait StaffBooking
                 'reminder_cfg'    => (string) json_encode($rem),
                 'reminders_sent'  => (string) json_encode($this->pastOffsets($rem, $startTs, $vnow)),
                 'ip_hash'         => '',
-                'avail_cfg'       => (string) json_encode(array_filter(['ws' => $ev['ws'], 'we' => $ev['we'], 'wd' => $ev['wd'], 'nt' => $ev['nt'], 'wn' => $ev['wn']], static fn($v) => $v !== null)),
+                'avail_cfg'       => (string) json_encode(array_filter(['ws' => $ev['ws'], 'we' => $ev['we'], 'wd' => $ev['wd'], 'nt' => $ev['nt'], 'wn' => $ev['wn'], 'at' => $ev['at'] ?? null], static fn($v) => $v !== null)),
                 'pending_ctx'     => (string) json_encode(['actions' => $actions, 'newsletter' => 0, 'redirect' => '', 'analytics' => '']),
             ];
             $this->applyPricing($row, $evC, [], false);
