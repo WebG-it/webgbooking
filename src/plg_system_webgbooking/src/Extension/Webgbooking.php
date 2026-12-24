@@ -47,6 +47,7 @@ use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
+use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
@@ -444,7 +445,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                             'body'    => (string) (($actions['customer'] ?? [])['body'] ?? ''),
                         ]),
                         'source_url'      => $this->sourceUrl($actions, $input),
-                        'meeting_url'     => $loc === 'phone' ? '' : trim((string) $this->params->get('meeting_url', '')),
+                        'meeting_url'     => $loc !== 'meet' ? '' : trim((string) $this->params->get('meeting_url', '')),
                         'guest_email'     => $guest,
                         'customer_tz'     => $custTz !== '' ? $custTz : null,
                         'manage_token'    => bin2hex(random_bytes(16)),
@@ -610,11 +611,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->respond([
                 'ok'      => true,
                 'pending' => !empty($actions['manual']),
-                'message' => Text::_(
-                    !empty($actions['manual'])
-                        ? ($loc === 'phone' ? 'PLG_SYSTEM_WEBGBOOKING_BOOK_OK_PHONE' : 'PLG_SYSTEM_WEBGBOOKING_BOOK_OK')
-                        : ($loc === 'phone' ? 'PLG_SYSTEM_WEBGBOOKING_BOOK_OK_PHONE_CONFIRMED' : 'PLG_SYSTEM_WEBGBOOKING_BOOK_OK_CONFIRMED')
-                ),
+                'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_OK' . (['phone' => '_PHONE', 'place' => '_PLACE'][$loc] ?? '') . (empty($actions['manual']) ? '_CONFIRMED' : '')),
             ]);
         } catch (\Throwable $e) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
@@ -672,7 +669,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     /**
      * Normalise an event config: element values win, empty/missing values fall back to the Options of the component.
-     * Returns ['dur' => minutes, 'bb' => buffer before, 'ba' => buffer after, 'loc' => meet|phone|choice, 'name' => string].
+     * Returns ['dur' => minutes, 'bb' => buffer before, 'ba' => buffer after, 'loc' => meet|phone|choice|place, 'name' => string].
      */
     private function resolveEvent(array $e): array
     {
@@ -707,7 +704,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'dur'  => max(5, min(480, $dur)),
             'bb'   => max(0, min(240, $bb)),
             'ba'   => max(0, min(240, $ba)),
-            'loc'  => \in_array($loc, ['meet', 'phone', 'choice'], true) ? $loc : 'meet',
+            'loc'  => \in_array($loc, ['meet', 'phone', 'choice', 'place'], true) ? $loc : 'meet',
             'name' => mb_substr(trim(strip_tags((string) ($e['name'] ?? ''))), 0, 120),
             'ws'   => $ws,
             'we'   => $we,
@@ -717,11 +714,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         ];
     }
 
-    /** The concrete location of a booking: 'meet' | 'phone' ('' when the customer choice is invalid). */
+    /** The concrete location of a booking: 'meet' | 'phone' | 'place' ('' when the customer choice is invalid). */
     private function resolveLocation(string $cfgLoc, string $posted): string
     {
-        if ($cfgLoc === 'phone') {
-            return 'phone';
+        if ($cfgLoc === 'phone' || $cfgLoc === 'place') {
+            return $cfgLoc;
         }
         if ($cfgLoc === 'choice') {
             $posted = strtolower($posted);
@@ -891,6 +888,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'minutes'     => Text::_('PLG_SYSTEM_WEBGBOOKING_MINUTES'),
             'meet'        => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'),
             'phone'       => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE'),
+            'place'       => Place::label(),
             'choice'      => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_CHOICE'),
             'intro'       => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_WIDGET'),
             'book'        => Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_BOOK'),
@@ -1277,10 +1275,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return $d > 0 ? $d : max(5, (int) $this->params->get('slot_duration', 30));
     }
 
-    /** 'meet' | 'phone' for a stored booking (older rows are Meet). */
+    /** 'meet' | 'phone' | 'place' for a stored booking (older rows are Meet). */
     private function rowLocation(object $row): string
     {
-        return (($row->location ?? '') === 'phone') ? 'phone' : 'meet';
+        return Place::kind($row);
     }
 
     /** Event config (resolved) rebuilt from a stored booking, used for the reschedule widget. */
@@ -4365,8 +4363,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         foreach ($this->answerRows($orig) as $r) {
             $answers[] = $r[0] . ': ' . $r[1];
         }
-        $isPhone = $this->rowLocation($orig) === 'phone';
-        $loc     = $isPhone ? Text::sprintf($P . 'LOC_PHONE_AT', (string) $orig->customer_phone) : Text::_($P . 'LOC_MEET');
+        $kind = $this->rowLocation($orig);
+        $loc  = match ($kind) {
+            'phone' => Text::sprintf($P . 'LOC_PHONE_AT', (string) $orig->customer_phone),
+            'place' => Place::label((int) ($orig->location_id ?? 0)),
+            default => Text::_($P . 'LOC_MEET'),
+        };
 
         return [
             'name'           => (string) $orig->customer_name,
@@ -4383,7 +4385,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'host'           => $host,
             'with_host'      => ($host === '' || mb_stripos($event, $host) !== false) ? '' : Text::sprintf($P . 'EM_WITH_HOST', $host),
             'location'       => $loc,
-            'meet_url'       => $isPhone ? '' : (string) ($orig->meeting_url ?? ''),
+            'meet_url'       => $kind !== 'meet' ? '' : (string) ($orig->meeting_url ?? ''),
             'manage_url'     => $who === 'customer' ? $manage : '',
             'reschedule_url' => $who === 'customer' && $manage !== '' ? $manage . '#reschedule' : '',
             'cancel_url'     => $who === 'customer' && $manage !== '' ? $manage . '#cancel' : '',
@@ -4423,7 +4425,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $P      = 'PLG_SYSTEM_WEBGBOOKING_';
         $who    = EmailTemplates::group($key);
         $manage = (string) ($x['manageUrl'] ?? '');
-        $isPhone = $this->rowLocation($orig) === 'phone';
+        $isMeet  = $this->rowLocation($orig) === 'meet';
         $url     = (string) ($orig->meeting_url ?? '');
         $b       = [];
 
@@ -4438,7 +4440,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $b['answers_block'] = ['type' => 'sections', 'sections' => $ans ? [['title' => Text::_($P . 'MAIL_S_YOUR_ANSWERS'), 'stacked' => true, 'plain' => true, 'rows' => $ans]] : []];
         }
 
-        if (!$isPhone && $url !== '' && isset($f['lbl_meet'])) {
+        if ($isMeet && $url !== '' && isset($f['lbl_meet'])) {
             $b['meet_button'] = ['type' => 'primary', 'label' => $f['lbl_meet'], 'url' => $url];
         }
         if (isset($f['lbl_calendar'])) {
@@ -4459,9 +4461,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $notices = [];
         if ($who === 'customer' && \in_array($key, ['customer_confirmed', 'customer_request', 'customer_rescheduled', 'customer_reminder'], true)) {
-            if ($isPhone) {
+            if ($this->rowLocation($orig) === 'phone') {
                 $notices[] = ['tone' => 'info', 'text' => Text::sprintf($P . 'EMAIL_PHONE_CALL', (string) $orig->customer_phone)];
-            } elseif ($url === '' && !empty($orig->_meetPending)) {
+            } elseif ($isMeet && $url === '' && !empty($orig->_meetPending)) {
                 $notices[] = ['tone' => 'info', 'text' => Text::_($P . 'EMAIL_MEET_PENDING')];
             }
         }
@@ -4855,6 +4857,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if ($this->rowLocation($row) === 'phone') {
             return [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_MAIL_WHERE_PHONE_STAFF', (string) $row->customer_phone)];
         }
+        if ($this->rowLocation($row) === 'place') {
+            return [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), Place::label((int) ($row->location_id ?? 0))];
+        }
         $url = (string) ($row->meeting_url ?? '');
 
         return [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), $url !== '' ? [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_WHERE_MEET_STAFF'), $url] : Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET')];
@@ -5074,6 +5079,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_DURATION'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_MAIL_DURATION_VALUE', $this->rowDuration($row))];
         if ($this->rowLocation($row) === 'phone') {
             $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), $who === 'guest' ? Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_WHERE_PHONE') : Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)];
+        } elseif ($this->rowLocation($row) === 'place') {
+            $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), Place::label((int) ($row->location_id ?? 0))];
         } else {
             $url    = (string) ($row->meeting_url ?? '');
             $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), $url !== '' ? [Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'), $url] : Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET')];
@@ -5098,8 +5105,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'action'  => 'TEMPLATE',
                 'text'    => trim((string) ($row->event_name ?? '')) ?: (string) $this->getApplication()->get('sitename', 'WebG Booking'),
                 'dates'   => $s->format('Ymd\THis\Z') . '/' . $e->format('Ymd\THis\Z'),
-                'details' => $this->rowLocation($row) === 'phone' ? '' : (string) ($row->meeting_url ?? ''),
-            ]);
+                'details' => $this->rowLocation($row) === 'meet' ? (string) ($row->meeting_url ?? '') : '',
+            ] + ($this->rowLocation($row) === 'place' ? ['location' => Place::address((int) ($row->location_id ?? 0))] : []));
         } catch (\Throwable $x) {
             return '';
         }
@@ -5199,7 +5206,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!$guest && \in_array($kind, ['confirmed', 'rescheduled'], true) && ($row->payment_status ?? '') === 'paid' && (int) ($row->amount_cents ?? 0) > 0) {
             $notices[] = ['tone' => 'ok', 'text' => Text::sprintf($P . 'EMAIL_PAID', self::formatAmount((int) $row->amount_cents, (string) $row->currency, $this->langTag()))];
         }
-        if (!$guest && $loc !== 'phone' && empty($row->meeting_url) && !empty($row->_meetPending) && !self::hasPlaceholder($bodyTpl, ['{meet_block}', '{location_block}'])) {
+        if (!$guest && $loc === 'meet' && empty($row->meeting_url) && !empty($row->_meetPending) && !self::hasPlaceholder($bodyTpl, ['{meet_block}', '{location_block}'])) {
             $notices[] = ['tone' => 'info', 'text' => Text::_($P . 'EMAIL_MEET_PENDING')];
         }
         if (!$guest && $loc === 'phone' && \in_array($kind, ['confirmed', 'request', 'rescheduled', 'reminder'], true)) {
@@ -5207,7 +5214,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
 
         $buttons = [];
-        if ($loc !== 'phone' && !empty($row->meeting_url) && !self::hasPlaceholder($bodyTpl, ['{meet_block}', '{location_block}', '{meet_url}'])) {
+        if ($loc === 'meet' && !empty($row->meeting_url) && !self::hasPlaceholder($bodyTpl, ['{meet_block}', '{location_block}', '{meet_url}'])) {
             $buttons[] = ['label' => Text::_($P . 'EMAIL_MEET_BTN'), 'url' => (string) $row->meeting_url, 'primary' => true];
         }
         if (\in_array($kind, ['confirmed', 'request', 'rescheduled', 'guest'], true)) {
@@ -5362,9 +5369,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $amount = self::formatAmount((int) $row->amount_cents, (string) $row->currency, $this->langTag());
         }
 
-        $isPhone   = $this->rowLocation($row) === 'phone';
+        $kindLoc   = $this->rowLocation($row);
+        $isPhone   = $kindLoc === 'phone';
         $meetBlock = '';
-        if (!$isPhone && empty($row->meeting_url) && !empty($row->_meetPending)) {
+        if ($kindLoc === 'meet' && empty($row->meeting_url) && !empty($row->_meetPending)) {
             // The Google event is still being created: promise the link instead of showing an empty one.
             $meetBlock = '<p class="note-box t-head" style="margin:16px 0;padding:12px 16px;background-color:#f4f6fb;border:1px solid #d9deea;border-radius:8px;font-weight:600;">'
                 . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_MEET_PENDING')) . '</p>';
@@ -5372,12 +5380,15 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             // Phone appointment: no link, we say we will call the customer at the number they gave.
             $meetBlock = '<p class="note-box t-head" style="margin:16px 0;padding:12px 16px;background-color:#f4f6fb;border:1px solid #d9deea;border-radius:8px;font-weight:600;">'
                 . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_EMAIL_PHONE_CALL', (string) $row->customer_phone)) . '</p>';
+        } elseif ($kindLoc === 'place') {
+            $meetBlock = '<p class="note-box t-head" style="margin:16px 0;padding:12px 16px;background-color:#f4f6fb;border:1px solid #d9deea;border-radius:8px;font-weight:600;">'
+                . $e(Place::label((int) ($row->location_id ?? 0))) . '</p>';
         } elseif (!empty($row->meeting_url)) {
             $meetBlock = $this->inlineButton(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_MEET_BTN'), (string) $row->meeting_url);
         }
         $locLabel = $isPhone
             ? Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)
-            : Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET');
+            : ($kindLoc === 'place' ? Place::label((int) ($row->location_id ?? 0)) : Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'));
         $cancelBlock = '<p class="t-muted" style="margin:18px 0 0;font-size:14px;color:#5b6074;"><a class="t-link" href="' . $e($manageUrl) . '" style="color:#1f3f9a;text-decoration:underline;">'
             . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_MANAGE_LINK')) . '</a></p>';
 
@@ -5516,6 +5527,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $call = $forGuest ? Text::_('PLG_SYSTEM_WEBGBOOKING_ICS_PHONE_GUEST') : Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ICS_PHONE', (string) ($row->customer_phone ?? ''));
                 $lines[] = 'DESCRIPTION:' . $esc($call . $icsWhen);
                 $lines[] = 'LOCATION:' . $esc($call);
+            } elseif ($this->rowLocation($row) === 'place') {
+                $lines[] = 'DESCRIPTION:' . $esc(Place::label((int) ($row->location_id ?? 0)) . $icsWhen);
+                $lines[] = 'LOCATION:' . $esc(Place::address((int) ($row->location_id ?? 0)) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE'));
             } elseif (!empty($row->meeting_url)) {
                 $lines[] = 'DESCRIPTION:' . $esc((string) $row->meeting_url . $icsWhen);
                 $lines[] = 'LOCATION:' . $esc($row->meeting_url);
@@ -5682,6 +5696,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $L[] = $guest !== '' ? Text::_($P . 'GCAL_D_PHONE_CALL') : Text::sprintf($P . 'LOC_PHONE_AT', $ph);
         } else {
             $url = $meetUrl !== '' ? $meetUrl : (string) ($row->meeting_url ?? '');
+            if ($this->rowLocation($row) === 'place') {
+                $L[] = $this->gcalText(Place::label((int) ($row->location_id ?? 0)), 300);
+                $url = '';
+            }
             if ($url !== '' && self::httpUrlOk($url)) {
                 $L[] = Text::sprintf($P . 'GCAL_D_MEET', $url);
             }
@@ -5722,6 +5740,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if ($this->rowLocation($row) === 'phone') {
             return trim((string) ($row->guest_email ?? '')) !== '' ? Text::_($P . 'GCAL_LOC_PHONE_NONUM') : Text::sprintf($P . 'GCAL_LOC_PHONE', $this->gcalText((string) ($row->customer_phone ?? ''), 40));
         }
+        if ($this->rowLocation($row) === 'place') {
+            return $this->gcalText(Place::address((int) ($row->location_id ?? 0)), 300) ?: Text::_($P . 'LOC_PLACE');
+        }
         $url = $meetUrl !== '' ? $meetUrl : (string) ($row->meeting_url ?? '');
 
         return ($url !== '' && self::httpUrlOk($url)) ? Text::sprintf($P . 'GCAL_LOC_MEET_URL', $url) : Text::_($P . 'GCAL_LOC_MEET');
@@ -5754,6 +5775,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $tz    = $this->siteTz();
             $dur   = $this->rowDuration($row);
             $phone = $this->rowLocation($row) === 'phone';
+            $video = $this->rowLocation($row) === 'meet';   // only a video call asks Google for a Meet room
             $start = $row->booking_date . 'T' . $row->booking_time . ':00';
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
@@ -5780,7 +5802,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'status'       => 'confirmed',
             ];
 
-            if (!$phone) {
+            if ($video) {
                 $payload['conferenceData'] = ['createRequest' => [
                     'requestId'             => 'wgb-' . substr(hash_hmac('sha256', 'meet|' . $row->id, (string) $this->getApplication()->get('secret')), 0, 16),
                     'conferenceSolutionKey' => ['type' => 'hangoutsMeet'],
@@ -5796,7 +5818,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $base = 'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events';
 
             // sendUpdates=all => Google emails the calendar invite to the customer and the guest (only on the real insert).
-            $resp = $http->post($base . '?' . ($phone ? '' : 'conferenceDataVersion=1&') . 'sendUpdates=all', json_encode($payload), $hdr, 15);
+            $resp = $http->post($base . '?' . ($video ? 'conferenceDataVersion=1&' : '') . 'sendUpdates=all', json_encode($payload), $hdr, 15);
             $code = self::httpCode($resp);
 
             if ($code === 409) {
@@ -5813,7 +5835,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return '';
             }
 
-            if ($phone) {
+            if (!$video) {
                 return '';
             }
 
@@ -5882,6 +5904,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'notice' => (isset($ev['nt']) && $ev['nt'] !== null ? (int) $ev['nt'] : (int) $this->params->get('min_notice', 2)) * 3600,
             'window' => isset($ev['wn']) && $ev['wn'] !== null ? (int) $ev['wn'] : max(1, (int) $this->params->get('window_days', 30)),
             'days'   => !empty($ev['wd']) ? array_values($ev['wd']) : ($wd ?: [1, 2, 3, 4, 5]),
+            // the hours and the weekdays are the service's own (they limit the opening hours of a place too) or the ones of the site
+            'ownHours' => !empty($ev['ws']) || !empty($ev['we']),
+            'ownDays'  => !empty($ev['wd']),
             'bufBefore' => (isset($ev['bb']) ? max(0, (int) $ev['bb']) : max(0, (int) $this->params->get('buffer_before', 0))) * 60,
             'bufAfter'  => (isset($ev['ba']) ? max(0, (int) $ev['ba']) : max(0, (int) $this->params->get('buffer_after', 0))) * 60,
         ];
@@ -5895,7 +5920,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $wins = [];
-        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz) as [$a, $b]) {
+        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays'])) as [$a, $b]) {
             $wins[] = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($a, 60), $a % 60), $tz))->getTimestamp(),
                        (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $b . ' minutes')->getTimestamp(),
                        (int) $a, (int) $b];
@@ -6613,6 +6638,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         if ($this->rowLocation($row) === 'phone') {
             $meet = '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_LOCATION')) . '</td><td>' . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)) . '</td></tr>';
+        } elseif ($this->rowLocation($row) === 'place') {
+            $meet = '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_LOCATION')) . '</td><td>' . $e(Place::label((int) ($row->location_id ?? 0))) . '</td></tr>';
         } else {
             $meet = $row->meeting_url
                 ? '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_MEET_BTN')) . '</td><td><a href="' . $e($row->meeting_url) . '">' . $e($row->meeting_url) . '</a></td></tr>'

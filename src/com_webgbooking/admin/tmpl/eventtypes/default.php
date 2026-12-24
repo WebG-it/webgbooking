@@ -22,7 +22,7 @@ $wa->useScript('com_webgbooking.copylink');
 $e         = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
 $listOrder = $this->escape($this->state->get('list.ordering', 'ordering'));
 $listDirn  = $this->escape($this->state->get('list.direction', 'ASC'));
-$loc       = ['meet' => 'COM_WEBGBOOKING_ET_LOC_MEET', 'phone' => 'COM_WEBGBOOKING_ET_LOC_PHONE', 'choice' => 'COM_WEBGBOOKING_ET_LOC_CHOICE'];
+$loc       = ['meet' => 'COM_WEBGBOOKING_ET_LOC_MEET', 'phone' => 'COM_WEBGBOOKING_ET_LOC_PHONE', 'place' => 'COM_WEBGBOOKING_ET_LOC_PLACE', 'choice' => 'COM_WEBGBOOKING_ET_LOC_CHOICE'];
 ?>
 <?php echo class_exists(\WebG\Plugin\System\Webgbooking\Service\AdminMenu::class) ? \WebG\Plugin\System\Webgbooking\Service\AdminMenu::render() : ''; // entries the packages add ?>
 <form action="<?php echo Route::_('index.php?option=com_webgbooking&view=eventtypes'); ?>" method="post" name="adminForm" id="adminForm">

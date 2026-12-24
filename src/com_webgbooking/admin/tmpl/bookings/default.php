@@ -13,6 +13,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Layout\LayoutHelper;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
+use WebG\Plugin\System\Webgbooking\Service\Attention;
 
 $listOrder = $this->escape($this->state->get('list.ordering', 'booking_date'));
 $listDirn  = $this->escape($this->state->get('list.direction', 'DESC'));
@@ -34,6 +35,8 @@ $stLabel = static function (string $st): string {
 
     return Text::_($k) !== $k ? Text::_($k) : $st;
 };
+$esc = static fn($s): string => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+$day = static fn($d): string => preg_match('/^\d{4}-\d{2}-\d{2}\z/', (string) $d) ? HTMLHelper::_('date', (string) $d, 'D j M Y', false) : (string) $d;
 $payInfo = static function ($i): string {
     $ps = (string) ($i->payment_status ?? '');
     if ($ps === '' || (int) ($i->amount_cents ?? 0) <= 0) {
@@ -52,16 +55,40 @@ $payInfo = static function ($i): string {
 <?php foreach ((array) $this->alerts as $al) : ?>
     <div class="alert alert-<?php echo htmlspecialchars((string) $al[0], ENT_QUOTES, 'UTF-8'); ?>" role="alert"><?php echo htmlspecialchars((string) $al[1], ENT_QUOTES, 'UTF-8'); ?></div>
 <?php endforeach; ?>
-<?php if ((string) $this->ipDiag !== '') : ?>
-    <div class="alert alert-secondary py-2 small" role="note" id="wgb-ipdiag"><?php echo htmlspecialchars((string) $this->ipDiag, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php if ((string) $this->ipDiag !== '' && $this->ipBad) : ?>
+    <div class="alert alert-warning py-2 small" role="note" id="wgb-ipdiag"><?php echo htmlspecialchars((string) $this->ipDiag, ENT_QUOTES, 'UTF-8'); ?></div>
+<?php endif; ?>
+<?php if ($this->attention) : ?>
+    <section class="card border-warning mb-3" id="wgb-attention" aria-labelledby="wgb-attention-h">
+        <div class="card-header d-flex flex-wrap align-items-center gap-2">
+            <h2 class="h5 m-0 flex-grow-1" id="wgb-attention-h"><?php echo Text::plural('COM_WEBGBOOKING_ATTENTION_TITLE', (int) $st->attention); ?></h2>
+            <?php if ((int) $st->attention > \count($this->attention)) : ?>
+                <a class="btn btn-sm btn-outline-secondary" href="<?php echo Route::_('index.php?option=com_webgbooking&view=bookings&filter[status]=attention'); ?>"><?php echo Text::_('COM_WEBGBOOKING_ATTENTION_ALL'); ?></a>
+            <?php endif; ?>
+        </div>
+        <ul class="list-group list-group-flush">
+            <?php foreach ($this->attention as $i) : ?>
+                <?php $why = Attention::explain($i); ?>
+                <?php if ($why === null) : ?><?php continue; ?><?php endif; ?>
+                <li class="list-group-item d-flex flex-wrap align-items-start gap-3">
+                    <div class="flex-grow-1" style="flex-basis:20rem">
+                        <strong><?php echo $esc($i->customer_name); ?></strong>, <?php echo $esc($day($i->booking_date) . ' ' . $i->booking_time); ?><?php echo (string) ($i->event_name ?? '') !== '' ? ', ' . $esc($i->event_name) : ''; ?>
+                        <div><?php echo $esc($why['what']); ?></div>
+                        <div><strong><?php echo Text::_('COM_WEBGBOOKING_ATTENTION_DO'); ?></strong> <?php echo $esc($why['todo']); ?></div>
+                    </div>
+                    <a class="btn btn-sm btn-primary" href="<?php echo Route::_('index.php?option=com_webgbooking&view=booking&id=' . (int) $i->id); ?>"><?php echo Text::_('COM_WEBGBOOKING_ATTENTION_OPEN'); ?></a>
+                </li>
+            <?php endforeach; ?>
+        </ul>
+    </section>
 <?php endif; ?>
 <div class="row mb-3 g-2">
     <?php
     $cards = [
         ['COM_WEBGBOOKING_STAT_TODAY', (int) $st->today, 'text-bg-primary'],
         ['COM_WEBGBOOKING_STAT_UPCOMING', (int) $st->upcoming, 'text-bg-light'],
-        ['COM_WEBGBOOKING_STAT_PENDING', (int) $st->pending, 'text-bg-warning'],
-        ['COM_WEBGBOOKING_STAT_CONFIRMED', (int) $st->confirmed, 'text-bg-success'],
+        ['COM_WEBGBOOKING_STAT_PENDING', (int) $st->pending, 'text-bg-warning', 'pending'],
+        ['COM_WEBGBOOKING_STAT_CONFIRMED', (int) $st->confirmed, 'text-bg-success', 'confirmed'],
         ['COM_WEBGBOOKING_STAT_TOTAL', (int) $st->total, 'text-bg-secondary'],
     ];
     foreach ($cards as $c) : ?>
@@ -69,7 +96,7 @@ $payInfo = static function ($i): string {
             <div class="card <?php echo $c[2]; ?> text-center h-100">
                 <div class="card-body py-2">
                     <div class="fs-3 fw-bold"><?php echo $c[1]; ?></div>
-                    <div class="small text-uppercase"><?php echo Text::_($c[0]); ?></div>
+                    <div class="small text-uppercase"><?php if (isset($c[3])) : ?><a class="stretched-link text-reset text-decoration-none" href="<?php echo Route::_('index.php?option=com_webgbooking&view=bookings&filter[status]=' . $c[3]); ?>"><?php echo Text::_($c[0]); ?></a><?php else : ?><?php echo Text::_($c[0]); ?><?php endif; ?></div>
                 </div>
             </div>
         </div>
@@ -117,7 +144,7 @@ $payInfo = static function ($i): string {
                         ?>
                         <tr>
                             <td class="text-center"><?php echo HTMLHelper::_('grid.id', $rowNum, (int) $i->id); ?></td>
-                            <td><?php echo htmlspecialchars((string) $i->booking_date, ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td class="text-nowrap"><time datetime="<?php echo $esc($i->booking_date); ?>"><?php echo $esc($day($i->booking_date)); ?></time></td>
                             <td><?php echo htmlspecialchars((string) $i->booking_time, ENT_QUOTES, 'UTF-8'); ?></td>
                             <td>
                                 <a href="<?php echo $detail; ?>" class="fw-bold"><?php echo htmlspecialchars((string) $i->customer_name, ENT_QUOTES, 'UTF-8'); ?></a>
@@ -144,7 +171,7 @@ $payInfo = static function ($i): string {
                                 <?php endif; ?>
                             </td>
                             <td class="d-none d-lg-table-cell">
-                                <?php echo htmlspecialchars((($i->location ?? '') === 'phone' ? Text::_('COM_WEBGBOOKING_LOC_PHONE') : Text::_('COM_WEBGBOOKING_LOC_MEET')) . (!empty($i->duration_min) ? ' · ' . (int) $i->duration_min . ' min' : ''), ENT_QUOTES, 'UTF-8'); ?>
+                                <?php echo htmlspecialchars(Text::_(['phone' => 'COM_WEBGBOOKING_LOC_PHONE', 'place' => 'COM_WEBGBOOKING_LOC_PLACE'][$i->location ?? ''] ?? 'COM_WEBGBOOKING_LOC_MEET') . (!empty($i->duration_min) ? ' · ' . (int) $i->duration_min . ' min' : ''), ENT_QUOTES, 'UTF-8'); ?>
                                 <?php if (($i->location ?? '') === 'phone' && !empty($i->customer_phone)) : ?>
                                     <div class="small text-muted"><?php echo htmlspecialchars((string) $i->customer_phone, ENT_QUOTES, 'UTF-8'); ?></div>
                                 <?php endif; ?>
@@ -154,8 +181,10 @@ $payInfo = static function ($i): string {
                                     <a href="<?php echo htmlspecialchars((string) $i->meeting_url, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener noreferrer"><?php echo Text::_('COM_WEBGBOOKING_MEETING_LINK'); ?></a>
                                 <?php endif; ?>
                             </td>
-                            <td><span class="badge <?php echo $badge; ?>"><?php echo htmlspecialchars($stLabel((string) $i->status), ENT_QUOTES, 'UTF-8'); ?></span></td>
-                            <td class="d-none d-md-table-cell"><?php echo htmlspecialchars((string) $i->created, ENT_QUOTES, 'UTF-8'); ?></td>
+                            <td><span class="badge <?php echo $badge; ?>"><?php echo htmlspecialchars($stLabel((string) $i->status), ENT_QUOTES, 'UTF-8'); ?></span>
+                                <?php $why = Attention::explain($i); ?>
+                                <?php if ($why !== null) : ?><div class="small mt-1" style="min-width:14rem"><?php echo $esc($why['what']); ?></div><?php endif; ?></td>
+                            <td class="d-none d-md-table-cell"><?php echo HTMLHelper::_('date', $i->created, Text::_('DATE_FORMAT_LC5')); ?></td>
                         </tr>
                     <?php endforeach; ?>
                 <?php endif; ?>
@@ -171,3 +200,6 @@ $payInfo = static function ($i): string {
     <input type="hidden" name="boxchecked" value="0">
     <?php echo HTMLHelper::_('form.token'); ?>
 </form>
+<?php if ((string) $this->ipDiag !== '' && !$this->ipBad) : ?>
+    <details class="small text-muted mt-3"><summary><?php echo Text::_('COM_WEBGBOOKING_IPDIAG_TITLE'); ?></summary><p id="wgb-ipdiag"><?php echo htmlspecialchars((string) $this->ipDiag, ENT_QUOTES, 'UTF-8'); ?></p></details>
+<?php endif; ?>

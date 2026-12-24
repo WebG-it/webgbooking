@@ -37,7 +37,8 @@ class EventtypeModel extends AdminModel
                 // a new one starts with the common choices already made
                 $data->state = 1;
                 $data->listed = 1;
-                $data->location = 'meet';
+                // who works by appointment in a shop or a clinic receives in person; for everybody else nothing changes
+                $data->location = \in_array(\WebG\Plugin\System\Webgbooking\Service\Labels::sector(), ['clinic', 'barber', 'courses'], true) ? 'place' : 'meet';
                 $data->allow_guest = 1;
                 $data->price_currency = 'EUR';
             }

@@ -18,6 +18,9 @@ use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
 
 return new class () implements InstallerScriptInterface {
+    /** Did the version on disk before this one already have a permission for each operator? (read before the files are replaced) */
+    private bool $hadOperatorAcl = false;
+
     public function install(InstallerAdapter $adapter): bool
     {
         return true;
@@ -35,6 +38,9 @@ return new class () implements InstallerScriptInterface {
 
     public function preflight(string $type, InstallerAdapter $adapter): bool
     {
+        $access = JPATH_ADMINISTRATOR . '/components/com_webgbooking/access.xml';
+        $this->hadOperatorAcl = is_file($access) && str_contains((string) @file_get_contents($access), '<section name="operators">');
+
         return true;
     }
 
@@ -93,6 +99,9 @@ return new class () implements InstallerScriptInterface {
         }
 
         $this->ensureReminderTask();
+        if (!$this->hadOperatorAcl) {
+            $this->grantBookingRights();
+        }
 
         // a NEW install: the Options start with the ready-made values (a component does not store them by itself, as the plugin used to)
         if ($type === 'install') {
@@ -100,6 +109,56 @@ return new class () implements InstallerScriptInterface {
         }
 
         return true;
+    }
+
+    /**
+     * Once, coming from a version where who could manage the component saw every booking: the groups that could, keep doing it. Each new permission is
+     * allowed on the component only to the groups that already had the matching one of Joomla, and only where nobody has set it. From here on the
+     * permissions are the administrator's: a later update never touches them.
+     */
+    private function grantBookingRights(): void
+    {
+        $map = [
+            'webgbooking.agenda.view'  => 'core.manage',
+            'webgbooking.booking.edit' => 'core.edit.state',
+            'webgbooking.schedule.own' => 'core.edit',
+            'webgbooking.structure'    => 'core.edit',
+        ];
+        try {
+            $db    = Factory::getContainer()->get(DatabaseInterface::class);
+            $asset = new \Joomla\CMS\Table\Asset($db);
+            if (!$asset->loadByName('com_webgbooking')) {
+                return;
+            }
+            $rules = json_decode((string) $asset->rules, true);
+            $rules = \is_array($rules) ? $rules : [];
+            \Joomla\CMS\Access\Access::clearStatics();
+            $groups = array_map('intval', $db->setQuery(
+                $db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__usergroups'))->order($db->quoteName('lft'))
+            )->loadColumn() ?: []);
+            $changed = false;
+            foreach ($map as $new => $old) {
+                if (!empty($rules[$new])) {
+                    continue; // somebody has already decided
+                }
+                foreach ($groups as $g) {
+                    if (\Joomla\CMS\Access\Access::checkGroup($g, 'core.admin')) {
+                        continue;
+                    }
+                    if (\Joomla\CMS\Access\Access::checkGroup($g, 'core.manage', 'com_webgbooking') && \Joomla\CMS\Access\Access::checkGroup($g, $old, 'com_webgbooking')) {
+                        $rules[$new][$g] = 1;
+                        $changed         = true;
+                    }
+                }
+            }
+            if ($changed) {
+                $asset->rules = (string) json_encode($rules, JSON_FORCE_OBJECT);
+                $asset->store();
+                \Joomla\CMS\Access\Access::clearStatics();
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: a super user sees everything and can set the permissions in the Options.
+        }
     }
 
     /**

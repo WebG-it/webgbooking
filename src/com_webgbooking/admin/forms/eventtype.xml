@@ -43,6 +43,7 @@
             description="COM_WEBGBOOKING_ET_F_LOCATION_DESC">
             <option value="meet">COM_WEBGBOOKING_ET_LOC_MEET</option>
             <option value="phone">COM_WEBGBOOKING_ET_LOC_PHONE</option>
+            <option value="place">COM_WEBGBOOKING_ET_LOC_PLACE</option>
             <option value="choice">COM_WEBGBOOKING_ET_LOC_CHOICE</option>
         </field>
         <field name="avail_start" type="text" size="6" maxlength="5" filter="string" hint="09:00"

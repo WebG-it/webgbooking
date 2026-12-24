@@ -16,6 +16,7 @@
             onchange="this.form.submit();"
         >
             <option value="">COM_WEBGBOOKING_FILTER_STATUS_ALL</option>
+            <option value="attention">COM_WEBGBOOKING_STATUS_ATTENTION</option>
             <option value="pending">COM_WEBGBOOKING_STATUS_PENDING</option>
             <option value="confirmed">COM_WEBGBOOKING_STATUS_CONFIRMED</option>
             <option value="completed">COM_WEBGBOOKING_STATUS_COMPLETED</option>

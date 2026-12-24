@@ -12,6 +12,7 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\ListModel;
+use WebG\Plugin\System\Webgbooking\Service\Attention;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 class BookingsModel extends ListModel
@@ -69,7 +70,7 @@ class BookingsModel extends ListModel
         $db    = $this->getDatabase();
         $today = Factory::getDate()->format('Y-m-d');
 
-        // roles with a scope (S1-7): the counters count what the user may see, not the whole site
+        // permissions of Joomla (S1-7): the counters count what the user may see, not the whole site
         $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
         $count = function ($where = null) use ($db, $scope) {
             $q = $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_bookings'));
@@ -86,10 +87,25 @@ class BookingsModel extends ListModel
         return (object) [
             'total'     => $count(),
             'pending'   => $count($db->quoteName('status') . ' = ' . $db->quote('pending')),
+            'attention' => $count(Attention::condition($db)),
             'confirmed' => $count($db->quoteName('status') . ' = ' . $db->quote('confirmed')),
             'today'     => $count($db->quoteName('booking_date') . ' = ' . $db->quote($today) . ' AND ' . $db->quoteName('status') . ' NOT IN (' . $db->quote('cancelled') . ',' . $db->quote('expired') . ',' . $db->quote('awaiting_payment') . ')'),
             'upcoming'  => $count($db->quoteName('booking_date') . ' >= ' . $db->quote($today) . ' AND ' . $db->quoteName('status') . ' NOT IN (' . $db->quote('cancelled') . ',' . $db->quote('completed') . ',' . $db->quote('no-show') . ',' . $db->quote('expired') . ',' . $db->quote('awaiting_payment') . ')'),
         ];
+    }
+
+    /** The first bookings somebody has to look at, the nearest day first. @return list<object> */
+    public function getAttention(int $limit = 5): array
+    {
+        $db    = $this->getDatabase();
+        $q     = $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where(Attention::condition($db));
+        $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        if ($scope !== null) {
+            $q->where($scope);
+        }
+        $q->order($db->quoteName('booking_date'))->order($db->quoteName('booking_time'))->order($db->quoteName('id'));
+
+        return $db->setQuery($q, 0, $limit)->loadObjectList() ?: [];
     }
 
     protected function getListQuery()
@@ -99,7 +115,7 @@ class BookingsModel extends ListModel
             ->select('*')
             ->from($db->quoteName('#__webgbooking_bookings'));
 
-        // roles with a scope (S1-7): only the bookings of the operators and locations the user is given (nothing to filter for a user with no role)
+        // permissions of Joomla (S1-7): only the bookings of the operators and locations the user is given (nothing to filter for a user with no role)
         $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
         if ($scope !== null) {
             $query->where($scope);
@@ -116,7 +132,9 @@ class BookingsModel extends ListModel
         }
 
         $status = (string) $this->getState('filter.status');
-        if ($status !== '') {
+        if ($status === 'attention') {
+            $query->where(Attention::condition($db));
+        } elseif ($status !== '') {
             $query->where($db->quoteName('status') . ' = ' . $db->quote($status));
         }
 

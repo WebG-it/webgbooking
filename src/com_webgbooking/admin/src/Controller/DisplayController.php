@@ -23,6 +23,26 @@ class DisplayController extends BaseController
 {
     protected $default_view = 'bookings';
 
+    /**
+     * The event types and the texts of the emails are for who may change something in the component: a user who only has the agenda of one operator
+     * (core.manage and a permission on that operator) has nothing to do there.
+     */
+    public function display($cachable = false, $urlparams = [])
+    {
+        if (\in_array($this->input->getCmd('view', $this->default_view), ['eventtypes', 'eventtype', 'emails', 'email'], true)) {
+            $user = Factory::getApplication()->getIdentity();
+            $any  = false;
+            foreach (['core.create', 'core.edit', 'core.edit.state', 'core.delete', 'webgbooking.structure'] as $a) {
+                $any = $any || $user->authorise($a, 'com_webgbooking');
+            }
+            if (!$any) {
+                throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+            }
+        }
+
+        return parent::display($cachable, $urlparams);
+    }
+
     /** The bookings export streams customer PII — require component management rights. */
     private function requireManage(): void
     {
@@ -31,7 +51,7 @@ class DisplayController extends BaseController
         }
     }
 
-    /** Roles with a scope (S1-7): the export holds only the bookings the user may see ("1 = 1" when there is nothing to limit). */
+    /** Permissions of Joomla (S1-7): the export holds only the bookings the user may see ("1 = 1" when there is nothing to limit). */
     private function scopeCondition(DatabaseInterface $db): string
     {
         return StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id')) ?? '1 = 1';
@@ -80,7 +100,7 @@ class DisplayController extends BaseController
                 $r->status,
                 $r->meeting_url ?? '',
                 $this->customText($r->custom_data ?? ''),
-                ($r->location ?? '') === 'phone' ? 'phone' : 'meet',
+                \WebG\Plugin\System\Webgbooking\Service\Place::kind($r),
                 (string) ($r->duration_min ?? ''),
                 $r->event_name ?? '',
                 $r->payment_status ?? '',
@@ -130,7 +150,7 @@ class DisplayController extends BaseController
                 (string) $r->customer_name, (string) $r->customer_email, (string) ($r->customer_phone ?? ''),
                 (string) ($r->guest_email ?? ''), (string) ($r->notes ?? ''), (string) $r->status, (string) ($r->meeting_url ?? ''),
                 $this->customText($r->custom_data ?? ''),
-                ($r->location ?? '') === 'phone' ? 'phone' : 'meet', (string) ($r->duration_min ?? ''), (string) ($r->event_name ?? ''),
+                \WebG\Plugin\System\Webgbooking\Service\Place::kind($r), (string) ($r->duration_min ?? ''), (string) ($r->event_name ?? ''),
                 (string) ($r->payment_status ?? ''), isset($r->amount_cents) && $r->amount_cents !== null ? number_format(((int) $r->amount_cents) / 100, 2, '.', '') : '', (string) ($r->currency ?? ''),
                 (string) ($r->stripe_session_id ?? ''), (string) ($r->stripe_payment_intent ?? ''),
             ];

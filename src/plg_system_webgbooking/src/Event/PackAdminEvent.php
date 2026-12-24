@@ -46,7 +46,7 @@ final class PackAdminEvent extends BookingEvent
      *                                                       core.edit.state) in a write, none at all in a display (a GET has no token, so a screen can never write).
      * @param   array{create:bool,edit:bool,state:bool}|null  $show  The rights of the user, for DRAWING only (which buttons to show): in a display they are the real
      *                                                       rights while `can` is empty; null = the same as `can`.
-     * @param   array<string,array>|null  $scopes  Roles with a scope (S1-7): where the user may act, as StaffScope gives it, for each of view, edit, schedule, structure.
+     * @param   array<string,array>|null  $scopes  Permissions of Joomla (S1-7): where the user may act, as StaffScope gives it, for each of view, edit, schedule, structure.
      *                                                       null = no limit (a user with no role, and the tests).
      */
     public function __construct(

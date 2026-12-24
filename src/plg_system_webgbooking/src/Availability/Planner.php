@@ -492,13 +492,13 @@ final class Planner
                     self::$hours['s'][(int) $r->operator_id][] = $r;
                 }
                 try {
-                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ', ' . $db->quoteName('timezone') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
+                    $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ', ' . $db->quoteName('timezone') . ', ' . $db->quoteName('state') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
                 } catch (\Throwable $e) {
                     // a table without the timezone column: the hours alone, every place follows the zone of the site
                     $locs = $db->setQuery('SELECT ' . $db->quoteName('id') . ', ' . $db->quoteName('hours') . ' FROM ' . $db->quoteName('#__webgbooking_locations'))->loadObjectList() ?: [];
                 }
                 foreach ($locs as $l) {
-                    self::$hours['l'][(int) $l->id] = ['hours' => Windows::parseLocationHours($l->hours), 'tz' => isset($l->timezone) && Windows::zone($l->timezone) !== null ? trim((string) $l->timezone) : null];
+                    self::$hours['l'][(int) $l->id] = ['hours' => Windows::parseLocationHours($l->hours), 'tz' => isset($l->timezone) && Windows::zone($l->timezone) !== null ? trim((string) $l->timezone) : null, 'off' => isset($l->state) && (int) $l->state !== 1];
                 }
             } catch (\Throwable $e) {
             }
@@ -553,8 +553,8 @@ final class Planner
 
     /**
      * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2); the arithmetic is {@see Windows::forDay()},
-     * this reads what it needs. The base is the hours of the site (the service's own hours and days) for an operator
-     * who follows the site (use_site_hours = 1; the first operator too until he has hours of his own), for a resource and when nothing is configured: on a working day that is one window, otherwise
+     * this reads what it needs. The base is the opening hours of his place, when it has them, or the hours of the site (the service's own
+     * hours and days) for an operator who has none of his own (use_site_hours = 1; the first operator too until he has hours of his own), for a resource and when nothing is configured: on a working day that is one window, otherwise
      * none. An operator with his own hours has exactly the rows of his schedule that are valid on that date and weekday (several rows = shifts and
      * pauses), each cut to the opening hours of its place when that place has hours of its own (`locations.hours`; a place with NULL hours limits
      * nobody, so an operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in the order
@@ -564,9 +564,11 @@ final class Planner
      *
      * @param   int[]                $siteDays  working weekdays of the site (0 = Sunday)
      * @param   \DateTimeZone|null   $siteTz    zone of the site, for the places that have a zone of their own (null = no conversion)
+     * @param   bool                 $serviceHours  $siteStart and $siteEnd are the service's own (they limit the hours of a place too)
+     * @param   bool                 $serviceDays   $siteDays are the service's own
      * @return  list<array{0:int,1:int}>
      */
-    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null): array
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false): array
     {
         $h   = self::loadHours($db);
         $own = false;
@@ -575,6 +577,7 @@ final class Planner
             // 0.38.0 (S1-13): the first operator (is_default) follows the site until he has hours of his own: he is "own" only when he asked for
             // them (use_site_hours = 0) AND has at least one row; without rows he follows the site, so nothing changes from 0.37.0. The others as before.
             $own = $op !== null && empty($op->use_site_hours) && (empty($op->is_default) || !empty($h['s'][$operatorId]));
+            $locationId = self::operatorPlace($db, $op);
         }
 
         return Windows::forDay([
@@ -586,11 +589,21 @@ final class Planner
             'siteStart'         => $siteStart,
             'siteEnd'           => $siteEnd,
             'siteDays'          => $siteDays,
+            'serviceHours'      => $serviceHours,
+            'serviceDays'       => $serviceDays,
             'own'               => $own,
             'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
             'locations'         => $h['l'],
             'exceptions'        => self::exceptionsFor($db, $date),
         ], $siteTz);
+    }
+
+    /** The place an operator belongs to: his own if it is still there, else the default one. */
+    public static function operatorPlace(DatabaseInterface $db, ?object $op): int
+    {
+        $id = (int) ($op->location_id ?? 0);
+
+        return $id > 0 && isset(self::loadHours($db)['l'][$id]) ? $id : self::defaultLocationId($db);
     }
 
     /** One operator by id (cached). */
@@ -686,7 +699,7 @@ final class Planner
             }
         }
 
-        return self::defaultLocationId($db);
+        return self::operatorPlace($db, $operatorId > 0 ? self::operatorById($db, $operatorId) : null);
     }
 
     // ------------------------------------------------------------------------------------------------

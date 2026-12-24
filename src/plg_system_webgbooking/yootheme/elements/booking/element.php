@@ -109,7 +109,7 @@ return [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_WHERE'),
             'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_GOOGLE_MEET_A_MEET'),
             'type' => 'select',
-            'options' => [Text::_('PLG_SYSTEM_WEBGBOOKING_EL_GOOGLE_MEET') => 'meet', Text::_('PLG_SYSTEM_WEBGBOOKING_EL_PHONE_CALL_I_CALL') => 'phone', Text::_('PLG_SYSTEM_WEBGBOOKING_EL_VISITOR_CHOICE') => 'choice'],
+            'options' => [Text::_('PLG_SYSTEM_WEBGBOOKING_EL_GOOGLE_MEET') => 'meet', Text::_('PLG_SYSTEM_WEBGBOOKING_EL_PHONE_CALL_I_CALL') => 'phone', Text::_('PLG_SYSTEM_WEBGBOOKING_EL_VISITOR_CHOICE') => 'choice', Text::_('PLG_SYSTEM_WEBGBOOKING_EL_IN_PERSON') => 'place'],
         ],
         'avail_start' => [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_AVAILABLE_FROM_HH_MM'),

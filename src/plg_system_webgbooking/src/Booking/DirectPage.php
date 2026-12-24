@@ -66,6 +66,7 @@ final class DirectPage
             'clock' => '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
             'video' => '<rect x="3" y="6" width="12" height="12" rx="2"/><path d="M15 10l6-3v10l-6-3"/>',
             'phone' => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
+            'pin'   => '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>',
             'tag'   => '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
         ];
 
@@ -162,7 +163,7 @@ final class DirectPage
     /**
      * One event: name of the business, title, duration, place, price, description, and the whole widget.
      *
-     * @param array $v 'brand', 'lang', 'asset', 'ver', 'title', 'description', 'duration' (min), 'location' (meet|phone|choice),
+     * @param array $v 'brand', 'lang', 'asset', 'ver', 'title', 'description', 'duration' (min), 'location' (meet|phone|choice|place),
      *                 'price' (text or ''), 'w' (WidgetConfig::build result), 'labels' => [minutes, meet, phone, choice, intro]
      */
     public static function event(array $v): string
@@ -173,6 +174,8 @@ final class DirectPage
         $loc = (string) $v['location'];
         if ($loc === 'phone') {
             $meta[] = self::icon('phone') . '<span>' . self::e($L['phone']) . '</span>';
+        } elseif ($loc === 'place') {
+            $meta[] = self::icon('pin') . '<span>' . self::e($L['place'] ?? '') . '</span>';
         } elseif ($loc === 'choice') {
             $meta[] = self::icon('video') . '<span>' . self::e($L['choice']) . '</span>';
         } else {

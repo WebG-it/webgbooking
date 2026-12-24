@@ -423,6 +423,15 @@ return new class () implements InstallerScriptInterface {
             }
         }
 
+        // 0.38.0: the place an operator belongs to (null = the default place): he follows its hours and its special days until he has hours of his own
+        try {
+            if (!$db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_operators') . ' LIKE ' . $db->quote('location_id'))->loadResult()) {
+                $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_operators') . ' ADD COLUMN ' . $n('location_id') . ' INT UNSIGNED NULL')->execute();
+            }
+        } catch (\Throwable $e) {
+            $problems[] = 'operators column location_id: ' . $e->getMessage();
+        }
+
         // the event type is the service: same table, same name, four new columns
         $svcCols = [
             'kind'     => "VARCHAR(12) NOT NULL DEFAULT 'appointment'",

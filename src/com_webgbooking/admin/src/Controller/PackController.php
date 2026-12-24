@@ -92,10 +92,23 @@ class PackController extends BaseController
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        $can = [
-            'create' => (bool) $user->authorise('core.create', 'com_webgbooking'),
-            'edit'   => (bool) $user->authorise('core.edit', 'com_webgbooking'),
-            'state'  => (bool) $user->authorise('core.edit.state', 'com_webgbooking'),
+        // where this user may act, from the permissions of Joomla on the component and on each operator; a package limits its screens and its writes to it
+        $db     = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+        $scopes = [
+            'view'      => StaffScope::forView($db, $user),
+            'edit'      => StaffScope::forEdit($db, $user),
+            'schedule'  => StaffScope::forSchedule($db, $user),
+            'structure' => StaffScope::forStructure($db, $user),
+        ];
+
+        // who may change the bookings or the hours of one operator needs no core.edit on the component (that would open the event types and the emails
+        // too): his own permission is enough to write, and every screen of a package checks the scope of what is written
+        $books = StaffScope::any($scopes['edit']);
+        $works = $books || StaffScope::any($scopes['schedule']) || StaffScope::any($scopes['structure']);
+        $can   = [
+            'create' => $works || (bool) $user->authorise('core.create', 'com_webgbooking'),
+            'edit'   => $works || (bool) $user->authorise('core.edit', 'com_webgbooking'),
+            'state'  => $books || StaffScope::any($scopes['structure']) || (bool) $user->authorise('core.edit.state', 'com_webgbooking'),
         ];
 
         if ($mode === PackAdminEvent::MODE_SUBMIT) {
@@ -129,14 +142,6 @@ class PackController extends BaseController
             $can = ['create' => false, 'edit' => false, 'state' => false];
         }
 
-        // roles with a scope (S1-7): where this user may act; a package limits its screens and its writes to it
-        $db     = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
-        $scopes = [
-            'view'      => StaffScope::forView($db, $user),
-            'edit'      => StaffScope::forEdit($db, $user),
-            'schedule'  => StaffScope::forSchedule($db, $user),
-            'structure' => StaffScope::forStructure($db, $user),
-        ];
 
         return Events::adminPack(new PackAdminEvent($pack, $mode, $view, $this->app->getInput(), $readOnly, Capabilities::all(), $can, $show, $scopes));
     }

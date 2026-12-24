@@ -12,4 +12,10 @@
         <action name="webgbooking.schedule.own" title="COM_WEBGBOOKING_ACTION_SCHEDULE_OWN" description="COM_WEBGBOOKING_ACTION_SCHEDULE_OWN_DESC" />
         <action name="webgbooking.structure" title="COM_WEBGBOOKING_ACTION_STRUCTURE" description="COM_WEBGBOOKING_ACTION_STRUCTURE_DESC" />
     </section>
+    <!-- one asset for each operator: com_webgbooking.operators.<id>, child of the component (what is not set here is inherited) -->
+    <section name="operators">
+        <action name="webgbooking.agenda.view" title="COM_WEBGBOOKING_ACTION_AGENDA_VIEW" />
+        <action name="webgbooking.booking.edit" title="COM_WEBGBOOKING_ACTION_BOOKING_EDIT" />
+        <action name="webgbooking.schedule.own" title="COM_WEBGBOOKING_ACTION_SCHEDULE_OWN" />
+    </section>
 </access>

@@ -87,6 +87,7 @@ $human = static function (int $m): string {
 
 // ---------------------------------------------------------------- data
 $isPhone  = ($i->location ?? '') === 'phone';
+$isPlace  = ($i->location ?? '') === 'place';
 $phoneRaw = trim((string) ($i->customer_phone ?? ''));
 $telHref  = preg_replace('/[^0-9+]/', '', $phoneRaw);
 $meetUrl  = trim((string) ($i->meeting_url ?? ''));
@@ -218,6 +219,10 @@ $dl = static function (string $label, string $valueHtml): string {
     <?php echo HTMLHelper::_('form.token'); ?>
 </form>
 
+<?php $why = \WebG\Plugin\System\Webgbooking\Service\Attention::explain($i); ?>
+<?php if ($why !== null) : ?>
+    <div class="alert alert-<?php echo $e($why['level']); ?>" role="status" id="wgb-why"><p class="mb-1"><?php echo $e($why['what']); ?></p><p class="mb-0"><strong><?php echo $e(Text::_('COM_WEBGBOOKING_ATTENTION_DO')); ?></strong> <?php echo $e($why['todo']); ?></p></div>
+<?php endif; ?>
 <div class="wgb-bk">
     <header class="wgb-bk-hero">
         <?php if (!empty($i->event_name)) : ?>
@@ -240,12 +245,12 @@ $dl = static function (string $label, string $valueHtml): string {
             if ($dur > 0) {
                 $meta[] = Text::sprintf('COM_WEBGBOOKING_DETAIL_MIN', $dur);
             }
-            $meta[] = Text::_($isPhone ? 'COM_WEBGBOOKING_LOC_PHONE' : 'COM_WEBGBOOKING_LOC_MEET');
+            $meta[] = $isPlace ? \WebG\Plugin\System\Webgbooking\Service\Place::label((int) ($i->location_id ?? 0)) : Text::_($isPhone ? 'COM_WEBGBOOKING_LOC_PHONE' : 'COM_WEBGBOOKING_LOC_MEET');
             echo $e(implode(', ', $meta));
             ?>
         </p>
 
-        <?php if ($active) : ?>
+        <?php if ($active && !$isPlace) : ?>
             <div class="wgb-bk-cta">
                 <?php if ($isPhone) : ?>
                     <?php if ($telHref !== '') : ?>

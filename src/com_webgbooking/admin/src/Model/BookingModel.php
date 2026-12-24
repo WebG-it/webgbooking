@@ -36,7 +36,7 @@ class BookingModel extends BaseDatabaseModel
             ->from($db->quoteName('#__webgbooking_bookings'))
             ->where($db->quoteName('id') . ' = :id')
             ->bind(':id', $id, \Joomla\Database\ParameterType::INTEGER);
-        // roles with a scope (S1-7): a booking out of the scope does not exist for the user (the same answer as a number that is not a booking)
+        // permissions of Joomla (S1-7): a booking out of the scope does not exist for the user (the same answer as a number that is not a booking)
         $scope = StaffScope::condition(StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
         if ($scope !== null) {
             $q->where($scope);

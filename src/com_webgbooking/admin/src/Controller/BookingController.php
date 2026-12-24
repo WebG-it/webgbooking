@@ -16,6 +16,7 @@ use Joomla\CMS\Language\Text;
 use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
  * Admin actions on individual bookings: change status (confirm/cancel/complete/no-show) and delete.
@@ -40,7 +41,7 @@ class BookingController extends BaseController
     public function confirmnotify()
     {
         $this->checkToken();
-        $this->requireRight('core.edit.state');
+        $this->requireEdit();
 
         $ids = $this->cid();
         $id  = $ids[0] ?? 0;
@@ -85,7 +86,7 @@ class BookingController extends BaseController
     private function changeStatus(string $task): void
     {
         $this->checkToken();
-        $this->requireRight('core.edit.state');
+        $this->requireEdit();
 
         $ids    = $this->cid();
         $status = self::STATUS_TASKS[$task] ?? '';
@@ -183,6 +184,15 @@ class BookingController extends BaseController
         }
 
         return array_values(array_filter(array_map('intval', $cid), static fn($i) => $i > 0));
+    }
+
+    /** To confirm, cancel or change the state of a booking: the permission on the bookings of at least one operator (the model then acts on those only). */
+    private function requireEdit(): void
+    {
+        $db = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+        if (!StaffScope::any(StaffScope::forEdit($db, Factory::getApplication()->getIdentity()))) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
     }
 
     /** Enforce the admin permission for the action. */

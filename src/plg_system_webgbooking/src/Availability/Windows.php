@@ -17,7 +17,8 @@ namespace WebG\Plugin\System\Webgbooking\Availability;
  * Composition, in this order:
  *   1. the base. An operator with his own hours (`own`) has the rows of his schedule that are valid on that date and weekday (several rows
  *      on one day = shifts and pauses), each cut to the opening hours of ITS place when that place has hours of its own. Everybody else
- *      (the default operator, one who follows the site, a resource, a plain site) has the one window of the site on a working weekday.
+ *      (one who follows his place, a resource, a plain site) has the opening hours of his place when it has hours of its own (0.38.0), cut to the
+ *      hours and the weekdays of the service when the service has its own; else the one window of the site on a working weekday.
  *   2. the exceptions that cover the date, in the order site, place, operator, resource (and by id inside a scope): `closed` removes a
  *      stretch (the whole day when it has no minutes), `open` adds one (an extra shift). A later one wins over an earlier one, so the most
  *      specific wins; an `open` is exactly what it says, it may open outside the hours of the place or of the site, and on a day the site is closed.
@@ -41,10 +42,11 @@ final class Windows
     /**
      * @param   array{
      *     day:string, operatorId?:int, resourceId?:int, locationId?:int, defaultLocationId?:int,
-     *     siteStart:int, siteEnd:int, siteDays:int[], own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable
+     *     siteStart:int, siteEnd:int, siteDays:int[], serviceHours?:bool, serviceDays?:bool, own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable
      * }  $c  day = Y-m-d of the site; operatorId/resourceId = who (0 = none); locationId = the place of a candidate who does not name one in
-     *        its rows (0 = the default place); siteStart/siteEnd/siteDays = the window of the site (the service); own = the operator has
-     *        his own hours; shifts = his schedule rows; locations = [id => ['hours' => ?array (see parseLocationHours), 'tz' => ?string]];
+     *        its rows (0 = the default place); siteStart/siteEnd/siteDays = the window of the site (the service); serviceHours/serviceDays = the hours/the
+     *        weekdays are the service's own, so they limit the hours of a place too; own = the operator has
+     *        his own hours; shifts = his schedule rows; locations = [id => ['hours' => ?array (see parseLocationHours), 'tz' => ?string, 'off'? => bool (nobody can be booked there)]];
      *        exceptions = every exception row (the ones that do not cover the day are skipped here).
      * @param   \DateTimeZone|null  $siteTz  the zone of the site; null = no conversion between zones
      * @return  list<array{0:int,1:int}>  [startMin, endMin] in wall-clock minutes of the day of the site, sorted and merged
@@ -72,6 +74,9 @@ final class Windows
         $out = [];
         foreach ($dates as $d) {
             foreach (self::pieces($c, $d) as [$a, $b, $loc, $siteClock]) {
+                if (!empty($locs[$loc]['off'])) {
+                    continue; // a place that is not active takes no booking, whoever works there and whatever opens it
+                }
                 // a stretch written in the clock of the site (the window of the site, a site-wide `open`) is never converted, whatever zone
                 // its place carries: `locations.timezone` of the default place is only the zone the site had when 0.37.0 migrated it
                 if ($siteClock) {
@@ -171,7 +176,7 @@ final class Windows
                 if (!self::validShift($r)) {
                     continue;
                 }
-                $loc = (int) ($r['location_id'] ?? 0) > 0 ? (int) $r['location_id'] : $defLoc;
+                $loc = (int) ($r['location_id'] ?? 0) > 0 ? (int) $r['location_id'] : $baseLoc;
                 $at[$loc] = true;
                 if ((int) $r['weekday'] !== $w || !self::covers($r['valid_from'] ?? null, $r['valid_to'] ?? null, $date)) {
                     continue;
@@ -179,6 +184,15 @@ final class Windows
                 // each shift stays inside the opening hours of its place; a place with no hours of its own limits nobody
                 foreach (self::cut($locs[$loc]['hours'] ?? null, $w, (int) $r['start_min'], (int) $r['end_min']) as [$a, $b]) {
                     $win[] = [$a, $b, $loc, false];
+                }
+            }
+        } elseif (($locs[$baseLoc]['hours'] ?? null) !== null) {
+            // the place has opening hours of its own: whoever has none of his own follows them (several stretches a day = a pause for everybody)
+            $lo = empty($c['serviceHours']) ? 0 : $siteS;
+            $hi = empty($c['serviceHours']) ? 1440 : $siteE;
+            if (empty($c['serviceDays']) || \in_array($w, array_map('intval', (array) $c['siteDays']), true)) {
+                foreach (self::cut($locs[$baseLoc]['hours'], $w, $lo, $hi) as [$a, $b]) {
+                    $win[] = [$a, $b, $baseLoc, false];
                 }
             }
         } elseif (\in_array($w, array_map('intval', (array) $c['siteDays']), true)) {

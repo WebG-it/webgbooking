@@ -191,7 +191,7 @@ final class WidgetConfig
             'dur'  => $numOrNull($props['event_duration'] ?? ''),
             'bb'   => $numOrNull($props['event_buffer_before'] ?? ''),
             'ba'   => $numOrNull($props['event_buffer_after'] ?? ''),
-            'loc'  => self::enum($props['event_location'] ?? '', ['meet', 'phone', 'choice'], 'meet'),
+            'loc'  => self::enum($props['event_location'] ?? '', ['meet', 'phone', 'choice', 'place'], 'meet'),
             'name' => mb_substr(trim(strip_tags((string) ($props['service'] ?? ''))), 0, 120),
         ];
     }
@@ -378,6 +378,8 @@ final class WidgetConfig
                 'emailNotePhone' => Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_NOTE_PHONE'),
                 'locChoice'   => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_CHOICE'),
                 'locMeet'     => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'),
+                'locPlace'    => \WebG\Plugin\System\Webgbooking\Service\Place::label(),
+                'emailNotePlace' => Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_NOTE_PLACE'),
                 'locPhone'    => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE'),
                 'fPhoneNeeded' => Text::_('PLG_SYSTEM_WEBGBOOKING_FIELD_PHONE_NEEDED'),
                 'phoneReq'    => Text::_('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED'),

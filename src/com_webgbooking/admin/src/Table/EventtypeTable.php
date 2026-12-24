@@ -63,7 +63,7 @@ class EventtypeTable extends Table
             $this->$f = (int) $this->$f === 1 ? 1 : 0;
         }
         $this->ordering   = (int) $this->ordering;
-        $this->location   = \in_array((string) $this->location, ['meet', 'phone', 'choice'], true) ? (string) $this->location : 'meet';
+        $this->location   = \in_array((string) $this->location, ['meet', 'phone', 'choice', 'place'], true) ? (string) $this->location : 'meet';
 
         // minutes: empty = the plugin's default; a number outside the range the widget accepts is refused
         foreach (['duration' => [5, 480], 'buffer_before' => [0, 240], 'buffer_after' => [0, 240], 'avail_notice' => [0, 720], 'avail_window' => [1, 365]] as $f => [$lo, $hi]) {

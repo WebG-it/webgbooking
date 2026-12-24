@@ -15,17 +15,17 @@ use Joomla\Database\DatabaseInterface;
 use WebG\Plugin\System\Webgbooking\Availability\Planner;
 
 /**
- * Roles with a scope (plan 2.3, S1-7). The ACL of the component says WHAT a user may do (the actions below, next to core.*), the rows of
- * `#__webgbooking_staff` say WHERE: all, one operator, one location, at a level (view < edit < manage). ONE filter serves every list and
- * every action on bookings, so a screen cannot forget it:
+ * Who sees and changes which bookings: the permissions of Joomla and nothing else. Every operator has an asset of his own
+ * (`com_webgbooking.operators.<id>`, child of the component, created by Joomla the first time a permission is set on it), so a user group is
+ * allowed or denied on one operator as it is on a category of articles: what is not set on the operator is inherited from the component,
+ * and "Denied" always wins. ONE filter serves every list and every action on bookings, so a screen cannot forget it:
  *
- *   - a super user and a user with core.admin on the component: no limit (as before);
- *   - a user with NO row: no limit, exactly as today (a site that never uses roles behaves as before);
- *   - a user with rows: only what the rows give, at the level asked, and only if the ACL action for it is allowed to him;
- *   - a guest, an unknown scope, a row without id: nothing (fail closed). A scope that cannot be read from the database: nothing.
+ *   - a super user and a user with core.admin on the component: no limit;
+ *   - allowed on the component and denied on no operator: everything;
+ *   - otherwise: only the operators he is allowed on;
+ *   - a guest, an operator without id, a database that cannot be read: nothing (fail closed).
  *
- * A booking is in the scope of a row when its operator or its location is the one of the row. A booking with neither (a very old row) is
- * seen by "all" only. A location row never gives the hours, exceptions or services of an operator: those need the operator, or "all".
+ * A booking with no operator (a very old row) is seen only by who sees everything. The table `#__webgbooking_staff` of 0.37.0 was never used and is not read.
  */
 final class StaffScope
 {
@@ -34,14 +34,8 @@ final class StaffScope
     public const ACL_SCHEDULE  = 'webgbooking.schedule.own';
     public const ACL_STRUCTURE = 'webgbooking.structure';
 
-    public const LEVELS = ['view' => 1, 'edit' => 2, 'manage' => 3];
-    public const SCOPES = ['all', 'operator', 'location'];
-
-    /**
-     * The level of the row "no access" (S1-12): a user who had roles and lost the last one is given a row with this level, so that having no rows
-     * (= everything, as today) never happens by taking a role away. It is not a rank: build() reads it as 0, which gives nothing at any level asked.
-     */
-    public const LEVEL_NONE = 'none';
+    /** The asset of an operator is this prefix and his id (the name Joomla gives it from the address of the screen of the operator). */
+    public const ASSET = 'com_webgbooking.operators.';
 
     /** @var array<string,array> */
     private static array $memo = [];
@@ -59,37 +53,30 @@ final class StaffScope
     }
 
     /**
-     * The scope the rows give at a minimum level. Pure.
+     * The scope from what Joomla answered: allowed on the component or not, the operators that exist, the ones he is allowed on. Pure.
+     * "Everything" needs the component AND every operator: one "Denied" on an operator is enough to have a list instead.
      *
-     * @param   iterable<array|object>  $rows  scope, scope_id, level
+     * @param   int[]  $ids      the operators that exist
+     * @param   int[]  $allowed  the ones the user is allowed on
      * @return  array{restricted:bool,all:bool,operators:int[],locations:int[]}
      */
-    public static function build(iterable $rows, string $need = 'view'): array
+    public static function compose(bool $component, array $ids, array $allowed): array
     {
-        $rank = self::LEVELS[$need] ?? 99;
-        $out  = self::denied();
-        foreach ($rows as $r) {
-            $r     = (array) $r;
-            $level = self::LEVELS[(string) ($r['level'] ?? '')] ?? 0;
-            if ($level < $rank) {
-                continue;
-            }
-            $scope = (string) ($r['scope'] ?? '');
-            $id    = \is_numeric($r['scope_id'] ?? null) ? (int) $r['scope_id'] : 0;
-            if ($scope === 'all') {
-                $out['all'] = true;
-            } elseif ($scope === 'operator' && $id > 0) {
-                $out['operators'][] = $id;
-            } elseif ($scope === 'location' && $id > 0) {
-                $out['locations'][] = $id;
-            }
+        $valid   = static fn(array $l): array => array_values(array_unique(array_filter(array_map('intval', $l), static fn(int $i): bool => $i > 0)));
+        $ids     = $valid($ids);
+        $allowed = array_values(array_intersect($valid($allowed), $ids));
+        if ($component && \count($allowed) === \count($ids)) {
+            return self::unrestricted();
         }
-        $out['operators'] = array_values(array_unique($out['operators']));
-        $out['locations'] = array_values(array_unique($out['locations']));
-        sort($out['operators']);
-        sort($out['locations']);
+        sort($allowed);
 
-        return $out;
+        return ['operators' => $allowed] + self::denied();
+    }
+
+    /** Does the scope give anything at all? Pure. */
+    public static function any(array $scope): bool
+    {
+        return !empty($scope['all']) || !empty($scope['operators']) || !empty($scope['locations']);
     }
 
     /** Is a booking of this operator and location in the scope? Pure. */
@@ -103,7 +90,7 @@ final class StaffScope
             || ($locationId !== null && $locationId > 0 && \in_array($locationId, $scope['locations'] ?? [], true));
     }
 
-    /** May the user act on THIS operator's hours, exceptions and services? "all" or the operator itself; a location never. Pure. */
+    /** May the user act on THIS operator's hours, special days and services? "all" or the operator itself; a location never. Pure. */
     public static function allowsOperator(array $scope, int $operatorId): bool
     {
         return !empty($scope['all']) || ($operatorId > 0 && \in_array($operatorId, $scope['operators'] ?? [], true));
@@ -139,41 +126,50 @@ final class StaffScope
 
     // ------------------------------------------------------------------ the database and the user
 
-    /** Bookings the user may see (level view, ACL agenda.view). */
+    /** Bookings the user may see. */
     public static function forView(DatabaseInterface $db, ?User $user): array
     {
-        return self::forUser($db, $user, 'view', self::ACL_VIEW);
+        return self::forUser($db, $user, self::ACL_VIEW);
     }
 
-    /** Bookings the user may change, cancel or delete (level edit, ACL booking.edit). */
+    /** Bookings the user may change, cancel or delete: only among the ones he may see. */
     public static function forEdit(DatabaseInterface $db, ?User $user): array
     {
-        return self::forUser($db, $user, 'edit', self::ACL_EDIT);
+        $edit = self::forUser($db, $user, self::ACL_EDIT);
+        $view = self::forUser($db, $user, self::ACL_VIEW);
+        if (!empty($view['all'])) {
+            return $edit;
+        }
+        if (!empty($edit['all'])) {
+            return $view;
+        }
+
+        return ['operators' => array_values(array_intersect($edit['operators'], $view['operators']))] + self::denied();
     }
 
-    /** Operators whose hours, exceptions and services the user may change (level edit, ACL schedule.own). */
+    /** Operators whose hours, special days and services the user may change. */
     public static function forSchedule(DatabaseInterface $db, ?User $user): array
     {
-        return self::forUser($db, $user, 'edit', self::ACL_SCHEDULE);
+        return self::forUser($db, $user, self::ACL_SCHEDULE);
     }
 
-    /** The structure (operators, services, roles): level manage on "all", ACL structure. */
+    /** The structure (operators, services): a permission of the component, never of one operator. */
     public static function forStructure(DatabaseInterface $db, ?User $user): array
     {
-        return self::forUser($db, $user, 'manage', self::ACL_STRUCTURE);
+        return self::forUser($db, $user, self::ACL_STRUCTURE);
     }
 
-    public static function forUser(DatabaseInterface $db, ?User $user, string $need, string $acl): array
+    public static function forUser(DatabaseInterface $db, ?User $user, string $acl): array
     {
         if ($user === null || (int) $user->id <= 0) {
             return self::denied();
         }
-        $key = (int) $user->id . '|' . $need . '|' . $acl;
+        $key = (int) $user->id . '|' . $acl;
         if (isset(self::$memo[$key])) {
             return self::$memo[$key];
         }
 
-        return self::$memo[$key] = self::load($db, $user, $need, $acl);
+        return self::$memo[$key] = self::load($db, $user, $acl);
     }
 
     public static function reset(): void
@@ -181,71 +177,41 @@ final class StaffScope
         self::$memo = [];
     }
 
-    /** Does this user have any row (a user with none is not limited)? */
-    public static function hasRows(DatabaseInterface $db, int $userId): bool
-    {
-        if ($userId <= 0) {
-            return false;
-        }
-        $t = Planner::tableState($db, '#__webgbooking_staff');
-        if ($t === 'error') {
-            return true; // could not tell: treated as "has roles" (the safe answer, nobody is widened)
-        }
-        if ($t === 'no') {
-            return false;
-        }
-
-        $r = self::rows($db, $userId);
-
-        return $r !== null && \count($r) > 0;
-    }
-
-    /** @return array<int,object>|null  null = the table could not be read */
-    private static function rows(DatabaseInterface $db, int $userId): ?array
-    {
-        try {
-            return $db->setQuery(
-                $db->getQuery(true)
-                    ->select([$db->quoteName('scope'), $db->quoteName('scope_id'), $db->quoteName('level')])
-                    ->from($db->quoteName('#__webgbooking_staff'))
-                    ->where($db->quoteName('user_id') . ' = ' . (int) $userId)
-            )->loadObjectList() ?: [];
-        } catch (\Throwable $e) {
-            return null;
-        }
-    }
-
-    private static function load(DatabaseInterface $db, User $user, string $need, string $acl): array
+    private static function load(DatabaseInterface $db, User $user, string $acl): array
     {
         try {
             if ($user->authorise('core.admin') || $user->authorise('core.admin', 'com_webgbooking')) {
                 return self::unrestricted();
             }
-        } catch (\Throwable $e) {
-            return self::denied();
-        }
-        $t = Planner::tableState($db, '#__webgbooking_staff');
-        if ($t === 'error') {
-            return self::denied(); // the probe failed for a reason other than "no such table": in doubt, nothing (S1-12)
-        }
-        if ($t === 'no') {
-            return self::unrestricted(); // a site where the table was never made: no roles, as before
-        }
-        $rows = self::rows($db, (int) $user->id);
-        if ($rows === null) {
-            return self::denied();
-        }
-        if (!$rows) {
-            return self::unrestricted(); // no row = as today
-        }
-        try {
-            if (!$user->authorise($acl, 'com_webgbooking')) {
-                return self::denied();
+            $component = (bool) $user->authorise($acl, 'com_webgbooking');
+            if ($acl === self::ACL_STRUCTURE) {
+                return $component ? self::unrestricted() : self::denied();
             }
+            $t = Planner::tableState($db, '#__webgbooking_operators');
+            if ($t === 'error') {
+                return self::denied(); // could not tell: in doubt, nothing
+            }
+            if ($t === 'no') {
+                return $component ? self::unrestricted() : self::denied(); // a site with no operators: the permission of the component is all there is
+            }
+            $ids = array_map('intval', $db->setQuery(
+                $db->getQuery(true)->select($db->quoteName('id'))->from($db->quoteName('#__webgbooking_operators'))
+            )->loadColumn() ?: []);
+            $own = array_flip($db->setQuery(
+                $db->getQuery(true)->select($db->quoteName('name'))->from($db->quoteName('#__assets'))
+                    ->where($db->quoteName('name') . ' LIKE ' . $db->quote(self::ASSET . '%'))
+            )->loadColumn() ?: []);
+            $allowed = [];
+            foreach ($ids as $id) {
+                // an operator nobody set a permission on has no asset: he inherits the component
+                if (isset($own[self::ASSET . $id]) ? (bool) $user->authorise($acl, self::ASSET . $id) : $component) {
+                    $allowed[] = $id;
+                }
+            }
+
+            return self::compose($component, $ids, $allowed);
         } catch (\Throwable $e) {
             return self::denied();
         }
-
-        return self::build($rows, $need);
     }
 }

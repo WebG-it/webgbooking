@@ -164,7 +164,7 @@ trait StaffBooking
                 'hook_cfg'        => $this->hookCfgJson($actions),
                 'cust_cfg'        => (string) json_encode(['on' => $notify, 'subject' => (string) $actions['customer']['subject'], 'body' => (string) $actions['customer']['body']]),
                 'source_url'      => '',
-                'meeting_url'     => $loc === 'phone' ? '' : trim((string) $this->params->get('meeting_url', '')),
+                'meeting_url'     => $loc !== 'meet' ? '' : trim((string) $this->params->get('meeting_url', '')),
                 'guest_email'     => '',
                 'customer_tz'     => null,
                 'manage_token'    => bin2hex(random_bytes(16)),

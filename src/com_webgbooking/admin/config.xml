@@ -59,6 +59,9 @@
         <field name="google_sheet_id" type="text" default="" size="60"
             label="PLG_SYSTEM_WEBGBOOKING_GOOGLE_SHEET_LABEL"
             description="PLG_SYSTEM_WEBGBOOKING_GOOGLE_SHEET_DESC" />
+        <field name="place_address" type="text" default="" size="70" maxlength="255" filter="string"
+            label="PLG_SYSTEM_WEBGBOOKING_PLACE_ADDRESS_LABEL"
+            description="PLG_SYSTEM_WEBGBOOKING_PLACE_ADDRESS_DESC" />
         <field name="meeting_url" type="url" default=""
             label="PLG_SYSTEM_WEBGBOOKING_MEETING_URL_LABEL"
             description="PLG_SYSTEM_WEBGBOOKING_MEETING_URL_DESC" />

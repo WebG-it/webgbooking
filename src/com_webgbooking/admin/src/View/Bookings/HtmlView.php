@@ -27,6 +27,11 @@ class HtmlView extends BaseHtmlView
     public $canDelete = false;
     /** @var array<int, array{0:string,1:string}> banners shown above the list: [bootstrap class, text] */
     public $alerts = [];
+    /** @var object[] the first bookings that need somebody (Attention says why) */
+    public $attention = [];
+    public $ipDiag = '';
+    /** The address of the visitors is not read well: said openly, not among the technical data. */
+    public $ipBad = false;
 
     public function display($tpl = null)
     {
@@ -39,9 +44,10 @@ class HtmlView extends BaseHtmlView
         $this->stats         = $this->getModel()->getStats();
 
         $user               = Factory::getApplication()->getIdentity();
-        $this->canEditState = $user->authorise('core.edit.state', 'com_webgbooking');
+        $this->canEditState = \WebG\Plugin\System\Webgbooking\Service\StaffScope::any(\WebG\Plugin\System\Webgbooking\Service\StaffScope::forEdit(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $user));
         $this->canDelete    = $user->authorise('core.delete', 'com_webgbooking');
 
+        $this->attention = $model->getAttention();
         $this->alerts = $this->collectAlerts();
         $this->ipDiag = $this->ipDiagnostic($user);
 
@@ -67,13 +73,15 @@ class HtmlView extends BaseHtmlView
             $in = Factory::getApplication()->getInput()->server;
             $d  = $engine->ipDiagnosis((string) $in->getString('REMOTE_ADDR', ''), (string) $in->getString('HTTP_CF_CONNECTING_IP', ''));
 
+            $this->ipBad = \in_array($d['mode'], ['unrecognized', 'noheader'], true);
+
             return Text::sprintf('COM_WEBGBOOKING_IPDIAG_LINE', Text::_('COM_WEBGBOOKING_IPDIAG_MODE_' . strtoupper($d['mode'])), Text::_('COM_WEBGBOOKING_IPDIAG_FMT_' . strtoupper($d['fmt'])), $d['tail'] === '' ? '-' : '...' . $d['tail']);
         } catch (\Throwable $e) {
             return '';
         }
     }
 
-    /** Things the admin must not miss: test-mode Stripe, undecryptable keys, bookings whose effects did not complete. */
+    /** Things the admin must not miss: test-mode Stripe, undecryptable keys (the bookings that need somebody have their own panel). */
     private function collectAlerts(): array
     {
         $out = [];
@@ -93,22 +101,6 @@ class HtmlView extends BaseHtmlView
                         $out[] = ['danger', Text::_('COM_WEBGBOOKING_BANNER_WHSEC_BROKEN')];
                     }
                 }
-            }
-        } catch (\Throwable $e) {
-        }
-
-        try {
-            $db = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
-            $fq = $db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_bookings'))
-                ->where($db->quoteName('fx_state') . ' IN (' . $db->quote('retry') . ',' . $db->quote('failed') . ')')
-                ->where($db->quoteName('status') . ' IN (' . $db->quote('pending') . ',' . $db->quote('confirmed') . ')');
-            $fs = \WebG\Plugin\System\Webgbooking\Service\StaffScope::condition(\WebG\Plugin\System\Webgbooking\Service\StaffScope::forView($db, Factory::getApplication()->getIdentity()), $db->quoteName('operator_id'), $db->quoteName('location_id'));
-            if ($fs !== null) {
-                $fq->where($fs);
-            }
-            $n  = (int) $db->setQuery($fq)->loadResult();
-            if ($n > 0) {
-                $out[] = ['danger', Text::sprintf('COM_WEBGBOOKING_BANNER_FX', $n)];
             }
         } catch (\Throwable $e) {
         }
