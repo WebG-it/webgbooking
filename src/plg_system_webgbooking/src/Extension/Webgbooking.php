@@ -6342,8 +6342,18 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     private function monthSlots(string $from, string $to, array $ev = []): void
     {
+        $days = $this->freeDays($from, $to, $ev);
+        if ($days === null) {
+            $this->respond(['days' => (object) [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
+        }
+        $this->respond(['days' => $days ?: (object) []]);
+    }
+
+    /** The free times of every day of the range (at most 62 days): 'Y-m-d' => ['09:00', ...]. null = the calendars could not be read. */
+    private function freeDays(string $from, string $to, array $ev): ?array
+    {
         if (!empty($ev['dead']) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
-            $this->respond(['days' => (object) []]);
+            return [];
         }
 
         try {
@@ -6363,7 +6373,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $busyTo = (clone $last)->modify('+1 day')->format('Y-m-d');
             $plan = $this->planData((int) ($ev['svc'] ?? 0), $cur->format('Y-m-d'), $busyTo, $tz, true);
             if ($plan === null) {
-                $this->respond(['days' => (object) [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
+                return null;
             }
 
             $days = [];
@@ -6383,9 +6393,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $cur->modify('+1 day');
             }
 
-            $this->respond(['days' => $days ?: (object) []]);
+            return $days;
         } catch (\Throwable $e) {
-            $this->respond(['days' => (object) []]);
+            return [];
         }
     }
 

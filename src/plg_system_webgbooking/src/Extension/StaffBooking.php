@@ -16,6 +16,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
 use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
+use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
@@ -229,6 +230,30 @@ trait StaffBooking
         Events::afterBook($row, 'staff');
 
         return ['status' => 'ok', 'id' => (int) $row->id];
+    }
+
+    /**
+     * The free times of a service, the ones its page would show (for the web services of Joomla). $operator 0 = whoever is free.
+     *
+     * @return array<string,list<string>>|null  day => times; null = the calendars could not be read, or the service is not there
+     */
+    public function adminFreeSlots(int $service, string $from, string $to, int $operator = 0, string $way = ''): ?array
+    {
+        $type = EventTypes::get($service);
+        if (!$type) {
+            return null;
+        }
+        $ev = InPerson::apply($this->resolveEvent(WidgetConfig::eventCfg(EventTypes::props($type))), $way);
+        if ($ev === null) {
+            return [];
+        }
+        $before             = $this->onlyOperator;
+        $this->onlyOperator = max(0, $operator);
+        try {
+            return $this->freeDays($from, $to, ['svc' => $service] + $ev);
+        } finally {
+            $this->onlyOperator = $before;
+        }
     }
 
     /**

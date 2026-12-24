@@ -20,6 +20,11 @@
         <folder>js</folder>
         <filename>joomla.asset.json</filename>
     </media>
+    <api>
+        <files folder="api">
+            <folder>src</folder>
+        </files>
+    </api>
     <administration>
         <menu link="option=com_webgbooking" img="class:default">COM_WEBGBOOKING</menu>
         <submenu>

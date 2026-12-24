@@ -21,5 +21,6 @@
         <file type="component" id="com_webgbooking">com_webgbooking.zip</file>
         <file type="plugin" id="webgbooking" group="system">plg_system_webgbooking.zip</file>
         <file type="plugin" id="webgbookingreminders" group="task">plg_task_webgbookingreminders.zip</file>
+        <file type="plugin" id="webgbooking" group="webservices">plg_webservices_webgbooking.zip</file>
     </files>
 </extension>
