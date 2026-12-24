@@ -7322,7 +7322,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * the register is a row of the key/value table, taken with a plain INSERT (the primary key lets one process in) BEFORE sending and given
      * back if the send fails, so two processes at once, or a task run every five minutes, never write twice and a failure is retried.
      *
-     * @return array{operators:int, sent:int, failed:int, skipped:int}  skipped = operators with nothing on the agenda or no email
+     * @return array{operators:int, sent:int, failed:int, skipped:int}  skipped = operators with nothing on the agenda, no email address, or who do not want it
      */
     public function runOperatorAgenda(?int $nowTs = null): array
     {
@@ -7347,7 +7347,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             $ops = $db->setQuery(
                 $db->getQuery(true)
-                    ->select([$db->quoteName('id'), $db->quoteName('title'), $db->quoteName('email'), $db->quoteName('is_default')])
+                    ->select('*')
                     ->from($db->quoteName('#__webgbooking_operators'))
                     ->where($db->quoteName('state') . ' = 1')
                     ->order($db->quoteName('id'))
@@ -7387,7 +7387,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $opId  = (int) $o->id;
                 $email = trim((string) $o->email);
                 $lines = $byOp[$opId] ?? [];
-                if (!$lines || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                if (!$lines || (int) ($o->agenda_mail ?? 1) === 0 || $email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
                     $res['skipped']++;
                     continue;
                 }

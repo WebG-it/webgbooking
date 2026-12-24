@@ -95,7 +95,7 @@ Text::script('COM_WEBGBOOKING_EM_PREVIEW_FAILED');
                     </div>
                 </div>
                 <div class="d-grid gap-2 mt-3">
-                    <button type="button" class="btn btn-outline-primary" data-wgb-preview><span class="icon-eye" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_EM_PREVIEW'); ?></button>
+                    <button type="button" class="btn btn-outline-secondary" data-wgb-preview><span class="icon-eye" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_EM_PREVIEW'); ?></button>
                     <button type="button" class="btn btn-outline-secondary" data-wgb-test><span class="icon-envelope" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_EM_SEND_TEST'); ?></button>
                 </div>
                 <p class="small text-muted mt-2"><?php echo Text::_('COM_WEBGBOOKING_EM_SAMPLE_NOTE'); ?></p>

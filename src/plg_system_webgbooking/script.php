@@ -425,6 +425,10 @@ return new class () implements InstallerScriptInterface {
 
         // 0.38.0: the place an operator belongs to (null = the default place): he follows its hours and its special days until he has hours of his own
         try {
+            // the evening email can be switched off for one operator: on for who updates (the option of the component is what switches it on at all)
+            if (!$db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_operators') . ' LIKE ' . $db->quote('agenda_mail'))->loadResult()) {
+                $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_operators') . ' ADD COLUMN ' . $n('agenda_mail') . ' TINYINT NOT NULL DEFAULT 1')->execute();
+            }
             if (!$db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_operators') . ' LIKE ' . $db->quote('location_id'))->loadResult()) {
                 $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_operators') . ' ADD COLUMN ' . $n('location_id') . ' INT UNSIGNED NULL')->execute();
             }

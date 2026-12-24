@@ -105,14 +105,7 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
     <?php endforeach; ?>
 </div>
 
-<div class="mb-3">
-    <a class="btn btn-success" href="<?php echo Route::_('index.php?option=com_webgbooking&task=exportcsv&' . $token . '=1'); ?>">
-        <span class="icon-file-csv" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_EXPORT_CSV'); ?>
-    </a>
-    <a class="btn btn-success" href="<?php echo Route::_('index.php?option=com_webgbooking&task=exportxlsx&' . $token . '=1'); ?>">
-        <span class="icon-file-excel" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_EXPORT_XLSX'); ?>
-    </a>
-</div>
+<?php echo \WebG\Component\Webgbooking\Administrator\Helper\Export::buttons(\WebG\Component\Webgbooking\Administrator\Helper\Export::WHAT); ?>
 
 <form action="<?php echo Route::_('index.php?option=com_webgbooking&view=bookings'); ?>" method="post" name="adminForm" id="adminForm">
     <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>

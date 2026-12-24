@@ -17,7 +17,7 @@ import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 SRC = os.path.join(ROOT, "src")
-CHILDREN = ["com_webgbooking", "plg_system_webgbooking", "plg_task_webgbookingreminders"]
+CHILDREN = ["com_webgbooking", "plg_system_webgbooking", "plg_task_webgbookingreminders", "plg_webservices_webgbooking"]
 FIXED_TIME = (2026, 10, 18, 0, 0, 0)
 
 
@@ -103,7 +103,7 @@ def main():
     plugin = open(os.path.join(SRC, "plg_system_webgbooking", "src", "Extension", "Webgbooking.php"), encoding="utf-8").read()
     asset = re.search(r"const ASSET_VER = '([^']+)'", plugin).group(1)
     wrong = {"ASSET_VER": asset} if asset != version else {}
-    for child, manifest in (("com_webgbooking", "com_webgbooking.xml"), ("plg_system_webgbooking", "webgbooking.xml"), ("plg_task_webgbookingreminders", "webgbookingreminders.xml")):
+    for child, manifest in (("com_webgbooking", "com_webgbooking.xml"), ("plg_system_webgbooking", "webgbooking.xml"), ("plg_task_webgbookingreminders", "webgbookingreminders.xml"), ("plg_webservices_webgbooking", "webgbooking.xml")):
         v = manifest_version(os.path.join(SRC, child, manifest))
         if v != version:
             wrong[child] = v

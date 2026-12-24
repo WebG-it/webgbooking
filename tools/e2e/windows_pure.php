@@ -71,8 +71,9 @@ $w = win($own + ['locations' => $locs, 'shifts' => [sh(1, 540, 780, 2), sh(1, 84
 ok('L2 two shifts in two places: each cut by its own place, the place with no hours leaves it whole', $w === [[600, 720], [840, 1080]], $w);
 ok('L3 a place with no hours for the weekday is closed', win($own + ['locations' => $locs, 'shifts' => [sh(1, 540, 1080, 3)]]) === []);
 ok('L4 a shift of an unknown place is not cut (no hours known)', win($own + ['locations' => $locs, 'shifts' => [sh(1, 540, 1080, 99)]]) === [[540, 1080]]);
-ok('L5 a shift with no place takes the default place (the default has hours here)', win($own + ['defaultLocationId' => 2, 'locations' => $locs, 'shifts' => [sh(1, 540, 1080)]]) === [[600, 720], [840, 960]]);
-ok('L6 who follows the site is not cut by the hours of a place', win(['locationId' => 2, 'locations' => $locs]) === [[540, 1080]]);
+ok('L5 a shift with no place takes the place of the operator (it has hours here)', win($own + ['locationId' => 2, 'locations' => $locs, 'shifts' => [sh(1, 540, 1080)]]) === [[600, 720], [840, 960]]);
+ok('L6 who has no hours of his own inherits the ones of his place', win(['locationId' => 2, 'locations' => $locs]) === [[600, 720], [840, 960]]);
+ok('L7 ... and the ones of the site when the place has none', win(['locationId' => 1, 'locations' => $locs]) === [[540, 1080]]);
 
 // ---- exceptions
 $w = win(['exceptions' => [ex('site', 0, '2026-06-01', '2026-06-01', null, null)]]);

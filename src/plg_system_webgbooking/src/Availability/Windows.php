@@ -186,7 +186,7 @@ final class Windows
                     $win[] = [$a, $b, $loc, false];
                 }
             }
-        } elseif (($locs[$baseLoc]['hours'] ?? null) !== null) {
+        } elseif (\is_array($locs[$baseLoc]['hours'] ?? null)) {
             // the place has opening hours of its own: whoever has none of his own follows them (several stretches a day = a pause for everybody)
             $lo = empty($c['serviceHours']) ? 0 : $siteS;
             $hi = empty($c['serviceHours']) ? 1440 : $siteE;
@@ -333,7 +333,7 @@ final class Windows
      */
     public static function cut($open, int $weekday, int $start, int $end): array
     {
-        if ($open === null) {
+        if (!\is_array($open)) {
             return [[$start, $end]];
         }
         $out = [];
