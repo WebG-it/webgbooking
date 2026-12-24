@@ -5922,6 +5922,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             // the hours and the weekdays are the service's own (they limit the opening hours of a place too) or the ones of the site
             'ownHours' => !empty($ev['ws']) || !empty($ev['we']),
             'ownDays'  => !empty($ev['wd']),
+            // they come from the place of a meeting in person: they limit the shifts of an operator with hours of his own as well
+            'atHours'  => !empty($ev['at']['h']),
+            'atDays'   => !empty($ev['at']['d']),
             'bufBefore' => (isset($ev['bb']) ? max(0, (int) $ev['bb']) : max(0, (int) $this->params->get('buffer_before', 0))) * 60,
             'bufAfter'  => (isset($ev['ba']) ? max(0, (int) $ev['ba']) : max(0, (int) $this->params->get('buffer_after', 0))) * 60,
         ];
@@ -5935,7 +5938,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $wins = [];
-        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays'])) as [$a, $b]) {
+        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays']), !empty($c['atHours']), !empty($c['atDays'])) as [$a, $b]) {
             $wins[] = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($a, 60), $a % 60), $tz))->getTimestamp(),
                        (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $b . ' minutes')->getTimestamp(),
                        (int) $a, (int) $b];

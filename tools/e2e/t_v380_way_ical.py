@@ -36,5 +36,13 @@ g=G['wgb Escluso']; r=store(su,'com_webgbooking','webgbooking.structure',g,'1');
 try:
     c,l=link('t_esc',3); t('structure without the agenda of 3: no link',c==403 and not l,c); h=U['t_esc'].req(V('operators','&layout=edit&id=3')); t('and no box',h[0]==200 and 'operator.ical' not in h[1],h[0]); t('operator 2, which he sees: box there','operator.ical' in U['t_esc'].req(V('operators','&layout=edit&id=2'))[1])
 finally: [store(su,'com_webgbooking',a,g,'') for a in ('webgbooking.structure','core.edit')]
+# operator 2 has hours of her own, Monday to Friday 9-13 and 14-18; Torino receives on Monday and Wednesday, 9-12
+sql("delete from jp_webgbooking_bookings where customer_name='Prova Luogo'")
+sql("insert into jp_webgbooking_service_operator (service_id,operator_id) values (20,2)")
+try:
+    a,h=new(tor,'2027-01-19','10:00','2'); t('own hours: Torino on Tuesday refused',a==0); b,h=new(tor,'2027-01-18','15:00','2'); t('own hours: Torino on Monday afternoon refused',b==0)
+    c1,h=new(tor,'2027-01-18','10:00','2'); t('own hours: Torino on Monday morning booked',c1>0)
+    d,h=new('20|meet','2027-01-19','10:00','2'); t('control: same Tuesday by Meet booked',d>0); d,h=new('20|meet','2027-01-18','15:00','2'); t('control: same Monday afternoon by Meet booked',d>0)
+finally: sql("delete from jp_webgbooking_service_operator where service_id=20 and operator_id=2")
 sql("delete from jp_webgbooking_bookings where customer_name='Prova Luogo'")
 print('REV',n[1],'/',n[0])

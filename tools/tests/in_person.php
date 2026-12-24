@@ -39,5 +39,18 @@ t('the usual way keeps everything', P::apply($ev, 'meet') === $ev);
 t('one way only is taken by itself', P::apply(['loc' => 'place', 'pl' => [$pl[1]]] + $ev, '')['at']['t'] === 'Studio Roma');
 t('of: only a booking in a place', P::of((object) ['location' => 'place', 'avail_cfg' => json_encode(['at' => $a['at']])])['t'] === 'Studio Torino' && P::of((object) ['location' => 'meet', 'avail_cfg' => json_encode(['at' => $a['at']])]) === null && P::of((object) ['location' => 'place', 'avail_cfg' => null]) === null);
 
+// an operator with hours of his own: the days and hours of the place hold for him too, the ones of the service do not (as before)
+require __DIR__ . '/../../src/plg_system_webgbooking/src/Availability/Windows.php';
+$own = static fn(string $day, array $x, int $wd = 1): array => \WebG\Plugin\System\Webgbooking\Availability\Windows::forDay($x + ['day' => $day, 'operatorId' => 5, 'resourceId' => 0, 'locationId' => 1,
+    'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 720, 'siteDays' => [1], 'own' => true, 'serviceHours' => true, 'serviceDays' => true,
+    'shifts' => [['weekday' => 1, 'start_min' => 600, 'end_min' => 1080], ['weekday' => 2, 'start_min' => 840, 'end_min' => 1080]], 'locations' => [], 'exceptions' => []]);
+$lim = ['placeHours' => true, 'placeDays' => true];
+t('own hours, day of the place: cut to its hours', $own('2027-01-04', $lim) === [[600, 720]], $own('2027-01-04', $lim));
+t('own hours, a day the place does not receive', $own('2027-01-05', $lim) === [], $own('2027-01-05', $lim));
+t('own hours, place with days only', $own('2027-01-04', ['placeDays' => true]) === [[600, 1080]] && $own('2027-01-05', ['placeDays' => true]) === []);
+t('own hours, shift outside the hours of the place', $own('2027-01-05', ['placeHours' => true]) === []);
+t('own hours, no place chosen: as before', $own('2027-01-05', []) === [[840, 1080]]);
+t('the place says which limits are its own', P::apply(['loc' => 'meet', 'pl' => $pl] + $ev, 'p:' . $pl[0]['k'])['at']['d'] === 1 && !isset(P::apply(['loc' => 'meet', 'pl' => $pl] + $ev, 'p:' . $pl[1]['k'])['at']['d']));
+
 echo $ok === $n ? "IN PERSON OK $ok/$n\n" : "IN PERSON FAIL $ok/$n\n";
 exit($ok === $n ? 0 : 1);

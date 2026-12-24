@@ -238,7 +238,15 @@ trait StaffBooking
     /** The event for the way that was asked; not said = the usual one. null = a way it does not offer, or a service held in several places and none was chosen. */
     private static function inWay(array $ev, string $way): ?array
     {
-        return $way === '' && ($ev['loc'] ?? 'meet') !== 'place' ? $ev : InPerson::apply($ev, $way);
+        $loc = (string) ($ev['loc'] ?? 'meet');
+        if (!empty($ev['pl'])) {
+            return $way === '' && $loc !== 'place' ? $ev : InPerson::apply($ev, $way);
+        }
+        if ($way !== '' && !\in_array($way, $loc === 'choice' ? ['meet', 'phone'] : [$loc], true)) {
+            return null;
+        }
+
+        return $way === '' ? $ev : ['loc' => $way] + $ev;
     }
 
     /**

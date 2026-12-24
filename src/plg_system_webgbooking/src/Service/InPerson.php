@@ -117,9 +117,11 @@ final class InPerson
                 if ($p['f'] !== null) {
                     $ev['ws'] = $p['f'];
                     $ev['we'] = $p['u'];
+                    $ev['at']['h'] = 1;   // these hours are the place's: they hold for who works by his own hours too
                 }
                 if ($p['d']) {
                     $ev['wd'] = $p['d'];
+                    $ev['at']['d'] = 1;
                 }
 
                 return $ev;

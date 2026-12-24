@@ -566,9 +566,11 @@ final class Planner
      * @param   \DateTimeZone|null   $siteTz    zone of the site, for the places that have a zone of their own (null = no conversion)
      * @param   bool                 $serviceHours  $siteStart and $siteEnd are the service's own (they limit the hours of a place too)
      * @param   bool                 $serviceDays   $siteDays are the service's own
+     * @param   bool                 $placeHours    $siteStart and $siteEnd are of the place of a meeting in person: the shifts stay inside them too
+     * @param   bool                 $placeDays     $siteDays are of the place of a meeting in person
      * @return  list<array{0:int,1:int}>
      */
-    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false): array
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false, bool $placeHours = false, bool $placeDays = false): array
     {
         $h   = self::loadHours($db);
         $own = false;
@@ -591,6 +593,8 @@ final class Planner
             'siteDays'          => $siteDays,
             'serviceHours'      => $serviceHours,
             'serviceDays'       => $serviceDays,
+            'placeHours'        => $placeHours,
+            'placeDays'         => $placeDays,
             'own'               => $own,
             'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
             'locations'         => $h['l'],

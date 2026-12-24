@@ -42,7 +42,7 @@ final class Windows
     /**
      * @param   array{
      *     day:string, operatorId?:int, resourceId?:int, locationId?:int, defaultLocationId?:int,
-     *     siteStart:int, siteEnd:int, siteDays:int[], serviceHours?:bool, serviceDays?:bool, own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable
+     *     siteStart:int, siteEnd:int, siteDays:int[], serviceHours?:bool, serviceDays?:bool, placeHours?:bool, placeDays?:bool, own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable
      * }  $c  day = Y-m-d of the site; operatorId/resourceId = who (0 = none); locationId = the place of a candidate who does not name one in
      *        its rows (0 = the default place); siteStart/siteEnd/siteDays = the window of the site (the service); serviceHours/serviceDays = the hours/the
      *        weekdays are the service's own, so they limit the hours of a place too; own = the operator has
@@ -178,11 +178,15 @@ final class Windows
                 }
                 $loc = (int) ($r['location_id'] ?? 0) > 0 ? (int) $r['location_id'] : $baseLoc;
                 $at[$loc] = true;
-                if ((int) $r['weekday'] !== $w || !self::covers($r['valid_from'] ?? null, $r['valid_to'] ?? null, $date)) {
+                if ((int) $r['weekday'] !== $w || !self::covers($r['valid_from'] ?? null, $r['valid_to'] ?? null, $date)
+                    || (!empty($c['placeDays']) && !\in_array($w, array_map('intval', (array) $c['siteDays']), true))) {
                     continue;
                 }
                 // each shift stays inside the opening hours of its place; a place with no hours of its own limits nobody
-                foreach (self::cut($locs[$loc]['hours'] ?? null, $w, (int) $r['start_min'], (int) $r['end_min']) as [$a, $b]) {
+                // and inside the days and hours of the place of a meeting in person, when it has its own
+                $from = empty($c['placeHours']) ? (int) $r['start_min'] : max((int) $r['start_min'], $siteS);
+                $to   = empty($c['placeHours']) ? (int) $r['end_min'] : min((int) $r['end_min'], $siteE);
+                foreach ($to > $from ? self::cut($locs[$loc]['hours'] ?? null, $w, $from, $to) : [] as [$a, $b]) {
                     $win[] = [$a, $b, $loc, false];
                 }
             }
