@@ -10,6 +10,7 @@ namespace WebG\Plugin\System\Webgbooking\Service;
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use WebG\Plugin\System\Webgbooking\Event\AdminMenuEvent;
@@ -34,12 +35,27 @@ final class AdminMenu
         if (!$items) {
             return '';
         }
-        $h = '<nav class="mb-3" aria-label="WebG Booking"><ul class="nav nav-pills">';
+        $h = '<nav class="mb-3" aria-label="WebG Booking"><ul class="nav nav-tabs">';
         foreach ($items as $i) {
-            $h .= '<li class="nav-item"><a class="nav-link" href="' . htmlspecialchars(Route::_($i['link'], false), ENT_QUOTES, 'UTF-8') . '">'
+            $on = self::isCurrent($i['link']);
+            $h .= '<li class="nav-item"><a class="nav-link' . ($on ? ' active fw-bold" aria-current="page' : '') . '" href="' . htmlspecialchars(Route::_($i['link'], false), ENT_QUOTES, 'UTF-8') . '">'
                 . htmlspecialchars(Labels::fill(Text::_($i['label'])), ENT_QUOTES, 'UTF-8') . '</a></li>';
         }
 
         return $h . '</ul></nav>';
+    }
+
+    /** Is this entry the screen on display? The form of one item ("operator") belongs to the entry of its list ("operators"). */
+    private static function isCurrent(string $link): bool
+    {
+        parse_str((string) parse_url($link, PHP_URL_QUERY), $q);
+        $view = \is_string($q['view'] ?? null) ? $q['view'] : '';
+        if ($view === '') {
+            return false;
+        }
+        $input = Factory::getApplication()->getInput();
+        $now   = $input->getCmd('view', '');
+
+        return $input->getCmd('pack', '') === ($q['pack'] ?? '') && ($now === $view || $now . 's' === $view);
     }
 }

@@ -169,7 +169,7 @@ month0 = month('', D_M1, D_M2)
 h = adm.get(LIST)
 check('A1 the operators page opens inside the component, with the entry in the navigation (the address escaped once, not twice)',
       'id="wgbOperatorList"' in h and 'task=pack.display&amp;pack=studio&amp;view=operators">Operators</a>' in h and '&amp;amp;' not in h.split('wgb-studio-operators')[0].split('<main')[-1], h[:200])
-check('A2 the first operator is listed as "First" and Active, with no delete button anywhere', ('badge bg-info ms-1">First<' in h) and 'Active</span>' in h and 'delete' not in h.lower().split('<table')[1].split('</table>')[0])
+check('A2 the first operator is listed as "Main" and Active, with no delete button anywhere', ('badge bg-info ms-1">Main<' in h) and 'Active</span>' in h and 'delete' not in h.lower().split('<table')[1].split('</table>')[0])
 check('A3 a licensed user who may create sees "Add Operator" (operators.multi is on)', 'Add Operator' in h)
 for name, url in (('an unknown package', LIST.replace('pack=studio', 'pack=nope')), ('a package name with a path', LIST.replace('pack=studio', 'pack=..%2Fstudio')),
                   ('a name in capitals', LIST.replace('pack=studio', 'pack=Studio')), ('an unknown view', LIST.replace('view=operators', 'view=zzz')),
