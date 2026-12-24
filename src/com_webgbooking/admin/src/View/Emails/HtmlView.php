@@ -27,6 +27,7 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
+        \WebG\Component\Webgbooking\Administrator\Helper\Access::structure();
         $app             = Factory::getApplication();
         $engine          = EmailEngine::get();
         $this->engine    = $engine !== null;

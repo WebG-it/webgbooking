@@ -16,6 +16,7 @@ use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
+use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -87,11 +88,11 @@ final class Export
         foreach ($rows as $r) {
             $x = [
                 $r->id, $r->created, $r->booking_date, $r->booking_time, $r->customer_name, $r->customer_email, $r->customer_phone, $r->guest_email, $r->notes, $r->status, $r->meeting_url,
-                self::answers($r->custom_data ?? ''), Place::kind($r), $r->duration_min, $r->event_name, $r->payment_status,
+                self::answers($r->custom_data ?? ''), self::where($r), $r->duration_min, $r->event_name, $r->payment_status,
                 ($r->amount_cents ?? null) !== null ? number_format(((int) $r->amount_cents) / 100, 2, '.', '') : '', $r->currency, $r->stripe_session_id, $r->stripe_payment_intent,
             ];
             if ($many) {
-                array_push($x, $ops[(int) ($r->operator_id ?? 0)]->title ?? '', $sites[(int) ($r->location_id ?? 0)]->title ?? '');
+                array_push($x, $ops[(int) ($r->operator_id ?? 0)]->title ?? '', Place::kind($r) === 'place' ? (InPerson::of($r)['t'] ?? $sites[(int) ($r->location_id ?? 0)]->title ?? '') : '');
             }
             $out[] = array_map('strval', $x);
         }
@@ -183,6 +184,14 @@ final class Export
         }
     }
 
+    /** meet, phone or place, as always; a meeting in person says where. */
+    private static function where(object $r): string
+    {
+        $a = Place::kind($r) === 'place' ? Place::addressFor($r) : '';
+
+        return $a !== '' ? 'place: ' . $a : Place::kind($r);
+    }
+
     /** The answers of the form (JSON) as "Question: answer | ...". */
     private static function answers($json): string
     {
@@ -214,16 +223,18 @@ final class Export
         $f = fopen('php://temp', 'r+');
         fwrite($f, "\xEF\xBB\xBF"); // so Excel reads the accents
         foreach ($rows as $i => $row) {
-            fputcsv($f, $i ? array_map([self::class, 'cell'], $row) : $row, ',', '"', '\\');
+            fputcsv($f, $i ? array_map([self::class, 'cell'], $row) : $row, ',', '"', ''); // no escape character: with one, a backslash before a quote would open a new cell
         }
         rewind($f);
 
         return (string) stream_get_contents($f);
     }
 
-    /** What a spreadsheet would run as a formula is written as text. */
+    /** What a spreadsheet would run as a formula is written as text, also after a ";" or a new line (an Excel that splits the columns there would see a new cell). */
     private static function cell(string $v): string
     {
+        $v = (string) preg_replace('/([;\t\r\n]\s*"?)(?=[=+\-@])/', "$1'", $v);
+
         return $v !== '' && \in_array($v[0], ['=', '+', '-', '@', "\t", "\r"], true) ? "'" . $v : $v;
     }
 

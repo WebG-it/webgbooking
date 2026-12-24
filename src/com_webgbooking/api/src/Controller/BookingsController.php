@@ -125,14 +125,19 @@ class BookingsController extends ApiBase
         }
         $notify = ($b['notify'] ?? false) === true;
         if ($move) {
+            if (!\is_string($b['date'] ?? '') || !\is_string($b['time'] ?? '')) {
+                $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_DATE'));
+
+                return;
+            }
             $engine = $this->engine();
             if ($engine === null) {
                 $this->fail(503, Text::_('COM_WEBGBOOKING_API_ERR_ENGINE'));
 
                 return;
             }
-            $date = \is_string($b['date'] ?? null) ? $b['date'] : (string) $row->booking_date;
-            $time = \is_string($b['time'] ?? null) ? $b['time'] : (string) $row->booking_time;
+            $date = $b['date'] ?? (string) $row->booking_date;
+            $time = $b['time'] ?? (string) $row->booking_time;
             $r    = $engine->adminRescheduleBooking($id, $date, $time, $notify, $scope);
             if (!\in_array($r['status'] ?? '', ['ok', 'same'], true)) {
                 $this->refuse($r);

@@ -29,6 +29,7 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
+        \WebG\Component\Webgbooking\Administrator\Helper\Access::structure();
         $model               = $this->getModel();
         $this->items         = $model->getItems();
         $this->pagination    = $model->getPagination();

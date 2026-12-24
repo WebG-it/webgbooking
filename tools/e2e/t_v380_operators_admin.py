@@ -2,14 +2,14 @@
 list, form, create, edit, deactivate; the first operator always stays; "more than one" only with operators.multi; read only when the licence
 is not valid (a write is refused by the server, not only hidden); form token and rights on every write; hostile input (colour, picture,
 calendars, SQL, mass assignment, arrays instead of text); every value in escape; nothing changes for the public booking.
-The package is built from a clone of the private repo (WGB_ADVANCE_DIR, default C:/Users/galam/Desktop/webgbooking-advance); the plugin of
+The package is built from a clone of the private repo (WGB_ADVANCE_DIR, default ../webgbooking-advance); the plugin of
 the test kit (mock/probe) plays the licence plugin; Google is the mock inside the container. Never touches a real site.
   python t_v380_operators_admin.py <port> <prefix>      (run after redeploy.sh; WGB_E2E_ADMIN_PASS must be set)"""
 import sys, os, json, re, io, base64, subprocess, zipfile, urllib.parse, urllib.request, urllib.error
 from t_admin_lib import *
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADV = os.environ.get('WGB_ADVANCE_DIR', 'C:/Users/galam/Desktop/webgbooking-advance')
+ADV = os.environ.get('WGB_ADVANCE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'webgbooking-advance'))
 P = '/administrator/index.php?option=com_webgbooking'
 LIST = BASE + P + '&task=pack.display&pack=studio&view=operators'
 EDIT = LIST + '&layout=edit&id='

@@ -21,6 +21,7 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
+        \WebG\Component\Webgbooking\Administrator\Helper\Access::admin();
         $model = $this->getModel();
         $this->status = $model ? $model->getStatus() : (object) [
             'connected' => false, 'email' => '', 'hasClientId' => false,

@@ -88,7 +88,10 @@ trait StaffBooking
             return $bad('PLG_SYSTEM_WEBGBOOKING_ETYPE_GONE');
         }
         $ev  = $this->resolveEvent((array) ($actions['event'] ?? []));
-        $ev  = InPerson::apply($ev, (string) ($in['way'] ?? '')) ?? $ev;   // a way that was not said keeps the usual one
+        $ev  = self::inWay($ev, (string) ($in['way'] ?? ''));
+        if ($ev === null) {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_WAY_ERR');
+        }
         $loc = $this->resolveLocation($ev['loc'], (string) ($in['location'] ?? ''));
         if ($loc === 'phone' && !self::phoneOk($phone)) {
             return $bad('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED');
@@ -232,6 +235,12 @@ trait StaffBooking
         return ['status' => 'ok', 'id' => (int) $row->id];
     }
 
+    /** The event for the way that was asked; not said = the usual one. null = a way it does not offer, or a service held in several places and none was chosen. */
+    private static function inWay(array $ev, string $way): ?array
+    {
+        return $way === '' && ($ev['loc'] ?? 'meet') !== 'place' ? $ev : InPerson::apply($ev, $way);
+    }
+
     /**
      * The free times of a service, the ones its page would show (for the web services of Joomla). $operator 0 = whoever is free.
      *
@@ -243,7 +252,7 @@ trait StaffBooking
         if (!$type) {
             return null;
         }
-        $ev = InPerson::apply($this->resolveEvent(WidgetConfig::eventCfg(EventTypes::props($type))), $way);
+        $ev = self::inWay($this->resolveEvent(WidgetConfig::eventCfg(EventTypes::props($type))), $way);
         if ($ev === null) {
             return [];
         }

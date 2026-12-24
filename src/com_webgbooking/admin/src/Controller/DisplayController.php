@@ -23,26 +23,6 @@ class DisplayController extends BaseController
 {
     protected $default_view = 'bookings';
 
-    /**
-     * The event types and the texts of the emails are for who may change something in the component: a user who only has the agenda of one operator
-     * (core.manage and a permission on that operator) has nothing to do there.
-     */
-    public function display($cachable = false, $urlparams = [])
-    {
-        if (\in_array($this->input->getCmd('view', $this->default_view), ['eventtypes', 'eventtype', 'emails', 'email'], true)) {
-            $user = Factory::getApplication()->getIdentity();
-            $any  = false;
-            foreach (['core.create', 'core.edit', 'core.edit.state', 'core.delete', 'webgbooking.structure'] as $a) {
-                $any = $any || $user->authorise($a, 'com_webgbooking');
-            }
-            if (!$any) {
-                throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
-            }
-        }
-
-        return parent::display($cachable, $urlparams);
-    }
-
     /** The bookings export streams customer PII — require component management rights. */
     private function requireManage(): void
     {

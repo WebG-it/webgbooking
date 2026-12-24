@@ -27,6 +27,7 @@ class HtmlView extends BaseHtmlView
 
     public function display($tpl = null)
     {
+        \WebG\Component\Webgbooking\Administrator\Helper\Access::structure();
         $app    = Factory::getApplication();
         $key    = preg_replace('/[^a-z_]/', '', (string) $app->getInput()->getString('key', ''));
         $tag    = preg_replace('/[^A-Za-z-]/', '', (string) $app->getInput()->getString('lang', ''));

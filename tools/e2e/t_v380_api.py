@@ -1,5 +1,6 @@
+import os
 import html as H
-src=open('t_acl.py',encoding='utf-8').read(); src=src[:src.index("r=store(su,'com_webgbooking.operators.3'")] if False else src[:src.index("t('asset parent is the component'")]
+src=open(os.path.join(os.path.dirname(os.path.abspath(__file__)),'t_v380_acl.py'),encoding='utf-8').read(); src=src[:src.index("r=store(su,'com_webgbooking.operators.3'")] if False else src[:src.index("t('asset parent is the component'")]
 exec(src)
 one=int(sql("select id from jp_webgbooking_bookings where customer_name='Sergio Costa' limit 1"))
 F='http://127.0.0.1:8092/index.php'; A='http://127.0.0.1:8092/api/index.php/v1/webgbooking/'

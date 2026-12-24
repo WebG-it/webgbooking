@@ -15,7 +15,7 @@ import sys, os, json, re, io, base64, subprocess, zipfile, html, threading, date
 from t_admin_lib import *
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ADV = os.environ.get('WGB_ADVANCE_DIR', 'C:/Users/galam/Desktop/webgbooking-advance')
+ADV = os.environ.get('WGB_ADVANCE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'webgbooking-advance'))
 P = '/administrator/index.php?option=com_webgbooking'
 V = lambda view, extra='': BASE + P + '&task=pack.display&pack=studio&view=' + view + extra
 SUBMIT = lambda view='agenda': BASE + P + '&task=pack.submit&pack=studio&view=' + view

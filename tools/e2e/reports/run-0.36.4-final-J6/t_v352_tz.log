@@ -41,9 +41,9 @@ FAIL V3 Asia/Kolkata 2026-12: the times of each day, checked for 11 days, are th
 PASS V4 Asia/Kolkata: booked through the page (2026-11-11 14:00), the answer is shown
 FAIL V4b Asia/Kolkata: the stored booking is the very instant the visitor picked (2026-11-11 14:00 there), the zone is stored | (['2026-11-11', '15:00', 'Europe/London'], '2026-11-11T19:30:00+05:30', '2026-11-11', '14:00')
 Traceback (most recent call last):
-  File "C:\Users\galam\AppData\Local\Temp\claude\8307a9189a7685c1\349c2d62-432c-440b-9141-ef5dcd2108e1\scratchpad\webgbooking\tools\e2e\t_v352_tz.py", line 199, in <module>
+  File "webgbooking\tools\e2e\t_v352_tz.py", line 199, in <module>
     ev = json.loads(ch.js("document.querySelector('[data-wgb]').getAttribute('data-wgb')"))['ev']
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "C:\Users\galam\AppData\Local\Programs\Python\Python311\Lib\json\__init__.py", line 339, in loads
+  File "Python\Python311\Lib\json\__init__.py", line 339, in loads
     raise TypeError(f'the JSON object must be str, bytes or bytearray, '
 TypeError: the JSON object must be str, bytes or bytearray, not NoneType

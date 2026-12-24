@@ -1,7 +1,7 @@
 """0.38.0 S1-1, the first paid package as an empty shell: WebG Booking Advance: Studio (plg_webgbooking_studio, repo private
 WebG-it/webgbooking-advance) installs on Joomla 6 AFTER the core, declares itself in Capabilities, only READS the licence
 question, and the core ignores it when it is off. Plus the build gate of the core: no file of a paid package in src/ or in the package.
-The package is built from a clone of the private repo (WGB_ADVANCE_DIR, default C:/Users/galam/Desktop/webgbooking-advance);
+The package is built from a clone of the private repo (WGB_ADVANCE_DIR, default ../webgbooking-advance);
 the plugin of the test kit (mock/probe) plays the licence plugin. Never installs anything on a real site.
   python t_v380_studio_pack.py <port> <prefix>      (run after redeploy.sh)"""
 import sys, os, json, re, io, shutil, subprocess, tempfile, zipfile, hashlib
@@ -9,7 +9,7 @@ from wgbtest import *
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
-ADV = os.environ.get('WGB_ADVANCE_DIR', 'C:/Users/galam/Desktop/webgbooking-advance')
+ADV = os.environ.get('WGB_ADVANCE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'webgbooking-advance'))
 V = lambda p, **k: dict({'state': 'valid', 'pack': p, 'domain': 'x.test', 'expires': 4102444800, 'checked_at': 1796000000}, **k)
 
 

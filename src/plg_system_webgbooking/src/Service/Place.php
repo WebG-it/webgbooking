@@ -77,6 +77,16 @@ final class Place
         return $at !== null ? implode(', ', array_filter([$at['t'], $at['a']], 'strlen')) : self::address((int) ($row->location_id ?? 0));
     }
 
+    /** Where a booking is held, in a few words, for the staff: the place, the phone or Google Meet. */
+    public static function whereFor(object $row): string
+    {
+        return match (self::kind($row)) {
+            'place' => self::addressFor($row) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_PLACE'),
+            'phone' => Text::_('PLG_SYSTEM_WEBGBOOKING_GCAL_LOC_PHONE_NONUM'),
+            default => Text::_('PLG_SYSTEM_WEBGBOOKING_LOC_MEET'),
+        };
+    }
+
     public static function labelFor(object $row): string
     {
         $at = InPerson::of($row);
