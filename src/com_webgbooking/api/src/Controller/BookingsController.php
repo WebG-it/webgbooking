@@ -15,6 +15,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\ParameterType;
 use WebG\Component\Webgbooking\Administrator\Model\BookingModel;
+use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
 use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -172,6 +173,9 @@ class BookingsController extends ApiBase
             $text = \is_scalar($b['internal_notes']) ? mb_substr(trim(strip_tags((string) $b['internal_notes'])), 0, 2000) : '';
             $db->setQuery($db->getQuery(true)->update($db->quoteName(self::T))->set($db->quoteName('internal_notes') . ' = :n')->set($db->quoteName('updated') . ' = ' . $db->quote(Factory::getDate()->toSql()))
                 ->where($db->quoteName('id') . ' = :id')->bind(':n', $text)->bind(':id', $id, ParameterType::INTEGER))->execute();
+            if ($text !== (string) ($row->internal_notes ?? '')) {
+                ActivityLog::noted($row);
+            }
         }
         $this->result($id, 200);
     }

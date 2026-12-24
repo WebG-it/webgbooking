@@ -55,6 +55,7 @@ Ogni prova stampa `PASS`/`FAIL` e chiude con `RESULT pass=N fail=M`. Alla fine: 
 | `t_v380_api.py` | 0.38.0, API: lettura, creazione, spostamento, annullo, permessi, richieste sbagliate. |
 | `t_v380_export.py` | 0.38.0, esportazione csv, Excel e foglio di calcolo di prenotazioni, clienti e operatori: ambito, celle neutralizzate, permessi. |
 | `t_v380_way_ical.py` | 0.38.0, scelta del luogo nella prenotazione dall'agenda e calendario iCal, revoca compresa con la cache di pagina accesa. |
+| `t_v380_log.py` | 0.38.0, registro delle azioni di Joomla: pannello, API, sito, eliminazione, opzione spenta, tabella mancante, nessun dato di chi ha prenotato. |
 | `t_v361_upgrade.py` | 0.36.1, l'aggiornamento dalla 0.36.0 pubblicata non perde niente: opzioni, plugin, collegamento Google, prenotazioni e schema identici prima e dopo, righe vecchie del foglio intatte, annullo/eliminazione di una prenotazione vecchia senza effetti sul foglio, nuova riga con id e senza intestazione |
 | `t_v361_page.py` | 0.36.1, la pagina diretta e' centrata in verticale e in orizzontale (Chrome headless, chiaro e scuro, computer e 375 px, evento / elenco / non trovato): distanza sopra = sotto con contenuto basso, contenuto alto parte dall'alto senza tagli, niente scroll laterale, la scheda non si accorcia tra calendario e orari. Screenshot in `reports/direct361/` |
 | `jed_check.py` | non e' una prova ma il controllo del JED: fa girare le regole ufficiali di JED Checker sul pacchetto nei container Joomla 5 e 6 e salva il rapporto in `reports/` (esce con errore se ci sono errori) |

@@ -17,6 +17,7 @@ namespace WebG\Plugin\System\Webgbooking\Extension;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Event\Menu\PreprocessMenuItemsEvent;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Layout\FileLayout;
 use Composer\CaBundle\CaBundle;
@@ -45,6 +46,8 @@ use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
+use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
+use WebG\Plugin\System\Webgbooking\Service\SideMenu;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
@@ -82,7 +85,23 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'onAjaxWebgbooking' => 'onAjax',
             'onExtensionBeforeSave' => 'onExtensionBeforeSave',
             'onBeforeCompileHead' => 'onBeforeCompileHead',
+            'onPreprocessMenuItems' => 'onMenuItems',
         ];
+    }
+
+    /** The side menu of the administrator: the screens of the packages, and the entry of the page on display. */
+    public function onMenuItems(PreprocessMenuItemsEvent $event): void
+    {
+        $app = $this->getApplication();
+        if (!$app->isClient('administrator') || $event->getArgument('context') !== 'com_menus.administrator.module'
+            || !($app->getIdentity()?->authorise('core.manage', 'com_webgbooking') ?? false)) {
+            return;
+        }
+        try {
+            SideMenu::apply($event->getArgument('subject'), $app->getInput());
+        } catch (\Throwable $e) {
+            // the menu of the whole administration never breaks because of us
+        }
     }
 
     public function onAfterInitialise(): void
@@ -596,6 +615,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                             ->set($db->quoteName('payment_status') . ' = ' . $db->quote('expired'))
                             ->where($db->quoteName('id') . ' = ' . (int) $row->id)
                     )->execute();
+                    // it never was a booking for the packages, but its row stays in the list: the log says why
+                    ActivityLog::created($row, 'web');
+                    $row->status = 'expired';
+                    ActivityLog::status($row, 'web');
                     $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_UNAVAILABLE')]);
                 }
                 // The slot stays held for exactly as long as Stripe accepts the payment (never a window where Stripe takes money for a freed slot).
@@ -725,7 +748,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'nt'   => $nt,
             'wn'   => $wn,
             'pl'   => \is_array($e['pl'] ?? null) ? $e['pl'] : [],
-        ];
+        ] + (\is_array($e['at'] ?? null) ? ['at' => $e['at']] : []); // only a booking in person has it: its days and hours hold when it is moved too
     }
 
     /** The concrete location of a booking: 'meet' | 'phone' | 'place' ('' when the customer choice is invalid). */
@@ -2415,6 +2438,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     ->where($db->quoteName('id') . ' = ' . (int) $row->id)
                     ->where($db->quoteName('status') . ' = ' . $db->quote('awaiting_payment'))
             )->execute();
+            if ((int) $db->getAffectedRows() === 1) {
+                $row->status         = 'expired';
+                $row->payment_status = 'expired';
+                Events::afterStatusChange($row, 'awaiting_payment', 'web');
+            }
         }
 
         if ($wasExpired) {
@@ -5763,6 +5791,20 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return ($url !== '' && self::httpUrlOk($url)) ? Text::sprintf($P . 'GCAL_LOC_MEET_URL', $url) : Text::_($P . 'GCAL_LOC_MEET');
     }
 
+    /** Title of the Google event: the service, the customer, and the number to call (never with a guest, who would read it). */
+    private function gcalSummary(object $row): string
+    {
+        $evName  = trim((string) ($row->event_name ?? ''));
+        $summary = ($evName !== '' ? $evName : 'WebG Booking') . ' - ' . $row->customer_name;
+
+        return $summary . ($this->rowLocation($row) === 'phone' && empty($row->guest_email) ? ' (' . Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_PHONE_TITLE', $row->customer_phone) . ')' : '');
+    }
+
+    private static function gcalAttendees(object $row): array
+    {
+        return array_merge([['email' => $row->customer_email]], empty($row->guest_email) ? [] : [['email' => $row->guest_email]]);
+    }
+
     /**
      * Create a Google Calendar event. For a Meet appointment it carries an auto-generated Google Meet link;
      * for a phone appointment it has NO conference, the number is in the title and the description.
@@ -5789,29 +5831,17 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $cal   = $g->calendar_id ?: 'primary';
             $tz    = $this->siteTz();
             $dur   = $this->rowDuration($row);
-            $phone = $this->rowLocation($row) === 'phone';
             $video = $this->rowLocation($row) === 'meet';   // only a video call asks Google for a Meet room
             $start = $row->booking_date . 'T' . $row->booking_time . ':00';
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
-            $attendees = [['email' => $row->customer_email]];
-            if (!empty($row->guest_email)) {
-                $attendees[] = ['email' => $row->guest_email];
-            }
-
-            $evName  = trim((string) ($row->event_name ?? ''));
-            $summary = ($evName !== '' ? $evName : 'WebG Booking') . ' - ' . $row->customer_name;
-            if ($phone && empty($row->guest_email)) {
-                $summary .= ' (' . Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_PHONE_TITLE', $row->customer_phone) . ')';
-            }
-
             $payload = [
-                'summary'      => $summary,
+                'summary'      => $this->gcalSummary($row),
                 'description'  => $this->gcalDescription($row),
                 'location'     => $this->gcalLocation($row),
                 'start'        => ['dateTime' => $start, 'timeZone' => $tz],
                 'end'          => ['dateTime' => $end, 'timeZone' => $tz],
-                'attendees'    => $attendees,
+                'attendees'    => self::gcalAttendees($row),
                 // said out loud instead of trusting the defaults: the appointment is confirmed and blocks the time (free/busy)
                 'transparency' => 'opaque',
                 'status'       => 'confirmed',
@@ -6234,6 +6264,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     private function freeFor(string $date, string $time, \DateTimeZone $tz, int $now, array $c, array $cand, ?array $res, array $busy, int $excludeId = 0): bool
     {
+        return \in_array($time, $this->freeTimes($date, $tz, $now, $c, $cand, $res, $busy, $excludeId), true);
+    }
+
+    /** The times of a day free for this operator and for every resource given. @return list<string> */
+    private function freeTimes(string $date, \DateTimeZone $tz, int $now, array $c, array $cand, ?array $res, array $busy, int $excludeId = 0): array
+    {
         $resList = $res === null ? [] : (isset($res['key']) ? [$res] : array_values($res));
         $next = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
         $cmap = [$cand['key'] => $this->dayCandidate($date, $tz, $c, $busy[$cand['key']] ?? [], $this->localBookings($date, $next, $tz, $excludeId, (int) $cand['id']), (int) $cand['id'])];
@@ -6241,16 +6277,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $cmap[$r['key']] = $this->dayCandidate($date, $tz, $c, $busy[$r['key']] ?? [], $this->localBookings($date, $next, $tz, $excludeId, 0, (int) $r['id']), 0, (int) $r['id'], (int) $r['cap'], (int) $r['loc']);
         }
         $by = $this->engineDay($date, $tz, $now, $c, $cmap);
-        if (!\in_array($time, $by[$cand['key']] ?? [], true)) {
-            return false;
-        }
+        $free = $by[$cand['key']] ?? [];
         foreach ($resList as $r) {
-            if (!\in_array($time, $by[$r['key']] ?? [], true)) {
-                return false;
-            }
+            $free = array_intersect($free, $by[$r['key']] ?? []);
         }
 
-        return true;
+        return array_values($free);
     }
 
     /**
@@ -6789,6 +6821,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     public function adminCancelBooking(int $id, ?array $scope = null): array
     {
+        $lang = $this->keepLanguage();
         // S1-12: the scope of the roles (level edit) is mandatory; without it, or with a booking out of it, nothing is cancelled
         if ($scope === null) {
             return ['status' => 'forbidden', 'google' => null, 'mail' => false];
@@ -6825,6 +6858,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     public function adminConfirmBooking(int $id): array
     {
+        $lang = $this->keepLanguage();
         try {
             $db  = Factory::getContainer()->get(DatabaseInterface::class);
             $row = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where($db->quoteName('id') . ' = ' . (int) $id))->loadObject();
@@ -7113,7 +7147,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** Move an existing Google Calendar event to the booking's new start/end. */
-    private function patchGoogleEvent(object $row): void
+    /** $more = other fields of the event to write; $updates = all: Google writes to who was invited, none: it does not. */
+    private function patchGoogleEvent(object $row, array $more = [], string $updates = 'all'): void
     {
         try {
             $db = Factory::getContainer()->get(DatabaseInterface::class);
@@ -7137,8 +7172,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
             $this->httpClient()->patch(
-                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode((string) $row->google_event_id) . '?sendUpdates=all',
-                json_encode([
+                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode((string) $row->google_event_id) . '?sendUpdates=' . $updates,
+                json_encode($more + [
                     'start'       => ['dateTime' => $start, 'timeZone' => $tz],
                     'end'         => ['dateTime' => $end, 'timeZone' => $tz],
                     'description' => $this->gcalDescription($row),
@@ -7192,6 +7227,35 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     // ------------------------------------------------------------------------------------------------
     // Reminders (called by the Task Scheduler plugin plg_task_webgbookingreminders)
     // ------------------------------------------------------------------------------------------------
+
+    /**
+     * The emails and the events are written in the language of the site; whoever works in the panel goes on in his own. Hold what this gives back:
+     * when it goes away (at the end of the method, however it ends) the language is again the one there was.
+     */
+    private function keepLanguage(): object
+    {
+        $app  = $this->getApplication();
+        $lang = $app->getLanguage();
+
+        return new class ($app, $lang) {
+            public function __construct(private object $app, private object $lang)
+            {
+            }
+
+            public function __destruct()
+            {
+                if ($this->app->getLanguage() === $this->lang) {
+                    return;
+                }
+                if (method_exists($this->app, 'loadLanguage')) {
+                    $this->app->loadLanguage($this->lang);
+                } elseif (method_exists($this->app, 'setLanguage')) {
+                    $this->app->setLanguage($this->lang);
+                }
+                Factory::$language = $this->lang;
+            }
+        };
+    }
 
     /** Make the plugin strings follow the SITE default language (the scheduler may run in a CLI/other context). */
     private function useSiteLanguage(): void

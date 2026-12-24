@@ -105,8 +105,6 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
     <?php endforeach; ?>
 </div>
 
-<?php echo \WebG\Component\Webgbooking\Administrator\Helper\Export::buttons(\WebG\Component\Webgbooking\Administrator\Helper\Export::WHAT); ?>
-
 <form action="<?php echo Route::_('index.php?option=com_webgbooking&view=bookings'); ?>" method="post" name="adminForm" id="adminForm">
     <?php echo LayoutHelper::render('joomla.searchtools.default', ['view' => $this]); ?>
 

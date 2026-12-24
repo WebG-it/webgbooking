@@ -34,7 +34,7 @@ try:
 finally: sql("update jp_extensions set enabled=0 where element='cache' and folder='system'")
 g=G['wgb Escluso']; r=store(su,'com_webgbooking','webgbooking.structure',g,'1'); r=store(su,'com_webgbooking','core.edit',g,'1')
 try:
-    c,l=link('t_esc',3); t('structure without the agenda of 3: no link',c==403 and not l,c); h=U['t_esc'].req(V('operators','&layout=edit&id=3')); t('and no box',h[0]==200 and 'operator.ical' not in h[1],h[0]); t('operator 2, which he sees: box there','operator.ical' in U['t_esc'].req(V('operators','&layout=edit&id=2'))[1])
+    c,l=link('t_esc',3); t('structure without the agenda of 3: no link',c==403 and not l,c); h=U['t_esc'].req(V('operators','&layout=edit&id=3&part=calendar')); t('and no box',h[0]==200 and 'operator.ical' not in h[1],h[0]); t('operator 2, which he sees: box there','operator.ical' in U['t_esc'].req(V('operators','&layout=edit&id=2&part=calendar'))[1])
 finally: [store(su,'com_webgbooking',a,g,'') for a in ('webgbooking.structure','core.edit')]
 # operator 2 has hours of her own, Monday to Friday 9-13 and 14-18; Torino receives on Monday and Wednesday, 9-12
 sql("delete from jp_webgbooking_bookings where customer_name='Prova Luogo'")
@@ -42,6 +42,11 @@ sql("insert into jp_webgbooking_service_operator (service_id,operator_id) values
 try:
     a,h=new(tor,'2027-01-19','10:00','2'); t('own hours: Torino on Tuesday refused',a==0); b,h=new(tor,'2027-01-18','15:00','2'); t('own hours: Torino on Monday afternoon refused',b==0)
     c1,h=new(tor,'2027-01-18','10:00','2'); t('own hours: Torino on Monday morning booked',c1>0)
+    at=lambda i:sql("select concat(booking_date,' ',booking_time) from jp_webgbooking_bookings where id=%d"%i); mv=lambda i,d,tm:(su.req(ORD('agenda'),{'action':'booking.move','id':i,'date':d,'time':tm,'ctx':'',su.t:'1'}),at(i))[1]
+    t('move by the staff: Tuesday refused',mv(c1,'2027-01-19','10:00')=='2027-01-18 10:00'); t('move by the staff: Monday afternoon refused',mv(c1,'2027-01-18','15:00')=='2027-01-18 10:00'); t('move by the staff: Monday at 10:30 done',mv(c1,'2027-01-18','10:30')=='2027-01-18 10:30',at(c1))
+    AJ='http://127.0.0.1:8092/index.php?option=com_ajax&group=system&plugin=webgbooking&format=json'; g=S(); mt=sql('select manage_token from jp_webgbooking_bookings where id=%d'%c1); cm=lambda d,tm:(g.req(AJ+'&action=reschedule',{'action':'reschedule','token':mt,'date':d,'time':tm}),at(c1))[1]
+    t('move by the customer: Tuesday refused',cm('2027-01-19','10:00')=='2027-01-18 10:30'); t('move by the customer: Monday afternoon refused',cm('2027-01-18','15:00')=='2027-01-18 10:30')
+    pg=g.req(AJ.replace('format=json','format=html')+'&action=manage&token='+mt)[1]; q=re.search(r'data-wgb="([^"]+)"',pg); cf=json.loads(H.unescape(q[1])) if q else {}; dd=json.loads(g.req(AJ+'&action=month&from=2027-01-18&to=2027-01-24&ev='+urllib.parse.quote(cf.get('ev',''),safe=''))[1]).get('days',{}); t('hours offered to the customer: only the ones of the place',dd and all(k in('2027-01-18','2027-01-20') and all(x<'12:00' for x in v) for k,v in dd.items() if v),str(dd)[:300])
     d,h=new('20|meet','2027-01-19','10:00','2'); t('control: same Tuesday by Meet booked',d>0); d,h=new('20|meet','2027-01-18','15:00','2'); t('control: same Monday afternoon by Meet booked',d>0)
 finally: sql("delete from jp_webgbooking_service_operator where service_id=20 and operator_id=2")
 sql("delete from jp_webgbooking_bookings where customer_name='Prova Luogo'")

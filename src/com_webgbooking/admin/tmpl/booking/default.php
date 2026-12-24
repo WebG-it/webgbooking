@@ -23,7 +23,9 @@ $lcIt = static fn(string $t): string => strncmp((string) Factory::getApplication
 /** @var \WebG\Component\Webgbooking\Administrator\View\Booking\HtmlView $this */
 $i = $this->item;
 
-$this->getDocument()->getWebAssetManager()->useStyle('com_webgbooking.booking-detail');
+$this->getDocument()->getWebAssetManager()->useStyle('com_webgbooking.booking-detail')->useScript('com_webgbooking.booking-detail');
+$can = $this->can;
+$t   = static fn(string $k): string => htmlspecialchars(LabelHelper::text('COM_WEBGBOOKING_BK_' . $k), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 
 $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
 
@@ -129,13 +131,19 @@ $amount = $hasPay ? number_format(((int) $i->amount_cents) / 100, 2, ',', '.') .
 
 // ---------------------------------------------------------------- history
 $events = [];
-$add = static function (?Date $when, string $label, bool $future = false) use (&$events): void {
+$add = static function (?Date $when, string $label, bool $future = false, bool $html = false) use (&$events): void {
     if ($when) {
-        $events[] = ['ts' => $when->getTimestamp(), 'd' => $when, 'label' => $label, 'future' => $future];
+        $events[] = ['ts' => $when->getTimestamp(), 'd' => $when, 'label' => $html ? $label : htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), 'future' => $future];
     }
 };
+$log    = \WebG\Plugin\System\Webgbooking\Service\ActivityLog::history((int) $i->id);
+$logged = [];
+foreach ($log as $l) {
+    $logged[strtok($l['key'], '_')] = true;
+    $add($fromUtc($l['date']), $l['html'], false, true); // escaped by ActionlogsHelper
+}
 $created = $fromUtc($i->created);
-$add($created, Text::_('COM_WEBGBOOKING_HIST_CREATED'));
+$add(isset($logged['CREATED']) ? null : $created, Text::_('COM_WEBGBOOKING_HIST_CREATED'));
 if ($hasPay && !empty($i->paid_at)) {
     $add($fromUtc($i->paid_at), Text::sprintf('COM_WEBGBOOKING_HIST_PAID', $amount));
 }
@@ -181,11 +189,11 @@ if ($start && \is_array($rc) && !empty($rc['on']) && !empty($rc['times']) && \is
 $updated = $fromUtc($i->updated ?? '');
 if ($updated && (string) $i->updated !== (string) $i->created) {
     if ($status === 'cancelled') {
-        $add($updated, Text::_('COM_WEBGBOOKING_HIST_CANCELLED'));
+        $add(isset($logged['CANCELLED']) ? null : $updated, Text::_('COM_WEBGBOOKING_HIST_CANCELLED'));
     } elseif (\in_array($status, ['completed', 'no-show', 'expired'], true)) {
-        $add($updated, Text::sprintf('COM_WEBGBOOKING_HIST_STATUS', $stText));
+        $add(isset($logged['STATUS']) ? null : $updated, Text::sprintf('COM_WEBGBOOKING_HIST_STATUS', $stText));
     } elseif ((int) ($i->seq ?? 0) > 0) {
-        $add($updated, Text::_('COM_WEBGBOOKING_HIST_MOVED'));
+        $add(isset($logged['MOVED']) ? null : $updated, Text::_('COM_WEBGBOOKING_HIST_MOVED'));
     }
 }
 usort($events, static fn($a, $b) => $a['ts'] <=> $b['ts']);
@@ -212,13 +220,14 @@ $dl = static function (string $label, string $valueHtml): string {
     return $valueHtml === '' ? '' : '<div class="wgb-bk-row"><dt>' . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</dt><dd>' . $valueHtml . '</dd></div>';
 };
 ?>
-<form action="<?php echo Route::_('index.php?option=com_webgbooking&view=booking&id=' . (int) $i->id); ?>" method="post" name="adminForm" id="adminForm">
-    <input type="hidden" name="task" value="">
-    <input type="hidden" name="id" value="<?php echo (int) $i->id; ?>">
-    <input type="hidden" name="boxchecked" value="0">
-    <?php echo HTMLHelper::_('form.token'); ?>
-</form>
-
+<?php
+$post = Route::_('index.php?option=com_webgbooking&view=booking&id=' . (int) $i->id);
+// the hidden fields of every form of this page
+$hidden = static fn(string $task): string => '<input type="hidden" name="task" value="booking.' . $task . '"><input type="hidden" name="id" value="' . (int) $i->id . '"><input type="hidden" name="stay" value="1">' . HTMLHelper::_('form.token');
+$act    = static fn(string $task, string $label, string $look, string $icon): string => '<form action="' . $post . '" method="post">' . $hidden($task) . '<button type="submit" class="btn ' . $look . '"><span class="icon-' . $icon . '" aria-hidden="true"></span> ' . $label . '</button></form>';
+$mark   = \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::bookingMark($i);
+$whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start->format('H:i', true) : trim($i->booking_date . ' ' . $i->booking_time);
+?>
 <?php $why = \WebG\Plugin\System\Webgbooking\Service\Attention::explain($i); ?>
 <?php if ($why !== null) : ?>
     <div class="alert alert-<?php echo $e($why['level']); ?>" role="status" id="wgb-why"><p class="mb-1"><?php echo $e($why['what']); ?></p><p class="mb-0"><strong><?php echo $e(Text::_('COM_WEBGBOOKING_ATTENTION_DO')); ?></strong> <?php echo $e($why['todo']); ?></p></div>
@@ -246,6 +255,9 @@ $dl = static function (string $label, string $valueHtml): string {
                 $meta[] = Text::sprintf('COM_WEBGBOOKING_DETAIL_MIN', $dur);
             }
             $meta[] = $isPlace ? \WebG\Plugin\System\Webgbooking\Service\Place::labelFor($i) : Text::_($isPhone ? 'COM_WEBGBOOKING_LOC_PHONE' : 'COM_WEBGBOOKING_LOC_MEET');
+            if ($this->operator !== '') {
+                $meta[] = $this->operator;
+            }
             echo $e(implode(', ', $meta));
             ?>
         </p>
@@ -271,9 +283,42 @@ $dl = static function (string $label, string $valueHtml): string {
                 <?php endif; ?>
             </div>
         <?php endif; ?>
+
+        <?php if ($can) : ?>
+            <div class="wgb-bk-acts" data-wgb-lose="<?php echo $t('LOSE'); ?>" role="group" aria-label="<?php echo $t('ACTIONS'); ?>">
+                <?php
+                echo isset($can['confirmnotify']) ? $act('confirmnotify', $e(LabelHelper::text('COM_WEBGBOOKING_TB_CONFIRMNOTIFY')), 'btn-success', 'check') : '';
+                echo isset($can['confirm']) ? $act('confirm', $t($status === 'needs_review' ? 'CONFIRM' : 'REOPEN'), 'btn-outline-success', 'check') : '';
+                echo isset($can['complete']) ? $act('complete', $e(Text::_('COM_WEBGBOOKING_TB_COMPLETE')), 'btn-success', 'check') : '';
+                echo isset($can['noshow']) ? $act('noshow', $e(Text::_('COM_WEBGBOOKING_TB_NOSHOW')), 'btn-outline-secondary', 'minus') : '';
+                ?>
+                <?php if (isset($can['move'])) : ?><button type="button" class="btn btn-primary" data-wgb-dialog="wgbMove"><span class="icon-calendar" aria-hidden="true"></span> <?php echo $t('MOVE'); ?></button><?php endif; ?>
+                <?php if (isset($can['edit'])) : ?><button type="button" class="btn btn-outline-primary" data-wgb-dialog="wgbEdit"><span class="icon-pencil-alt" aria-hidden="true"></span> <?php echo $t('EDIT'); ?></button><?php endif; ?>
+                <?php if (isset($can['cancel'])) : ?><button type="button" class="btn btn-outline-danger wgb-bk-last" data-wgb-dialog="wgbCancel"><span class="icon-times" aria-hidden="true"></span> <?php echo $t('CANCEL'); ?></button><?php endif; ?>
+            </div>
+            <?php if (!isset($can['move']) && ($no = ['cancelled' => 'NOMOVE_CANCELLED', 'completed' => 'NOMOVE_DONE', 'no-show' => 'NOMOVE_DONE', 'expired' => 'NOMOVE_CANCELLED', 'awaiting_payment' => 'NOMOVE_PAY', 'needs_review' => 'NOMOVE_REVIEW'][$status] ?? '') !== '') : ?>
+                <p class="wgb-bk-meta"><?php echo $t($no); ?></p>
+            <?php endif; ?>
+        <?php endif; ?>
     </header>
 
     <div class="wgb-bk-col wgb-bk-col-main">
+        <?php $inner = trim((string) ($i->internal_notes ?? '')); ?>
+        <?php if (isset($can['edit']) || $inner !== '') : ?>
+            <section class="wgb-bk-card wgb-bk-inner" aria-labelledby="wgb-bk-h-inner">
+                <h3 id="wgb-bk-h-inner"><?php echo $t('INNER'); ?></h3>
+                <?php if (isset($can['edit'])) : ?>
+                    <form action="<?php echo $post; ?>" method="post" data-wgb-guard>
+                        <textarea class="form-control" name="booking[internal_notes]" rows="3" maxlength="2000" aria-labelledby="wgb-bk-h-inner" aria-describedby="wgb-bk-inner-help"><?php echo $e($inner); ?></textarea>
+                        <p class="wgb-bk-help" id="wgb-bk-inner-help"><?php echo $t('INNER_HELP'); ?></p>
+                        <input type="hidden" name="mark" value="<?php echo $mark; ?>"><?php echo $hidden('save'); ?>
+                        <button type="submit" class="btn btn-primary btn-sm" data-wgb-when-changed><?php echo $t('SAVE_NOTE'); ?></button>
+                    </form>
+                <?php else : ?>
+                    <p class="m-0"><?php echo nl2br($e($inner)); ?></p>
+                <?php endif; ?>
+            </section>
+        <?php endif; ?>
         <?php if ($answers || $notes !== '') : ?>
             <section class="wgb-bk-card wgb-bk-answers" aria-labelledby="wgb-bk-h-answers">
                 <h3 id="wgb-bk-h-answers"><?php echo $e(Text::_('COM_WEBGBOOKING_DETAIL_SEC_ANSWERS')); ?></h3>
@@ -294,12 +339,12 @@ $dl = static function (string $label, string $valueHtml): string {
             </section>
         <?php endif; ?>
 
-        <section class="wgb-bk-card wgb-bk-history" aria-labelledby="wgb-bk-h-history">
-            <h3 id="wgb-bk-h-history"><?php echo $e(Text::_('COM_WEBGBOOKING_DETAIL_SEC_HISTORY')); ?></h3>
+        <section class="wgb-bk-card wgb-bk-history" id="wgb-bk-log" aria-labelledby="wgb-bk-h-history">
+            <h3 id="wgb-bk-h-history"><?php echo $e(Text::_('COM_WEBGBOOKING_BK_ACTIVITY')); ?></h3>
             <ol class="wgb-bk-timeline">
                 <?php foreach ($events as $ev) : ?>
                     <li class="wgb-bk-tl-item<?php echo $ev['future'] ? ' is-future' : ''; ?>">
-                        <span class="wgb-bk-tl-what"><?php echo $e($ev['label']); ?></span>
+                        <span class="wgb-bk-tl-what"><?php echo $ev['label']; // escaped by $add ?></span>
                         <span class="wgb-bk-tl-when"><?php echo $timeTag($ev['d'], $short($ev['d'])); ?><?php if ($ev['future']) : ?> <span class="wgb-bk-tag"><?php echo $e(Text::_('COM_WEBGBOOKING_DETAIL_UPCOMING')); ?></span><?php endif; ?></span>
                     </li>
                 <?php endforeach; ?>
@@ -321,6 +366,20 @@ $dl = static function (string $label, string $valueHtml): string {
                 ?>
             </dl>
         </section>
+
+        <?php if ($this->others) : ?>
+            <section class="wgb-bk-card wgb-bk-others" aria-labelledby="wgb-bk-h-others">
+                <h3 id="wgb-bk-h-others"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_OTHERS')); ?> <span class="wgb-bk-tag"><?php echo \count($this->others); ?></span></h3>
+                <ul class="wgb-bk-list">
+                    <?php foreach (\array_slice($this->others, 0, 8) as $o) : ?>
+                        <?php $k = 'COM_WEBGBOOKING_STATUS_' . strtoupper(str_replace('-', '', (string) $o->status)); ?>
+                        <li><a href="<?php echo Route::_('index.php?option=com_webgbooking&view=booking&id=' . (int) $o->id); ?>"><?php echo $e(HTMLHelper::_('date', $o->booking_date . ' 12:00:00', 'j M Y', 'UTC') . ', ' . $o->booking_time); ?></a>
+                            <span class="wgb-bk-help"><?php echo $e(implode(', ', array_filter([(string) $o->event_name, Text::_($k)], 'strlen'))); ?></span></li>
+                    <?php endforeach; ?>
+                </ul>
+                <?php if (\count($this->others) > 8) : ?><p class="wgb-bk-help mb-0"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_OTHERS_MORE', \count($this->others) - 8)); ?></p><?php endif; ?>
+            </section>
+        <?php endif; ?>
 
         <?php if ($hasPay) : ?>
             <section class="wgb-bk-card wgb-bk-pay" aria-labelledby="wgb-bk-h-pay">
@@ -368,3 +427,63 @@ $dl = static function (string $label, string $valueHtml): string {
         </dl>
     </details>
 </div>
+
+<?php if (isset($can['move'])) : ?>
+<dialog class="wgb-bk-dialog wgb-bk-wide" id="wgbMove" aria-labelledby="wgbMoveH" data-slots="<?php echo Route::_('index.php?option=com_webgbooking&task=booking.slots'); ?>" data-id="<?php echo (int) $i->id; ?>"
+    data-date="<?php echo $e($i->booking_date); ?>" data-time="<?php echo $e($i->booking_time); ?>" data-operator="<?php echo (int) ($i->operator_id ?? 0); ?>" data-today="<?php echo $e(Factory::getDate('now', $siteTz->getName())->format('Y-m-d', true)); ?>"
+    data-t-none="<?php echo $t('M_NONE'); ?>" data-t-free="<?php echo $t('M_FREE'); ?>" data-t-am="<?php echo $t('M_AM'); ?>" data-t-pm="<?php echo $t('M_PM'); ?>" data-t-error="<?php echo $t('ERR'); ?>" data-t-notfound="<?php echo $t('M_NOTFOUND'); ?>" data-t-loading="<?php echo $t('M_LOADING'); ?>">
+    <form action="<?php echo $post; ?>" method="post">
+        <header><h2 id="wgbMoveH"><?php echo $t('MOVE_TITLE'); ?></h2><button type="button" class="btn-close" data-wgb-close aria-label="<?php echo $t('CLOSE'); ?>"></button></header>
+        <p><?php echo $e($i->customer_name); ?>, <?php echo $t('M_NOW'); ?> <strong><?php echo $e($whenTx . ($this->operator !== '' ? ', ' . $this->operator : '')); ?></strong></p>
+        <?php if (\count($this->operators) > 1) : ?>
+            <p class="wgb-bk-field"><label for="wgbMoveOp"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_WITH')); ?></label>
+                <select class="form-select" id="wgbMoveOp" name="operator">
+                    <?php foreach ($this->operators as $oid => $name) : ?><option value="<?php echo $oid; ?>"<?php echo $oid === (int) ($i->operator_id ?? 0) ? ' selected' : ''; ?>><?php echo $e($name); ?></option><?php endforeach; ?>
+                </select></p>
+        <?php endif; ?>
+        <div class="wgb-mv-bar">
+            <div class="btn-group"><button type="button" class="btn btn-outline-secondary" data-go="-7" aria-label="<?php echo $t('M_PREV'); ?>"><span class="icon-chevron-left" aria-hidden="true"></span></button><button type="button" class="btn btn-outline-secondary" data-go="7" aria-label="<?php echo $t('M_NEXT'); ?>"><span class="icon-chevron-right" aria-hidden="true"></span></button></div>
+            <label class="visually-hidden" for="wgbMoveDay"><?php echo $t('M_GOTO'); ?></label><input class="form-control" type="date" id="wgbMoveDay" title="<?php echo $t('M_GOTO'); ?>">
+            <button type="button" class="btn btn-outline-secondary" data-first><?php echo $t('M_FIRST'); ?></button>
+        </div>
+        <div class="wgb-mv-days" role="group" aria-label="<?php echo $t('M_DAY'); ?>"></div>
+        <div class="wgb-mv-times" aria-live="polite"></div>
+        <input type="hidden" name="date"><input type="hidden" name="time"><?php echo $hidden('move'); ?>
+        <footer>
+            <p class="wgb-mv-to" role="status" data-empty="<?php echo $t('M_CHOOSE'); ?>" data-to="<?php echo $t('M_TO'); ?>"><?php echo $t('M_CHOOSE'); ?></p>
+            <button type="submit" class="btn btn-primary" name="notify" value="1" disabled><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_MOVE_TELL')); ?></button>
+            <button type="submit" class="btn btn-outline-secondary" name="notify" value="0" disabled><?php echo $t('MOVE_QUIET'); ?></button>
+        </footer>
+    </form>
+</dialog>
+<?php endif; ?>
+<?php if (isset($can['edit'])) : ?>
+<dialog class="wgb-bk-dialog" id="wgbEdit" aria-labelledby="wgbEditH"<?php echo $this->typed ? ' data-wgb-now' : ''; ?>>
+    <form action="<?php echo $post; ?>" method="post" autocomplete="off" data-wgb-guard <?php echo \WebG\Component\Webgbooking\Administrator\Helper\PersonField::attributes(); ?>>
+        <header><h2 id="wgbEditH"><?php echo $t('EDIT_TITLE'); ?></h2><button type="button" class="btn-close" data-wgb-close aria-label="<?php echo $t('CLOSE'); ?>"></button></header>
+        <?php foreach ([['customer_name', LabelHelper::text('COM_WEBGBOOKING_DETAIL_SEC_CUSTOMER'), 'text', 190, 'name'], ['customer_email', Text::_('COM_WEBGBOOKING_COL_EMAIL'), 'email', 190, 'email'], ['customer_phone', Text::_('COM_WEBGBOOKING_COL_PHONE'), 'tel', 60, 'phone'], ['guest_email', Text::_('COM_WEBGBOOKING_BK_GUEST'), 'email', 190, '']] as [$k, $l, $type, $max, $p]) : ?>
+            <p class="wgb-bk-field"><label for="wgbE_<?php echo $k; ?>"><?php echo $e($l); ?></label>
+                <input class="form-control" type="<?php echo $type; ?>" id="wgbE_<?php echo $k; ?>" name="booking[<?php echo $k; ?>]" maxlength="<?php echo $max; ?>" value="<?php echo $e($this->typed[$k] ?? $i->$k ?? ''); ?>"<?php echo \in_array($k, ['customer_name', 'customer_email'], true) || ($k === 'customer_phone' && $isPhone) ? ' required' : ''; ?><?php echo $p !== '' ? ' data-wgb-p="' . $p . '"' : ''; ?>></p>
+        <?php endforeach; ?>
+        <p class="wgb-bk-field"><label for="wgbE_notes"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_NOTES')); ?></label><textarea class="form-control" id="wgbE_notes" name="booking[notes]" rows="3" maxlength="2000"><?php echo $e($this->typed['notes'] ?? $notes); ?></textarea></p>
+        <?php if (\in_array($status, ['pending', 'confirmed'], true)) : ?>
+            <div class="form-check"><input class="form-check-input" type="checkbox" id="wgbEResend" name="resend" value="1"><label class="form-check-label" for="wgbEResend"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_RESEND')); ?></label></div>
+            <p class="wgb-bk-help"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_RESEND_HELP')); ?></p>
+        <?php endif; ?>
+        <input type="hidden" name="mark" value="<?php echo $mark; ?>"><?php echo $hidden('save'); ?>
+        <footer><button type="submit" class="btn btn-primary"><?php echo $t('SAVE'); ?></button> <button type="reset" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('BACK'); ?></button></footer>
+    </form>
+</dialog>
+<?php endif; ?>
+<?php if (isset($can['cancel'])) : ?>
+<dialog class="wgb-bk-dialog" id="wgbCancel" aria-labelledby="wgbCancelH">
+    <form action="<?php echo $post; ?>" method="post">
+        <header><h2 id="wgbCancelH"><?php echo $t('CANCEL_TITLE'); ?></h2><button type="button" class="btn-close" data-wgb-close aria-label="<?php echo $t('CLOSE'); ?>"></button></header>
+        <p><strong><?php echo $e($i->customer_name . ', ' . $whenTx); ?></strong></p>
+        <p><?php echo $e(LabelHelper::text($status === 'awaiting_payment' ? 'COM_WEBGBOOKING_BK_CANCEL_HELP_PAY' : 'COM_WEBGBOOKING_BK_CANCEL_HELP')); ?></p>
+        <?php if (($i->payment_status ?? '') === 'paid') : ?><p class="alert alert-warning"><?php echo $e(str_replace('{amount}', $amount, Text::_('COM_WEBGBOOKING_BK_CANCEL_PAID'))); ?></p><?php endif; ?>
+        <?php echo $hidden('cancel'); ?>
+        <footer><button type="submit" class="btn btn-danger"><?php echo $t('CANCEL'); ?></button> <button type="button" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('KEEP'); ?></button></footer>
+    </form>
+</dialog>
+<?php endif; ?>

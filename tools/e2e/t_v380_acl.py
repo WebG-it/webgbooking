@@ -50,9 +50,9 @@ for v,w in {'operators':403,'services':200,'schedule&operator=2':200,'schedule&o
     c=U['t_med'].req(V(*(v.split('&',1)[0],'&'+v.split('&',1)[1]) if '&' in v else (v,)))[0]; t('medico screen '+v,c==w,c)
 for v,w in {'operators':403,'schedule':403,'services':403,'exceptions':403}.items(): c=U['t_seg'].req(V(v))[0]; t('segreteria screen '+v,c==w,c)
 for v in ['operators','schedule','services','exceptions']: c=U['t_mgr'].req(V(v))[0]; t('manager screen '+v,c==200,c)
-h=U['t_super'].req(V('operators','&layout=edit&id=2'))[1]; t('super sees permissions','wgb-operator-permissions' in h and 'webgbooking.agenda.view' in h)
+h=U['t_super'].req(V('operators','&layout=edit&id=2&part=access'))[1]; t('super sees permissions','wgb-operator-permissions' in h and 'webgbooking.agenda.view' in h)
 t('new operator: no field','wgb-operator-permissions' not in U['t_super'].req(V('operators','&layout=edit'))[1])
-h=U['t_mgr'].req(V('operators','&layout=edit&id=2'))[1]; t('manager does not see permissions','wgb-operator-permissions' not in h)
+h=U['t_mgr'].req(V('operators','&layout=edit&id=2&part=access'))[1]; t('manager does not see permissions','wgb-operator-permissions' not in h)
 t('roles screen gone',U['t_super'].req(V('roles'))[0]!=200 or 'ROLE_' not in U['t_super'].req(V('roles'))[1])
 # actions of the core list
 def act(u,task,i): return U[u].req(P,{'task':'booking.'+task,'cid[]':i,U[u].t:'1'})

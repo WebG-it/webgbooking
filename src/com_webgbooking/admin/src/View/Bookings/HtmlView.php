@@ -14,6 +14,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\View\HtmlView as BaseHtmlView;
 use Joomla\CMS\Toolbar\ToolbarHelper;
+use WebG\Component\Webgbooking\Administrator\Helper\Export;
 
 class HtmlView extends BaseHtmlView
 {
@@ -143,6 +144,7 @@ class HtmlView extends BaseHtmlView
             ToolbarHelper::deleteList(Text::_('COM_WEBGBOOKING_CONFIRM_DELETE'), 'booking.delete', 'JTOOLBAR_DELETE');
             ToolbarHelper::divider();
         }
+        Export::toolbar(Export::WHAT);
         if (Factory::getApplication()->getIdentity()->authorise('core.admin', 'com_webgbooking')) {
             ToolbarHelper::preferences('com_webgbooking');
         }

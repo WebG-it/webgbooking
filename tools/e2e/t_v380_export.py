@@ -13,7 +13,7 @@ n0=int(sql('select count(*) from jp_webgbooking_bookings')); t('all bookings',le
 t('operator filled',any(r[-2] and r[-1] for r in R['bookings'][1:]))
 t('formula neutral',any(r[4]=="'=1+1 Prova" for r in R['bookings']))
 sql(r"""update jp_webgbooking_bookings set customer_name='a\\\\",=1+1,"b;=2+2' where id=1325"""); raw=get('t_super','bookings','csv')[2].decode('utf-8'); ln=[r for r in c(raw.encode('utf-8')) if any('=1+1' in x for x in r)]; t('backslash and quote stay in one cell',len(ln)==1 and len(ln[0])==22 and ln[0][4].startswith('a\\') and "b;'=2+2" in ln[0][4],ln); sql("update jp_webgbooking_bookings set customer_name='=1+1 Prova' where id=1325")
-k=sql("select count(distinct lower(trim(customer_email)),lower(trim(customer_name))) from jp_webgbooking_bookings where status not in('expired','awaiting_payment')"); t('customers once each',abs(len(R['customers'])-1-int(k))<=1,(len(R['customers'])-1,k))
+k=sql("select count(distinct lower(trim(customer_email)),lower(trim(customer_name))) from jp_webgbooking_bookings where status not in('expired','awaiting_payment')"); t('customers once each',0<len(R['customers'])-1<=int(k)+1 and len({(r[0].lower(),r[1].lower()) for r in R['customers'][1:]})==len(R['customers'])-1,(len(R['customers'])-1,k))
 t('customers add up',sum(int(r[3]) for r in R['customers'][1:])==int(sql("select count(*) from jp_webgbooking_bookings where status not in('expired','awaiting_payment')")))
 t('operators',len(R['operators'])-1==int(sql('select count(*) from jp_webgbooking_operators')),len(R['operators']))
 print(R['customers'][0],R['customers'][5]); print(R['operators'][0]); [print(r) for r in R['operators'][1:5]]
@@ -30,7 +30,7 @@ for w,a in(('users','csv'),('bookings','php'),('','')): t('404 %s %s'%(w,a),get(
 try: x=U['t_super'].op.open(P+'&task=export&what=customers&as=csv').status
 except urllib.error.HTTPError as e: x=e.code
 t('no token 403',x==403,x)
-h=U['t_super'].req(P+'&view=bookings')[1]; t('nine buttons',h.count('task=export&amp;what=')==9,h.count('task=export&amp;what=')); h=U['t_super'].req(V('operators'))[1]; t('three on the operators',h.count('task=export&amp;what=operators')==3)
+h=U['t_super'].req(P+'&view=bookings')[1]; t('nine buttons',h.count('task=export&amp;what=')==9,h.count('task=export&amp;what=')); h=U['t_super'].req(V('operators'))[1]; t('three on the operators',h.count('task=export&amp;what=operators')==3); h=U['t_super'].req(V('agenda'))[1]; t('six on the agenda',h.count('task=export&amp;what=')==6,h.count('task=export&amp;what='))
 h=U['t_super'].req(V('operators','&layout=edit&id=2'))[1]; t('switch of the mail in the form','jform[agenda_mail]' in h); print(re.findall(r'id="wgb-agenda-note"[^>]*>([^<]*)',h))
 sql("update jp_webgbooking_bookings set customer_name='Prova Sede' where id=1325")
 for u,a in((('t_med',403),('t_super',200))):

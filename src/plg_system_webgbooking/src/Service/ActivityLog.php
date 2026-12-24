@@ -1,0 +1,188 @@
+<?php
+
+/**
+ * @package     WebG Booking
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later; see LICENSE
+ */
+
+namespace WebG\Plugin\System\Webgbooking\Service;
+
+\defined('_JEXEC') or die;
+
+use Joomla\CMS\Component\ComponentHelper;
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\CMS\User\User;
+use Joomla\CMS\User\UserFactoryInterface;
+use Joomla\Component\Actionlogs\Administrator\Helper\ActionlogsHelper;
+use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
+
+/**
+ * Who created, moved, cancelled, marked or deleted a booking, written in the User Actions Log of Joomla (com_actionlogs).
+ * It carries the number of the booking, the service, the operator and the time: NEVER the name or the contacts of the customer, nor notes.
+ * Writing the log never breaks a booking: every failure is swallowed.
+ */
+final class ActivityLog
+{
+    public const CONTEXT = 'com_webgbooking.booking';
+
+    public static function on(): bool
+    {
+        return (int) ComponentHelper::getParams('com_webgbooking')->get('activity_log', 1) === 1 && ComponentHelper::isEnabled('com_actionlogs');
+    }
+
+    public static function created(object $row, string $origin): void
+    {
+        self::write('CREATED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER');
+    }
+
+    public static function moved(object $row, string $date, string $time, string $origin): void
+    {
+        self::write('MOVED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER', ['before' => self::when($date, $time) . (($o = (int) ($row->_prevOperator ?? 0)) > 0 ? ', ' . (self::operators()[$o] ?? '') : '')]);
+    }
+
+    /** The data of who booked were corrected: which fields, never what they say. @param list<string> $fields */
+    public static function edited(object $row, array $fields): void
+    {
+        self::write('EDITED', $row, 'STAFF', ['fields' => implode(', ', array_map(static fn(string $f): string => Text::_('COM_WEBGBOOKING_LOG_F_' . strtoupper($f)), $fields))]);
+    }
+
+    public static function cancelled(object $row, string $origin): void
+    {
+        self::write('CANCELLED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER');
+    }
+
+    /** A status that changes without the staff comes from a payment received or run out: nobody pressed anything. */
+    public static function status(object $row, string $origin): void
+    {
+        self::write('STATUS', $row, $origin === 'staff' ? 'STAFF' : 'AUTO', ['type' => 'COM_WEBGBOOKING_STATUS_' . strtoupper(str_replace('-', '', (string) $row->status))]);
+    }
+
+    /** The internal note was changed: that it was, never what it says. */
+    public static function noted(object $row): void
+    {
+        self::write('NOTE', $row, 'STAFF');
+    }
+
+    /** $row as it was before the deletion. */
+    public static function deleted(object $row): void
+    {
+        self::write('DELETED', $row, 'STAFF');
+    }
+
+    /**
+     * The last 200 lines of one booking, oldest first. The caller has already checked that the user may see the booking.
+     *
+     * @return  array<int,array{key:string,date:string,html:string}>  key = what happened (CREATED_STAFF, MOVED_CUSTOMER...); date in UTC; html already escaped by Joomla, without links
+     */
+    public static function history(int $id): array
+    {
+        try {
+            $db      = Factory::getContainer()->get(DatabaseInterface::class);
+            $context = self::CONTEXT;
+            $query   = $db->getQuery(true)
+                ->select($db->quoteName(['message_language_key', 'message', 'log_date']))
+                ->from($db->quoteName('#__action_logs'))
+                ->where($db->quoteName('extension') . ' = :ext')
+                ->where($db->quoteName('item_id') . ' = :id')
+                ->order($db->quoteName('id') . ' DESC')
+                ->bind(':ext', $context)
+                ->bind(':id', $id, ParameterType::INTEGER);
+            $out = [];
+            foreach ($db->setQuery($query, 0, 200)->loadObjectList() as $r) {
+                $out[] = ['key' => substr((string) $r->message_language_key, 20), 'date' => (string) $r->log_date, 'html' => ActionlogsHelper::getHumanReadableLogMessage($r, false)];
+            }
+
+            return array_reverse($out);
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    private static function write(string $action, object $row, string $actor, array $extra = []): void
+    {
+        try {
+            if (!self::on()) {
+                return;
+            }
+            $app  = Factory::getApplication();
+            $user = $actor === 'AUTO' ? null : $app->getIdentity();
+            // a customer signed in to the site stays without a name; who works on the bookings keeps it wherever they act from
+            if ($actor === 'CUSTOMER' && $user instanceof User && !$user->authorise('core.manage', 'com_webgbooking')) {
+                $user = null;
+            }
+            $user = $user instanceof User ? $user : Factory::getContainer()->get(UserFactoryInterface::class)->loadUserById(0);
+            $msg  = $extra + [
+                'id'       => (int) $row->id,
+                'app'      => $app->isClient('api') ? 'COM_WEBGBOOKING_LOG_VIA_API' : 'COM_WEBGBOOKING_LOG_VIA_PANEL',
+                'username' => (string) $user->username,
+                'what'     => self::what($row),
+            ];
+            if ($action !== 'DELETED') {
+                $msg['link'] = 'index.php?option=com_webgbooking&view=booking&id=' . (int) $row->id;
+            }
+            $model = $app->bootComponent('com_actionlogs')->getMVCFactory()->createModel('Actionlog', 'Administrator', ['ignore_request' => true]);
+            // always said, so that an automatic change is never signed by whoever was browsing at that moment
+            $model->setCurrentUser($user);
+            try {
+                $model->addLog([$msg], 'COM_WEBGBOOKING_LOG_' . $action . '_' . $actor, self::CONTEXT);
+            } finally {
+                if ((int) $user->id === 0) {
+                    self::dropAddress((int) $row->id);
+                }
+            }
+        } catch (\Throwable $e) {
+            // only the class: the message of an exception may carry values
+            Events::log('activity log: ' . \get_class($e));
+        }
+    }
+
+    /** The rows without an author keep no address: it would be the one of the customer, or of whoever was browsing when a hold ran out. */
+    private static function dropAddress(int $id): void
+    {
+        $db      = Factory::getContainer()->get(DatabaseInterface::class);
+        $context = self::CONTEXT;
+        $none    = 'COM_ACTIONLOGS_DISABLED';
+        $query   = $db->getQuery(true)
+            ->update($db->quoteName('#__action_logs'))
+            ->set($db->quoteName('ip_address') . ' = :none')
+            ->where($db->quoteName('extension') . ' = :ext')
+            ->where($db->quoteName('item_id') . ' = :id')
+            ->where($db->quoteName('user_id') . ' = 0')
+            ->bind(':none', $none)
+            ->bind(':ext', $context)
+            ->bind(':id', $id, ParameterType::INTEGER);
+        $db->setQuery($query)->execute();
+    }
+
+    /** "Service, operator, 28-12-2026 10:00"; the operator only when there is more than one. */
+    private static function what(object $row): string
+    {
+        $parts = [trim((string) ($row->event_name ?? ''))];
+        $op    = (int) ($row->operator_id ?? 0);
+        if ($op > 0) {
+            $names = self::operators();
+            if (\count($names) > 1) {
+                $parts[] = trim((string) ($names[$op] ?? ''));
+            }
+        }
+        $parts[] = self::when((string) ($row->booking_date ?? ''), (string) ($row->booking_time ?? ''));
+
+        return implode(', ', array_filter($parts, static fn($p) => $p !== ''));
+    }
+
+    /** @return array<int,string> */
+    private static function operators(): array
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+
+        return $db->setQuery($db->getQuery(true)->select($db->quoteName(['id', 'title']))->from($db->quoteName('#__webgbooking_operators')))->loadAssocList('id', 'title') ?: [];
+    }
+
+    private static function when(string $date, string $time): string
+    {
+        return trim(preg_replace('/^(\d{4})-(\d\d)-(\d\d)$/', '$3-$2-$1', $date) . ' ' . substr($time, 0, 5));
+    }
+}

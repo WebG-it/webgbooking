@@ -161,6 +161,7 @@ final class Events
 
     public static function afterBook(object $row, string $origin = 'web'): void
     {
+        ActivityLog::created($row, $origin);
         if (self::listening(AfterBookEvent::NAME)) {
             self::dispatch(new AfterBookEvent($row, $origin));
         }
@@ -168,6 +169,7 @@ final class Events
 
     public static function afterReschedule(object $row, string $previousDate, string $previousTime, string $origin = 'web'): void
     {
+        ActivityLog::moved($row, $previousDate, $previousTime, $origin);
         if (self::listening(AfterRescheduleEvent::NAME)) {
             self::dispatch(new AfterRescheduleEvent($row, $origin, $previousDate, $previousTime));
         }
@@ -175,6 +177,7 @@ final class Events
 
     public static function afterCancel(object $row, string $previousStatus, string $origin): void
     {
+        ActivityLog::cancelled($row, $origin);
         if (self::listening(AfterCancelEvent::NAME)) {
             self::dispatch(new AfterCancelEvent($row, $origin, $previousStatus));
         }
@@ -182,6 +185,7 @@ final class Events
 
     public static function afterStatusChange(object $row, string $previousStatus, string $origin = 'web'): void
     {
+        ActivityLog::status($row, $origin);
         if (self::listening(AfterStatusChangeEvent::NAME)) {
             self::dispatch(new AfterStatusChangeEvent($row, $origin, $previousStatus));
         }

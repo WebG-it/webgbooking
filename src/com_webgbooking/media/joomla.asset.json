@@ -11,16 +11,47 @@
       "uri": "com_webgbooking/booking-detail.css"
     },
     {
+      "name": "com_webgbooking.booking-detail",
+      "type": "script",
+      "uri": "com_webgbooking/booking-detail.js",
+      "dependencies": [
+        "core"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
+      "name": "com_webgbooking.people",
+      "type": "style",
+      "uri": "com_webgbooking/people.css"
+    },
+    {
+      "name": "com_webgbooking.people",
+      "type": "script",
+      "uri": "com_webgbooking/people.js",
+      "dependencies": [
+        "core"
+      ],
+      "attributes": {
+        "defer": true
+      }
+    },
+    {
       "name": "com_webgbooking.emailtexts",
       "type": "script",
       "uri": "com_webgbooking/emailtexts.js",
-      "attributes": { "defer": true }
+      "attributes": {
+        "defer": true
+      }
     },
     {
       "name": "com_webgbooking.copylink",
       "type": "script",
       "uri": "com_webgbooking/copylink.js",
-      "attributes": { "defer": true }
+      "attributes": {
+        "defer": true
+      }
     }
   ]
 }

@@ -18,7 +18,7 @@ use WebG\Plugin\System\Webgbooking\Event\AdminMenuEvent;
 /** The entries the packages add to the component's navigation. Nothing is drawn when no package adds one. */
 final class AdminMenu
 {
-    /** @return array<int,array{pack:string,label:string,link:string}> */
+    /** @return array<int,array{pack:string,label:string,link:string,current:?bool}> */
     public static function items(): array
     {
         if (!Events::listening(AdminMenuEvent::NAME)) {
@@ -37,12 +37,18 @@ final class AdminMenu
         }
         $h = '<nav class="mb-3" aria-label="WebG Booking"><ul class="nav nav-tabs">';
         foreach ($items as $i) {
-            $on = self::isCurrent($i['link']);
+            $on = self::isOn($i);
             $h .= '<li class="nav-item"><a class="nav-link' . ($on ? ' active fw-bold" aria-current="page' : '') . '" href="' . htmlspecialchars(Route::_($i['link'], false), ENT_QUOTES, 'UTF-8') . '">'
                 . htmlspecialchars(Labels::fill(Text::_($i['label'])), ENT_QUOTES, 'UTF-8') . '</a></li>';
         }
 
         return $h . '</ul></nav>';
+    }
+
+    /** Is this entry the screen on display? The package may say it; else the view is compared. @param array{link:string,current?:?bool} $item */
+    public static function isOn(array $item): bool
+    {
+        return $item['current'] ?? self::isCurrent($item['link']);
     }
 
     /** Is this entry the screen on display? The form of one item ("operator") belongs to the entry of its list ("operators"). */

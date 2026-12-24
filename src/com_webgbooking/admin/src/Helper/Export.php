@@ -17,6 +17,7 @@ use Joomla\CMS\Session\Session;
 use Joomla\CMS\User\User;
 use Joomla\Database\DatabaseInterface;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
+use WebG\Plugin\System\Webgbooking\Service\People;
 use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -35,25 +36,26 @@ final class Export
 
     private const BOOKING = ['ID', 'CREATED', 'DATE', 'TIME', 'NAME', 'EMAIL', 'PHONE', 'GUEST', 'NOTES', 'STATUS', 'MEETING', 'CUSTOM', 'LOCATION', 'DURATION', 'EVENT', 'PAYMENT', 'AMOUNT', 'CURRENCY', 'STRIPE_SESSION', 'STRIPE_INTENT'];
 
-    /** The buttons, one group for each thing to export. Operators only where there is more than one. */
-    public static function buttons(array $what): string
+    /** One "Export" menu in the toolbar, at the top of the screen, the same wherever there is something to take away. Operators only where there is more than one. */
+    public static function toolbar(array $what): void
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
         if (\in_array('operators', $what, true) && \count(self::table($db, '#__webgbooking_operators')) < 2) {
             $what = array_values(array_diff($what, ['operators']));
         }
-        $h = '';
-        foreach ($what as $w) {
-            $title = LabelHelper::text('COM_WEBGBOOKING_EXPORT_' . strtoupper($w));
-            $h    .= '<div class="input-group w-auto" role="group" aria-label="' . self::esc($title) . '"><span class="input-group-text" aria-hidden="true"><span class="icon-download me-1"></span> ' . self::esc($title) . '</span>';
-            foreach (['csv' => 'CSV', 'xlsx' => 'Excel', 'ods' => 'ODS'] as $as => $name) {
-                $h .= '<a class="btn btn-outline-success" title="' . self::esc(Text::_('COM_WEBGBOOKING_EXPORT_AS_' . strtoupper($as))) . '" href="'
-                    . self::esc(Route::_('index.php?option=com_webgbooking&task=export&what=' . $w . '&as=' . $as . '&' . Session::getFormToken() . '=1', false)) . '">' . $name . '</a>';
-            }
-            $h .= '</div>';
+        if (!$what) {
+            return;
         }
-
-        return $h === '' ? '' : '<div class="mb-3 d-flex flex-wrap gap-2" id="wgb-export">' . $h . '</div>';
+        $menu = Factory::getApplication()->getDocument()->getToolbar()->dropdownButton('wgb-export', 'COM_WEBGBOOKING_EXPORT')
+            ->toggleSplit(false)->icon('icon-download')->buttonClass('btn btn-action')->listCheck(false)->getChildToolbar();
+        foreach ($what as $w) {
+            foreach (['xlsx' => 'Excel', 'csv' => 'CSV', 'ods' => 'ODS'] as $as => $name) {
+                // the words of the sector may be typed by the site, and the toolbar prints a text as it is
+                $menu->linkButton('wgb-export-' . $w . '-' . $as, self::esc(LabelHelper::text('COM_WEBGBOOKING_EXPORT_' . strtoupper($w))) . ' (' . $name . ')')
+                    ->url(Route::_('index.php?option=com_webgbooking&task=export&what=' . $w . '&as=' . $as . '&' . Session::getFormToken() . '=1', false))
+                    ->icon('icon-file-alt')->attributes(['title' => Text::_('COM_WEBGBOOKING_EXPORT_AS_' . strtoupper($as))]);
+            }
+        }
     }
 
     /** @return list<list<string>> the titles of the columns, then the rows */
@@ -101,35 +103,33 @@ final class Export
     }
 
     /**
-     * Who booked, once each: the same email with the same name is the same person (in a family one address may serve more than one). The contacts are the
-     * ones of the latest booking. Pure, but for the titles.
+     * Who booked, once each (People says who is the same person). The contacts are the ones of the latest booking. Pure, but for the titles.
      *
      * @param  list<object>  $rows  from the latest to the oldest
      */
     public static function customers(array $rows, string $today): array
     {
         $all = [];
-        foreach ($rows as $r) {
-            $name = trim((string) preg_replace('/\s+/u', ' ', (string) $r->customer_name));
-            $k    = mb_strtolower(trim((string) $r->customer_email) . "\n" . $name);
-            $c    = $all[$k] ?? ['name' => $name, 'email' => trim((string) $r->customer_email), 'phone' => '', 'n' => 0, 'done' => 0, 'missed' => 0, 'cancelled' => 0, 'first' => '', 'last' => '', 'next' => ''];
-            if ($c['phone'] === '') {
-                $c['phone'] = trim((string) $r->customer_phone);
-            }
-            $day = (string) $r->booking_date;
-            $c['n']++;
-            $c['done']      += (int) ($r->status === 'completed');
-            $c['missed']    += (int) ($r->status === 'no-show');
-            $c['cancelled'] += (int) ($r->status === 'cancelled');
-            if ($r->status !== 'cancelled') {
-                $c['first'] = $c['first'] === '' ? $day : min($c['first'], $day);
-                if ($day >= $today) {
-                    $c['next'] = $c['next'] === '' ? $day : min($c['next'], $day);
-                } else {
-                    $c['last'] = max($c['last'], $day);
+        foreach (People::group($rows) as $group) {
+            $c = ['name' => trim((string) preg_replace('/\s+/u', ' ', (string) $group[0]->customer_name)), 'email' => trim((string) $group[0]->customer_email), 'phone' => '', 'n' => \count($group), 'done' => 0, 'missed' => 0, 'cancelled' => 0, 'first' => '', 'last' => '', 'next' => ''];
+            foreach ($group as $r) {
+                if ($c['phone'] === '') {
+                    $c['phone'] = trim((string) $r->customer_phone);
+                }
+                $day = (string) $r->booking_date;
+                $c['done']      += (int) ($r->status === 'completed');
+                $c['missed']    += (int) ($r->status === 'no-show');
+                $c['cancelled'] += (int) ($r->status === 'cancelled');
+                if ($r->status !== 'cancelled') {
+                    $c['first'] = $c['first'] === '' ? $day : min($c['first'], $day);
+                    if ($day >= $today) {
+                        $c['next'] = $c['next'] === '' ? $day : min($c['next'], $day);
+                    } else {
+                        $c['last'] = max($c['last'], $day);
+                    }
                 }
             }
-            $all[$k] = $c;
+            $all[] = $c;
         }
         usort($all, static fn(array $a, array $b): int => strcmp(mb_strtolower($a['name']), mb_strtolower($b['name'])) ?: strcmp($a['email'], $b['email']));
 

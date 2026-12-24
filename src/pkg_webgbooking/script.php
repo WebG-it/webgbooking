@@ -33,6 +33,8 @@ return new class () implements InstallerScriptInterface {
 
     public function uninstall(InstallerAdapter $adapter): bool
     {
+        $this->actionLogs(false);
+
         return true;
     }
 
@@ -98,6 +100,7 @@ return new class () implements InstallerScriptInterface {
             // Non-fatal.
         }
 
+        $this->actionLogs(true);
         $this->ensureReminderTask();
         if (!$this->hadOperatorAcl) {
             $this->grantBookingRights();
@@ -109,6 +112,22 @@ return new class () implements InstallerScriptInterface {
         }
 
         return true;
+    }
+
+    /** The bookings among the extensions of the User Actions Log of Joomla: each user can ask to be told of them by mail. One row, never twice. */
+    private function actionLogs(bool $on): void
+    {
+        try {
+            $db   = Factory::getContainer()->get(DatabaseInterface::class);
+            $name = 'com_webgbooking';
+            $db->setQuery($db->getQuery(true)->delete($db->quoteName('#__action_logs_extensions'))->where($db->quoteName('extension') . ' = :ext')->bind(':ext', $name))->execute();
+            if ($on) {
+                $row = (object) ['extension' => $name];
+                $db->insertObject('#__action_logs_extensions', $row);
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: the log itself works without it.
+        }
     }
 
     /**

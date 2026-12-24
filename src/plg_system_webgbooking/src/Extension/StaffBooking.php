@@ -18,7 +18,9 @@ use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
 use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
+use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
 use WebG\Plugin\System\Webgbooking\Service\Events;
+use WebG\Plugin\System\Webgbooking\Service\People;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
@@ -38,6 +40,7 @@ trait StaffBooking
      */
     public function adminCreateBooking(array $in): array
     {
+        $lang = $this->keepLanguage();
         // S1-12: the scope of the roles of who books is mandatory: a call without it writes nothing (and takes no lock); the place and the operator are checked again below
         if (!isset($in['scope']) || !\is_array($in['scope'])) {
             return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
@@ -157,6 +160,8 @@ trait StaffBooking
             }
             // under the locks: the duration and buffers of the operator for the service, never a price (nothing is charged here)
             [$evC] = $this->pricingFor($ev, [], $chosen, '');
+            // who is already known keeps the name he has: "rossi mario" typed in a hurry does not make a second person
+            $name = People::settle($db, StaffScope::condition($in['scope'], $db->quoteName('operator_id'), $db->quoteName('location_id')), $name, $email, $phone);
             $row = (object) [
                 'created'         => Factory::getDate()->toSql(),
                 'booking_date'    => $date,
@@ -280,11 +285,15 @@ trait StaffBooking
      * The scope of the roles of the one who moves (S1-12) is mandatory: a call without it is `forbidden`, and so is a booking out of the scope
      * (checked on the row, and again on the place the new time falls in, under the lock).
      *
+     * $operator > 0 gives the booking to another operator who takes the same service (the day and time may stay as they are): length and price
+     * remain the ones the customer booked.
+     *
      * @param   array|null  $scope  the scope of the roles at level edit (StaffScope), never omitted
-     * @return array{status:string,message?:string}  status: ok | same | missing | invalid | taken | forbidden | error
+     * @return array{status:string,message?:string,mail?:bool}  mail = did it leave, only when it was asked for; status: ok | same | missing | invalid | taken | forbidden | error
      */
-    public function adminRescheduleBooking(int $id, string $date, string $time, bool $notify = false, ?array $scope = null): array
+    public function adminRescheduleBooking(int $id, string $date, string $time, bool $notify = false, ?array $scope = null, int $operator = 0): array
     {
+        $lang = $this->keepLanguage();
         if ($scope === null) {
             return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
         }
@@ -302,8 +311,21 @@ trait StaffBooking
         if (!\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
             return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
-        if ($row->booking_date === $date && $row->booking_time === $time) {
+        $was  = $this->candOfRow($db, $row);
+        $swap = $operator > 0 && $operator !== (int) $was['id'];
+        if (!$swap && $row->booking_date === $date && $row->booking_time === $time) {
             return ['status' => 'same'];
+        }
+        if ($swap && !isset($this->operatorsFor($row)[$operator])) {
+            return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+        if ($swap && !StaffScope::allowsOperator($scope, $operator) && empty($scope['locations'])) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')]; // before looking at his times: "taken" would tell when he works
+        }
+        $stay = $swap && $row->booking_date === $date && $row->booking_time === $time;
+        if ($swap) {
+            $row->_prevOperator = (int) $was['id'];
+            $row->operator_id   = $operator;
         }
         $cand     = $this->candOfRow($db, $row);
         $locks    = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
@@ -317,12 +339,7 @@ trait StaffBooking
             $now  = (new \DateTime('now', $tz))->getTimestamp();
             $next = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
             $ev   = $this->eventFromRow($row);
-            $own  = null;
-            if (!empty($row->google_event_id)) {
-                $oldStart = (new \DateTime($row->booking_date . ' ' . $row->booking_time . ':00', $tz))->getTimestamp();
-                $own      = [$oldStart, $oldStart + $this->rowDuration($row) * 60];
-            }
-            $rb = $this->rowBusy($row, $date, $next, $tz, $own);
+            $rb   = $this->rowBusy($row, $date, $next, $tz, $this->ownBusy($row, $was, $cand, $tz));
             if ($rb === null) {
                 return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')];
             }
@@ -331,7 +348,7 @@ trait StaffBooking
                 return ['status' => 'taken', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')];
             }
             try {
-                $slotOk = $this->freeFor($date, $time, $tz, $now, $this->slotConfig($ev), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
+                $slotOk = $this->freeFor($date, $time, $tz, $now, $stay ? self::sameTime($this->slotConfig($ev)) : $this->slotConfig($ev), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
                 // S1-12: the place of the new time (the operator may work somewhere else then); out of the scope = not moved. A booking with a resource stays where the resource is.
                 $newLoc = (int) ($row->location_id ?? 0);
                 if ($slotOk && (int) ($row->resource_id ?? 0) <= 0 && (int) ($row->operator_id ?? 0) > 0 && Planner::hasColumn($db, 'location_id')) {
@@ -346,6 +363,9 @@ trait StaffBooking
                     $newTs   = (new \DateTime($date . ' ' . $time . ':00', $tz))->getTimestamp();
                     $plan    = json_decode((string) ($row->reminder_cfg ?? ''), true);
                     $changes = (object) ['id' => $row->id, 'booking_date' => $date, 'booking_time' => $time, 'updated' => Factory::getDate()->toSql(), 'seq' => $seq];
+                    if ($swap) {
+                        $changes->operator_id = $operator;
+                    }
                     if ($newLoc > 0 && $newLoc !== (int) ($row->location_id ?? 0) && Planner::hasColumn($db, 'location_id')) {
                         $changes->location_id = $newLoc;
                         $row->location_id     = $newLoc;
@@ -373,13 +393,11 @@ trait StaffBooking
                 return ['status' => 'taken', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')];
             }
             if (!empty($row->google_event_id)) {
-                $this->patchGoogleEvent($row);
+                $this->patchGoogleEvent($row, [], $notify ? 'all' : 'none'); // "without telling" goes for Google too
             }
             $row->_prevDate = $prevDate;
             $row->_prevTime = $prevTime;
-            if ($notify) {
-                $this->notify($row, true, 'customer');
-            }
+            $mail = $notify ? ['mail' => $this->notify($row, true, 'customer')] : [];
             $this->fireHook($row, 'booking.rescheduled', ['previous_date' => $prevDate, 'previous_time' => $prevTime, 'rescheduled_by' => 'staff']);
             $this->sheetSync((int) $row->id);
             Events::afterReschedule($row, $prevDate, $prevTime, 'staff');
@@ -387,6 +405,231 @@ trait StaffBooking
             return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
 
-        return ['status' => 'ok'];
+        return ['status' => 'ok'] + $mail;
+    }
+
+    /** The operators who may take the service of a booking, id => name. A booking without a service stays with whoever has it. @return array<int,string> */
+    private function operatorsFor(object $row): array
+    {
+        $out = [];
+        if ((int) ($row->service_id ?? 0) > 0) {
+            foreach (Planner::operators(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->service_id) as $o) {
+                $out[(int) $o->id] = (string) ($o->title ?? '');
+            }
+        }
+
+        return $out;
+    }
+
+    /** Another person at the same time (somebody is ill): the notice, the days ahead and the steps are rules for who books, this appointment is already there. */
+    private static function sameTime(array $cfg): array
+    {
+        return ['iv' => 5, 'notice' => 0, 'window' => 3650] + $cfg;
+    }
+
+    /** The time the booking holds on Google, not to be counted against itself. With another operator who only reads calendars of his own it is not there: what he has at that very minute is something else. */
+    private function ownBusy(object $row, array $was, array $cand, \DateTimeZone $tz): ?array
+    {
+        if (empty($row->google_event_id)) {
+            return null;
+        }
+        $reads = $cand['cal'] ?? null;
+        if ($reads !== ($was['cal'] ?? null) && \is_array($reads)) {
+            // the main calendar has two names: "primary" and the address of the account
+            $conn = $this->googleConn();
+            $main = (string) ($conn->account_email ?? '');
+            $on   = (string) ($conn->calendar_id ?? '') ?: 'primary';
+            $on   = $on === 'primary' || $on === $main ? array_filter(['primary', $main]) : [$on];
+            if (!array_intersect($on, $reads)) {
+                return null;
+            }
+        }
+        $start = (new \DateTime($row->booking_date . ' ' . $row->booking_time . ':00', $tz))->getTimestamp();
+
+        return [$start, $start + $this->rowDuration($row) * 60];
+    }
+
+    /**
+     * Where a booking can be moved to: the times adminRescheduleBooking would accept, for $days days from $from (31 at most), and the operators who can take it.
+     *
+     * @return array{status:string,message?:string,days?:array<string,list<string>>,operators?:array<int,string>,operator?:int}  status: ok | missing | invalid | forbidden | error
+     */
+    public function adminMoveSlots(int $id, string $from, int $days, ?array $scope, int $operator = 0): array
+    {
+        $db  = Factory::getContainer()->get(DatabaseInterface::class);
+        $row = $id > 0 ? $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where($db->quoteName('id') . ' = ' . (int) $id))->loadObject() : null;
+        if (!$row) {
+            return ['status' => 'missing'];
+        }
+        $loc = (int) ($row->location_id ?? 0);
+        if ($scope === null || !StaffScope::allows($scope, (int) ($row->operator_id ?? 0), $loc > 0 ? $loc : null)) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
+        $was = $this->candOfRow($db, $row);
+        // a role on some operators only moves among them; a role on a place too sees the others, whose times are then kept to that place
+        $ops = array_filter($this->operatorsFor($row), static fn(int $o): bool => $o === (int) $was['id'] || StaffScope::allowsOperator($scope, $o) || !empty($scope['locations']), ARRAY_FILTER_USE_KEY);
+        $op  = $operator > 0 ? $operator : (int) $was['id'];
+        if (!\in_array((string) $row->status, ['pending', 'confirmed'], true) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !checkdate((int) substr($from, 5, 2), (int) substr($from, 8, 2), (int) substr($from, 0, 4))
+            || ($op !== (int) $was['id'] && !isset($ops[$op]))) {
+            return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+        try {
+            $tz    = new \DateTimeZone($this->siteTz());
+            $now   = (new \DateTime('now', $tz))->getTimestamp();
+            $first = new \DateTimeImmutable(max($from, (new \DateTime('now', $tz))->format('Y-m-d')) . ' 00:00:00', $tz);
+            $end   = (new \DateTimeImmutable($from . ' 00:00:00', $tz))->modify('+' . max(1, min(31, $days)) . ' days');
+            if ($op !== (int) $was['id']) {
+                $row->operator_id = $op;
+            }
+            $cand = $this->candOfRow($db, $row);
+            $out  = [];
+            if ($first < $end) {
+                $rb = $this->rowBusy($row, $first->format('Y-m-d'), $end->format('Y-m-d'), $tz, $this->ownBusy($row, $was, $cand, $tz));
+                if ($rb === null) {
+                    return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')];
+                }
+                $cfg = $this->slotConfig($this->eventFromRow($row));
+                // the place follows the operator, unless the booking holds a resource (it stays where that is)
+                $follow = (int) ($row->resource_id ?? 0) <= 0 && $op > 0 && Planner::hasColumn($db, 'location_id');
+                for ($d = $first; $d < $end; $d = $d->modify('+1 day')) {
+                    $day   = $d->format('Y-m-d');
+                    $times = $this->freeTimes($day, $tz, $now, $cfg, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
+                    if (!StaffScope::allowsOperator($scope, $op)) {
+                        $times = array_filter($times, static function (string $t) use ($follow, $db, $op, $day, $loc, $scope): bool {
+                            $l = $follow ? Planner::locationFor($db, $op, null, $day, (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2)) : $loc;
+
+                            return StaffScope::allows($scope, $op, $l > 0 ? $l : null);
+                        });
+                    }
+                    if ($day === (string) $row->booking_date) {
+                        $own   = (string) $row->booking_time;
+                        $times = array_diff($times, [$own]);
+                        if ($op !== (int) $was['id'] && $this->freeFor($day, $own, $tz, $now, self::sameTime($cfg), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id)
+                            && (StaffScope::allowsOperator($scope, $op) || StaffScope::allows($scope, $op, $follow ? Planner::locationFor($db, $op, null, $day, (int) substr($own, 0, 2) * 60 + (int) substr($own, 3, 2)) : $loc))) {
+                            $times[] = $own;
+                            sort($times);
+                        }
+                    }
+                    if ($times) {
+                        $out[$day] = array_values($times);
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+
+        return ['status' => 'ok', 'days' => $out, 'operators' => $ops, 'operator' => $op];
+    }
+
+    /** What the staff may correct on a booking, and how long it may be. */
+    private const EDITABLE = ['customer_name' => 190, 'customer_email' => 190, 'customer_phone' => 60, 'guest_email' => 190, 'notes' => 2000, 'internal_notes' => 2000];
+
+    /** A mark of the data of a booking as they were shown: if it is not the same when they are saved, somebody else changed them meanwhile. */
+    public static function bookingMark(object $row): string
+    {
+        return substr(hash('sha256', (string) json_encode(array_map(static fn(string $k): string => (string) ($row->$k ?? ''), array_keys(self::EDITABLE)))), 0, 16);
+    }
+
+    /**
+     * The staff corrects the data of who booked, the notes of the customer or its own. Only the fields given are touched. The Google event and the Sheet
+     * follow, without a mail from Google; the confirmation goes out again, with the right data, only if $resend.
+     *
+     * @param   array<string,string>  $in     the fields of EDITABLE to write
+     * @param   array|null            $scope  the scope of the roles at level edit (StaffScope), never omitted
+     * @param   string                $mark   bookingMark() of the data that were on the screen, '' = do not compare
+     * @return  array{status:string,message?:string,mail?:bool}  status: ok | same | missing | invalid | changed | forbidden | error; mail only when it was asked for
+     */
+    public function adminEditBooking(int $id, array $in, ?array $scope, string $mark = '', bool $resend = false): array
+    {
+        $lang = $this->keepLanguage();
+        $db  = Factory::getContainer()->get(DatabaseInterface::class);
+        $row = $id > 0 ? $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where($db->quoteName('id') . ' = ' . (int) $id))->loadObject() : null;
+        if (!$row) {
+            return ['status' => 'missing'];
+        }
+        if ($scope === null || !StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) > 0 ? (int) $row->location_id : null)) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
+        if ($mark !== '' && !hash_equals(self::bookingMark($row), $mark)) {
+            return ['status' => 'changed', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_EDIT_CHANGED')];
+        }
+        $bad     = static fn(string $m): array => ['status' => 'invalid', 'message' => Text::_($m)];
+        $changes = [];
+        foreach (self::EDITABLE as $k => $max) {
+            if (!isset($in[$k]) || !\is_string($in[$k]) || !property_exists($row, $k)) {
+                continue;
+            }
+            $v = strip_tags($in[$k]);
+            // one-line fields: no control character at all, so no line break can reach a mail header
+            $v = str_ends_with($k, 'notes') ? str_replace("\r\n", "\n", $v) : (string) preg_replace('/[[:cntrl:]]/', '', $v);
+            $v = mb_substr(trim($v), 0, $max);
+            if ($v !== str_replace("\r\n", "\n", trim((string) $row->$k))) {
+                $changes[$k] = $v;
+            }
+        }
+        // only what changes is judged: a booking of long ago, taken with other rules, can still have its note
+        if (isset($changes['customer_name']) && $changes['customer_name'] === '') {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_EDIT_NAME');
+        }
+        if ((isset($changes['customer_email']) && !filter_var($changes['customer_email'], FILTER_VALIDATE_EMAIL)) || (($changes['guest_email'] ?? '') !== '' && !filter_var($changes['guest_email'], FILTER_VALIDATE_EMAIL))) {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_EDIT_EMAIL');
+        }
+        if (isset($changes['customer_phone']) && ($changes['customer_phone'] !== '' || $this->rowLocation($row) === 'phone') && !self::phoneOk($changes['customer_phone'])) {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED');
+        }
+        $live   = \in_array((string) $row->status, ['pending', 'confirmed'], true);
+        $resend = $resend && $live;
+        if (!$changes && !$resend) {
+            return ['status' => 'same'];
+        }
+        try {
+            if ($changes) {
+                // another address: the link to move or cancel, sent to the wrong one, stops working. Not while he is paying: nothing was
+                // sent yet, and the way back from the payment finds the booking by this very token
+                if (isset($changes['customer_email']) && (string) $row->status !== 'awaiting_payment' && mb_strtolower($changes['customer_email']) !== mb_strtolower(trim((string) $row->customer_email))) {
+                    $told                    = false;
+                    $row->manage_token = bin2hex(random_bytes(16));
+                    $changes['manage_token'] = $row->manage_token;
+                }
+                $write = (object) ($changes + ['id' => (int) $row->id, 'updated' => Factory::getDate()->toSql()]);
+                $db->updateObject('#__webgbooking_bookings', $write, 'id');
+                foreach ($changes as $k => $v) {
+                    $row->$k = $v;
+                }
+                $fields = array_values(array_diff(array_keys($changes), ['internal_notes', 'manage_token']));
+                if (isset($changes['internal_notes'])) {
+                    ActivityLog::noted($row);
+                }
+                if ($fields) {
+                    ActivityLog::edited($row, $fields);
+                }
+            }
+        } catch (\Throwable $e) {
+            return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+        $mail = null;
+        try {
+            $this->useSiteLanguage();
+            if (!empty($fields)) {
+                if ($live && !empty($row->google_event_id)) {
+                    $this->patchGoogleEvent($row, ['summary' => $this->gcalSummary($row)] + (array_intersect(['customer_email', 'guest_email'], $fields) ? ['attendees' => self::gcalAttendees($row)] : []), 'none');
+                }
+                $this->sheetSync((int) $row->id);
+            }
+            if ($resend) {
+                $cc = json_decode((string) ($row->cust_cfg ?? ''), true);
+                $cc = \is_array($cc) ? $cc : [];
+                $row->_custOn         = true;
+                $row->emailSubjectTpl = (string) ($cc['subject'] ?? '');
+                $row->emailBodyTpl    = (string) ($cc['body'] ?? '');
+                $mail = $this->notify($row, false, 'customer');
+            }
+        } catch (\Throwable $e) {
+            $mail = $resend ? false : null;
+        }
+
+        // told = false: the address is new and nothing was sent to it
+        return ['status' => 'ok'] + ($mail === null ? (isset($told) && $live ? ['told' => $told] : []) : ['mail' => $mail]);
     }
 }

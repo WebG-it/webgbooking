@@ -14,6 +14,7 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\BaseDatabaseModel;
 use Joomla\CMS\Plugin\PluginHelper;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
+use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
 
 /**
  * Single-booking operations for the admin: read one, change status, delete.
@@ -182,6 +183,30 @@ class BookingModel extends BaseDatabaseModel
         return ['status' => 'error', 'mail' => false];
     }
 
+    /** The engine of the bookings (the system plugin), null when it is off or too old for what is asked. */
+    public function engine(string $method): ?object
+    {
+        try {
+            $engine = PluginHelper::isEnabled('system', 'webgbooking') ? Factory::getApplication()->bootPlugin('webgbooking', 'system') : null;
+
+            return $engine !== null && method_exists($engine, $method) ? $engine : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /**
+     * One question to the engine about one booking, with the scope of the user who asks: "edit" as in the rest of this model.
+     *
+     * @return  array{status:string,message?:string}
+     */
+    public function ask(string $method, callable $call): array
+    {
+        $engine = $this->engine($method);
+
+        return $engine === null ? ['status' => 'error'] : $call($engine, StaffScope::forEdit($this->getDatabase(), Factory::getApplication()->getIdentity()));
+    }
+
     /** Plain status update (no side effects). */
     private function writeStatus(array $ids, string $status): int
     {
@@ -206,7 +231,14 @@ class BookingModel extends BaseDatabaseModel
 
         // the row in the Google Sheet follows the new status (completed, no-show ...); a Google error never undoes the change
         try {
-            if (PluginHelper::isEnabled('system', 'webgbooking')) {
+            if (!PluginHelper::isEnabled('system', 'webgbooking')) {
+                // nobody tells the packages, but who did it is written all the same
+                foreach ($before ? $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->whereIn($db->quoteName('id'), array_map('intval', array_keys($before))))->loadObjectList() : [] as $r) {
+                    if ((string) $before[(int) $r->id] !== (string) $r->status) {
+                        ActivityLog::status($r, 'staff');
+                    }
+                }
+            } else {
                 $engine = Factory::getApplication()->bootPlugin('webgbooking', 'system');
                 if (method_exists($engine, 'adminSheetSync')) {
                     $engine->adminSheetSync($ids);
@@ -266,13 +298,22 @@ class BookingModel extends BaseDatabaseModel
         } catch (\Throwable $e) {
         }
 
-        $db = $this->getDatabase();
+        $db   = $this->getDatabase();
+        $gone = [];
+        try {
+            $gone = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->whereIn($db->quoteName('id'), $ids))->loadObjectList();
+        } catch (\Throwable $e) {
+        }
         $db->setQuery(
             $db->getQuery(true)
                 ->delete($db->quoteName('#__webgbooking_bookings'))
                 ->whereIn($db->quoteName('id'), $ids)
         )->execute();
+        $n = (int) $db->getAffectedRows();
+        foreach ($n > 0 ? $gone : [] as $row) {
+            ActivityLog::deleted($row);
+        }
 
-        return (int) $db->getAffectedRows();
+        return $n;
     }
 }

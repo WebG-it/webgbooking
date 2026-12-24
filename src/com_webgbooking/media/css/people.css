@@ -1,0 +1,10 @@
+/* WebG Booking: who is already known, under the field where a name is typed. The colours are the ones of the template, light and dark. */
+.wgb-p-box { position: relative; }
+.wgb-p-list { position: absolute; z-index: 20; inset-inline: 0; top: 100%; max-height: 18rem; overflow-y: auto; margin: .15rem 0 0; padding: .25rem; list-style: none; background: var(--body-bg, #fff); color: var(--body-color, #212529); border: 1px solid var(--border-color, #dee2e6); border-radius: .4rem; box-shadow: 0 .5rem 1rem rgba(0, 0, 0, .2); }
+.wgb-p-list li { padding: .5rem .6rem; border-radius: .3rem; cursor: pointer; line-height: 1.35; }
+.wgb-p-list li[aria-selected="true"], .wgb-p-list li:hover { background: color-mix(in srgb, var(--primary, #0d6efd) 14%, transparent); }
+.wgb-p-list span { display: block; font-size: .875rem; opacity: .85; overflow-wrap: anywhere; }
+.wgb-p-list em { font-size: .8rem; font-style: normal; font-weight: 400; margin-inline-start: .4rem; padding: 0 .4rem; border: 1px solid currentColor; border-radius: 1rem; opacity: .8; }
+.wgb-p-note { margin: .35rem 0 0; font-size: .875rem; }
+.wgb-p-note.is-ask { padding: .5rem .6rem; border-inline-start: 3px solid var(--warning, #ffb514); background: color-mix(in srgb, var(--warning, #ffb514) 14%, transparent); }
+.wgb-p-note button { margin-top: .35rem; }

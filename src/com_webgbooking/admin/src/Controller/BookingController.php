@@ -16,6 +16,7 @@ use Joomla\CMS\Language\Text;
 use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Router\Route;
+use WebG\Plugin\System\Webgbooking\Service\People;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
@@ -63,6 +64,91 @@ class BookingController extends BaseController
         $this->setRedirect(Route::_('index.php?option=com_webgbooking&view=booking&id=' . (int) $id, false));
     }
 
+    /** The data of who booked, or the notes (only what is sent is touched). */
+    public function save()
+    {
+        $this->checkToken();
+        $this->requireEdit();
+        $post = $this->input->post;
+        $id   = $post->getInt('id', 0);
+        $in   = array_filter((array) $post->get('booking', [], 'raw'), 'is_string');
+        $r    = $this->getModel('Booking')->ask('adminEditBooking', static fn($e, $scope) => $e->adminEditBooking($id, $in, $scope, $post->getAlnum('mark', ''), $post->getInt('resend', 0) === 1));
+        if (($r['status'] ?? '') === 'invalid') {
+            Factory::getApplication()->setUserState('com_webgbooking.typed.' . $id, $in); // what was typed comes back with the message
+        } elseif (($r['status'] ?? '') === 'changed' && trim((string) ($in['internal_notes'] ?? '')) !== '') {
+            $r['message'] .= ' ' . Text::sprintf('COM_WEBGBOOKING_BK_TYPED', htmlspecialchars(mb_substr($in['internal_notes'], 0, 2000), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));
+        }
+        $this->answer($r, 'SAVED', $id);
+    }
+
+    /** Another day, time or operator. */
+    public function move()
+    {
+        $this->checkToken();
+        $this->requireEdit();
+        $post   = $this->input->post;
+        $id     = $post->getInt('id', 0);
+        $notify = $post->getInt('notify', 0) === 1;
+        $r      = $this->getModel('Booking')->ask('adminRescheduleBooking', static fn($e, $scope) => $e->adminRescheduleBooking($id, $post->getString('date', ''), $post->getString('time', ''), $notify, $scope, $post->getInt('operator', 0)));
+        $this->answer($r, 'MOVED', $id);
+    }
+
+    /** JSON: the free times to move a booking to. */
+    public function slots()
+    {
+        $this->checkToken();
+        $this->requireEdit();
+        $post = $this->input->post;
+        $r    = $this->getModel('Booking')->ask('adminMoveSlots', static fn($e, $scope) => $e->adminMoveSlots($post->getInt('id', 0), $post->getString('from', ''), $post->getInt('days', 7), $scope, $post->getInt('operator', 0)));
+        $ok   = ($r['status'] ?? '') === 'ok';
+        $this->json($ok ? ['ok' => true, 'days' => (object) $r['days']] : ['ok' => false, 'message' => ($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_BK_ERR')]);
+    }
+
+    /** JSON: who is already known among the bookings the user may see, while a name, an email or a phone is typed. */
+    public function people()
+    {
+        $this->checkToken();
+        $db    = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+        $scope = StaffScope::forView($db, Factory::getApplication()->getIdentity());
+        $out   = [];
+        if (StaffScope::any($scope)) {
+            $limit = StaffScope::condition($scope, $db->quoteName('operator_id'), $db->quoteName('location_id'));
+            foreach (People::search($db, $limit, mb_substr($this->input->post->getString('q', ''), 0, 100), ['id', 'booking_date', 'booking_time', 'customer_name', 'customer_email', 'customer_phone'], 6, true) as $p) {
+                $r     = $p['rows'][0];
+                $out[] = [
+                    'name' => (string) $r->customer_name, 'email' => (string) $r->customer_email, 'phone' => (string) $r->customer_phone, 'near' => $p['near'], 'born' => People::bornOf($db, $p['rows']),
+                    'info' => Text::plural('COM_WEBGBOOKING_P_BOOKINGS', \count($p['rows'])) . ', ' . Text::sprintf('COM_WEBGBOOKING_P_LAST', preg_replace('/^(\d{4})-(\d\d)-(\d\d)$/', '$3-$2-$1', (string) $r->booking_date)),
+                ];
+            }
+        }
+        $this->json(['ok' => true, 'people' => $out]);
+    }
+
+    private function json(array $data): void
+    {
+        $app = Factory::getApplication();
+        $app->setHeader('Content-Type', 'application/json; charset=utf-8', true);
+        $app->setHeader('Cache-Control', 'no-store', true);
+        $app->sendHeaders();
+        echo json_encode($data, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
+        $app->close();
+    }
+
+    /** Back to the booking with what the engine answered; $done = SAVED or MOVED, and what became of the email if one was asked for. */
+    private function answer(array $r, string $done, int $id): void
+    {
+        $s = (string) ($r['status'] ?? 'error');
+        if ($s === 'forbidden') {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+        match ($s) {
+            'ok'    => $this->setMessage(LabelHelper::text('COM_WEBGBOOKING_BK_' . $done . (isset($r['mail']) ? ($r['mail'] ? '_MAIL' : '_MAILFAIL') : (isset($r['told']) ? '_NOTTOLD' : ''))), ($r['mail'] ?? $r['told'] ?? true) ? 'message' : 'warning'),
+            'same'  => $this->setMessage(Text::_('COM_WEBGBOOKING_BK_SAME'), 'notice'),
+            default => $this->setMessage(($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_BK_ERR'), 'error'),
+        };
+        $this->setRedirect(Route::_('index.php?option=com_webgbooking&view=' . ($id > 0 && $s !== 'missing' ? 'booking&id=' . $id : 'bookings'), false));
+    }
+
     public function cancel()
     {
         $this->changeStatus('cancel');
@@ -108,7 +194,9 @@ class BookingController extends BaseController
             $this->setMessage($e->getMessage(), 'error');
         }
 
-        $this->setRedirect(Route::_('index.php?option=com_webgbooking&view=bookings', false));
+        // from the page of the booking the user stays there
+        $stay = \count($ids) === 1 && $this->input->getInt('stay', 0) === 1;
+        $this->setRedirect(Route::_('index.php?option=com_webgbooking&view=' . ($stay ? 'booking&id=' . $ids[0] : 'bookings'), false));
     }
 
     /** Tell the admin what the cancellation did besides changing the status. */
