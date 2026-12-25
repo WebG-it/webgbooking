@@ -31,8 +31,13 @@ class FormParser(HTMLParser):
         super().__init__()
         self.pairs, self.action, self._sel, self._ta, self._in_form = [], '', None, None, False
         self._opts = {}
+        self._tpl = 0      # inside <template> (the model row of a repeatable field): a browser never submits it
 
     def handle_starttag(self, tag, a):
+        if tag == 'template':
+            self._tpl += 1
+        if self._tpl:
+            return
         a = dict(a)
         if tag == 'form' and a.get('name') == 'adminForm' or (tag == 'form' and ('plugin-form' in (a.get('id') or '') or 'component-form' in (a.get('id') or ''))):
             self._in_form = True
@@ -60,6 +65,11 @@ class FormParser(HTMLParser):
             self._buf = ''
 
     def handle_endtag(self, tag):
+        if tag == 'template':
+            self._tpl = max(0, self._tpl - 1)
+            return
+        if self._tpl:
+            return
         if tag == 'select' and self._sel:
             v = self._opts.get(self._sel)
             self.pairs.append((self._sel, v if v is not None else (self._first or '')))

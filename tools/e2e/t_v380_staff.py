@@ -1,11 +1,11 @@
-"""0.38.0 S1-7, roles with a scope (the ACL says WHAT, the rows of the table staff say WHERE): a user with a role sees and changes only the bookings of his
-operators and locations, in the list, the counters, the detail, the exports and every action (confirm, cancel, delete, by number too), and in the
-screens of Studio (hours, exceptions, services of an operator by number, the structure and the roles). A user with no role behaves as before.
-  A  no role: the manager sees and changes everything (as before)
-  B  a role on one operator at level edit: list, counters, detail, exports and actions only on his; the others untouched, also by number and in a mixed selection
-  C  level view: sees, cannot change; ACL missing: sees nothing; a role on a location; two roles
-  D  the screens of Studio: operator= of hours, exceptions, services, the operators and the roles screen
-  E  the roles screen: add, refuse hostile input, remove
+"""0.38.0 S1-7, who sees and changes which bookings: the permissions of Joomla, on the component and on each operator (asset com_webgbooking.operators.<id>).
+A user allowed on one operator sees and changes only the bookings of that operator, in the list, the counters, the detail, the exports and every action
+(confirm, cancel, delete, by number too), and in the screens of Studio (hours, exceptions, services of an operator by number, the structure).
+  A  allowed on the component: the manager sees and changes everything
+  B  allowed on one operator: list, counters, detail, exports and actions only on his; the others untouched, also by number and in a mixed selection
+  C  only to look; "see" missing; "change" denied; "Denied" on one operator wins; two operators add up; a permission on nobody = nothing; the old table staff is not read
+  D  the screens of Studio: operator= of hours, exceptions, services, the operators; he cannot give himself a permission
+  E  the roles screen of the first design does not exist; the super user sets a permission in the card of the operator and it counts at once
   F  super user and core.admin are never limited; a blocked or guest user gets nothing
 The package is built from a clone of the private repo (WGB_ADVANCE_DIR). Never touches a real site.
   python t_v380_staff.py <port> <prefix>      (run after redeploy.sh; WGB_E2E_ADMIN_PASS must be set)"""
@@ -104,8 +104,29 @@ def add_bk(op, loc, name, date, status='confirmed'):
     return int(sql('SELECT MAX(id) FROM %s' % BK))
 
 
-def role(uid, scope, sid, level):
-    sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,%s,%s,%s)' % (STAFF, uid, q(scope), sid if sid else 'NULL', q(level)))
+def unit_acl(d):
+    out = sh(['docker', 'exec', J, 'php', '/tmp/mock/acl_unit.php', json.dumps(d)]).strip().splitlines()
+    return json.loads(out[-1])
+
+
+VIEW, EDIT_, SCHED = 'webgbooking.agenda.view', 'webgbooking.booking.edit', 'webgbooking.schedule.own'
+LEVELS = {'view': {VIEW: 1}, 'edit': {VIEW: 1, EDIT_: 1, SCHED: 1}, 'editonly': {EDIT_: 1}, 'noedit': {VIEW: 1, EDIT_: 0}, 'deny': {VIEW: 0, EDIT_: 0, SCHED: 0}}
+PERMS = {}
+
+
+def role(group, op, level):
+    """What the group may do on ONE operator, as the card of the operator writes it (added to what the operator has)."""
+    r_ = PERMS.setdefault(op, {})
+    for a_, v_ in LEVELS[level].items():
+        r_.setdefault(a_, {})[str(group)] = v_
+    if not unit_acl({'operator': op, 'rules': r_}).get('ok'):
+        raise RuntimeError('permission not stored')
+
+
+def no_roles():
+    for op in list(PERMS):
+        unit_acl({'operator': op, 'rules': {}})
+        del PERMS[op]
 
 
 def listed(sess):
@@ -167,11 +188,15 @@ b_anna = [add_bk(ANNA, LOC1, 'Cliente Uno', D), add_bk(ANNA, LOC2, 'Cliente Due'
 b_bob = [add_bk(BOB, LOC1, 'Cliente Tre', D), add_bk(BOB, LOC2, 'Cliente Quattro', D)]
 b_old = add_bk(None, None, 'Cliente Vecchio', D)
 ALL_IDS = sorted([b_def, b_old] + b_anna + b_bob)
-uid_anna = add_user('wgbanna')
-uid_sec = add_user('wgbsec')
+unit_acl({'clean': 1})
+GA, GS = unit_acl({'group': 'wgb anna'})['id'], unit_acl({'group': 'wgb sec'})['id']
+uid_anna = add_user('wgbanna', group=GA)
+uid_sec = add_user('wgbsec', group=GS)
 uid_free = add_user('wgbfree')
 uid_blocked = add_user('wgbblocked', block=1)
-MGR = {'core.manage': {'6': 1}, 'core.create': {'6': 1}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 1}, 'core.delete': {'6': 1},
+rules0 = sql("SELECT rules FROM joom_assets WHERE name='com_webgbooking'")
+ALLG = {'6': 1, str(GA): 1, str(GS): 1}       # the groups of Anna and of the secretary have every right of Joomla on the component and none on the bookings
+MGR = {'core.manage': ALLG, 'core.create': ALLG, 'core.edit': ALLG, 'core.edit.state': ALLG, 'core.delete': ALLG,
        'webgbooking.agenda.view': {'6': 1}, 'webgbooking.booking.edit': {'6': 1}, 'webgbooking.schedule.own': {'6': 1}, 'webgbooking.structure': {'6': 0}}
 set_rules(MGR)
 adm = admin_login()
@@ -180,20 +205,21 @@ sec = login('wgbsec', PW)
 free = login('wgbfree', PW)
 
 # ------------------------------------------------------------------ A. no role: as before
-print('--- A. no role')
+print('--- A. allowed on the component')
 st, ids, h = listed(free)
-check('A1 a manager with no role sees every booking, even the very old one with no operator and no place', st == 200 and ids == ALL_IDS, (st, ids, ALL_IDS))
+check('A1 a manager allowed on the component sees every booking, even the very old one with no operator and no place', st == 200 and ids == ALL_IDS, (st, ids, ALL_IDS))
 st, ids, h = listed(adm)
 check('A2 the super user sees every booking', ids == ALL_IDS)
 st, hd, csv = raw(free, 'GET', BASE + P + '&task=exportcsv&' + tokens(free.get(LISTU))[0] + '=1')
-check('A3 the export of a manager with no role has every booking', st == 200 and all(('Cliente ' + n) in csv for n in ('Zero', 'Uno', 'Due', 'Tre', 'Quattro', 'Vecchio')), st)
+check('A3 the export of a manager allowed on the component has every booking', st == 200 and all(('Cliente ' + n) in csv for n in ('Zero', 'Uno', 'Due', 'Tre', 'Quattro', 'Vecchio')), st)
 st, hd, b = raw(free, 'GET', BASE + P + '&view=booking&id=%d' % b_bob[0])
 check('A4 the detail of any booking opens', st == 200 and 'Cliente Tre' in b)
-check('A5 the table of the roles is empty at the start', sql('SELECT COUNT(*) FROM ' + STAFF) == '0')
+st, ids, h = listed(anna)
+check('A5 a user with every right of Joomla on the component and none on the bookings sees no booking', ids == [] and 'Cliente' not in h, (st, ids))
 
 # ------------------------------------------------------------------ B. one operator, level edit
-print('--- B. a role on Anna, edit')
-role(uid_anna, 'operator', ANNA, 'edit')
+print('--- B. allowed on Anna')
+role(GA, ANNA, 'edit')
 st, ids, h = listed(anna)
 check('B1 the list shows only the bookings of Anna', st == 200 and ids == sorted(b_anna), (st, ids))
 check('B2 and nothing of the others in the page (names, e-mails)', not any(n in h for n in ('Cliente Zero', 'Cliente Tre', 'Cliente Quattro', 'Cliente Vecchio', 'clientetre@')))
@@ -234,57 +260,60 @@ check('B15 she deletes her own: gone, the others there', status_of(b_anna[0]) ==
 
 # ------------------------------------------------------------------ C. view, no ACL, location, two roles
 print('--- C. levels, ACL, location')
-sql('DELETE FROM ' + STAFF)
-role(uid_anna, 'operator', ANNA, 'view')
-anna = login('wgbanna', PW)
+no_roles()
+role(GA, ANNA, 'view')
 st, ids, h = listed(anna)
-check('C1 level view: she sees her booking', ids == [b_anna[1]], ids)
+check('C1 only to look: she sees her booking', ids == [b_anna[1]], ids)
 act(anna, 'booking.delete', [b_anna[1]])
-check('C2 level view: she cannot delete it (the ACL would allow it, the role does not)', status_of(b_anna[1]) != 'gone')
-sql('DELETE FROM ' + STAFF)
-role(uid_anna, 'operator', ANNA, 'edit')
-r2 = dict(MGR)
-r2['webgbooking.agenda.view'] = {'6': 0}
+act(anna, 'booking.cancel', [b_anna[1]])
+check('C2 only to look: she can neither delete nor cancel it (core.delete and core.edit.state would allow it, the permission on the operator does not)', status_of(b_anna[1]) == 'completed', status_of(b_anna[1]))
+no_roles()
+role(GA, ANNA, 'editonly')
+st, ids, h = listed(anna)
+act(anna, 'booking.cancel', [b_anna[1]])
+check('C3 "change" without "see": she sees nothing and changes nothing', ids == [] and status_of(b_anna[1]) == 'completed', (ids, status_of(b_anna[1])))
+no_roles()
+role(GA, ANNA, 'noedit')
+act(anna, 'booking.cancel', [b_anna[1]])
+st, ids, h = listed(anna)
+check('C4 "see" allowed and "change" denied on the operator: she sees her booking and cannot change it', ids == [b_anna[1]] and status_of(b_anna[1]) == 'completed', (ids, status_of(b_anna[1])))
+no_roles()
+r2 = json.loads(json.dumps(MGR))
+r2[VIEW][str(GS)] = 1
+r2[EDIT_][str(GS)] = 1
 set_rules(r2)
-anna = login('wgbanna', PW)
-st, ids, h = listed(anna)
-check('C3 a role but the ACL "see the bookings" is not allowed: she sees nothing', st == 200 and ids == [], ids)
-r3 = dict(MGR)
-r3['webgbooking.booking.edit'] = {'6': 0}
-set_rules(r3)
-anna = login('wgbanna', PW)
-act(anna, 'booking.complete', [b_anna[1]])
-st, ids, h = listed(anna)
-check('C4 the ACL "change the bookings" off: she sees her booking and cannot change it', ids == [b_anna[1]] and status_of(b_anna[1]) == 'completed' or (ids == [b_anna[1]] and status_of(b_anna[1]) != 'cancelled'), (ids, status_of(b_anna[1])))
+role(GS, ANNA, 'deny')
+st, ids, h = listed(sec)
+check('C5 allowed on the component and "Denied" on Anna: everybody but Anna, and not the old booking of nobody', ids == sorted([b_def] + b_bob) and 'Cliente Due' not in h and 'Cliente Vecchio' not in h, ids)
+act(sec, 'booking.cancel', [b_anna[1]])
+check('C5b and the bookings of Anna are not changed by number', status_of(b_anna[1]) == 'completed', status_of(b_anna[1]))
 set_rules(MGR)
-sql('DELETE FROM ' + STAFF)
-role(uid_sec, 'location', LOC2, 'edit')
-sec = login('wgbsec', PW)
+no_roles()
+role(GS, ANNA, 'view')
+role(GS, BOB, 'edit')
 st, ids, h = listed(sec)
-check('C5 a role on a place: the bookings of that place, whoever the operator (Anna\'s Due, Bob\'s Quattro)', ids == sorted([b_anna[1], b_bob[1]]), ids)
-role(uid_sec, 'operator', BOB, 'view')
-sec = login('wgbsec', PW)
-st, ids, h = listed(sec)
-check('C6 two roles add up: the place and Bob', ids == sorted([b_anna[1], b_bob[0], b_bob[1]]), ids)
-act(sec, 'booking.cancel', [b_bob[0]])
-check('C7 the secretary has edit on the place only: Bob\'s booking of the other place (view) is not cancelled', status_of(b_bob[0]) != 'cancelled', status_of(b_bob[0]))
+check('C6 two operators add up: Anna and Bob, nobody else', ids == sorted([b_anna[1]] + b_bob), ids)
+act(sec, 'booking.cancel', [b_anna[1]])
+check('C7 she may change only Bob: the booking of Anna (view) is not cancelled', status_of(b_anna[1]) == 'completed', status_of(b_anna[1]))
 act(sec, 'booking.cancel', [b_bob[1]])
-check('C8 and the one in her place is', status_of(b_bob[1]) == 'cancelled', status_of(b_bob[1]))
-uid_ghost = 99999
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"manage")' % (STAFF, uid_free, 0))
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"everything",NULL,"manage")' % (STAFF, uid_free))
-free = login('wgbfree', PW)
+check('C8 and the one of Bob is', status_of(b_bob[1]) == 'cancelled', status_of(b_bob[1]))
+no_roles()
+role(GS, 0, 'edit')
+role(GS, 999999, 'edit')
+st, ids, h = listed(sec)
+check('C9 permissions on operators that do not exist (0, 999999) give nothing, never everything', ids == [], ids)
+no_roles()
+sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"all",NULL,"manage")' % (STAFF, uid_sec))
+st, ids, h = listed(sec)
+check('C10 a row of the table staff of the first design gives nothing: the table is not read', ids == [], ids)
+sql('DELETE FROM ' + STAFF)
 st, ids, h = listed(free)
-check('C9 a user whose only rows are broken (id 0, unknown scope) sees nothing, never everything', st == 200 and ids == [], ids)
-sql('DELETE FROM %s WHERE user_id=%d' % (STAFF, uid_free))
-free = login('wgbfree', PW)
-st, ids, h = listed(free)
-check('C10 and with the rows gone he is a user with no role again: everything', ids == sorted(i for i in ALL_IDS if status_of(i) != 'gone'), ids)
+check('C11 the manager allowed on the component still sees everything', ids == sorted(i for i in ALL_IDS if status_of(i) != 'gone'), ids)
 
 # ------------------------------------------------------------------ D. the screens of Studio
 print('--- D. screens of Studio')
-sql('DELETE FROM ' + STAFF)
-role(uid_anna, 'operator', ANNA, 'edit')
+no_roles()
+role(GA, ANNA, 'edit')
 anna = login('wgbanna', PW)
 st, hd, b = raw(anna, 'GET', V('schedule', '&operator=%d' % ANNA))
 check('D1 the hours of her own operator open', st == 200 and 'Anna Verdi' in b and 'Bob Neri' not in b, st)
@@ -340,51 +369,56 @@ st, hd, b = raw(anna, 'POST', SUBMIT('exceptions'), {'action': 'exception.save',
 check('D17 an exception of her own: created', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_exceptions') == str(int(n0) + 1), st)
 st, hd, b = raw(anna, 'GET', V('exceptions', '&layout=edit&id=0'))
 check('D18 the new form offers her own operator only, no site and no place', st == 200 and 'wgb_scope_site' not in b and 'wgb_scope_location' not in b and 'wgb_scope_operator' in b and 'Bob Neri' not in b, st)
-for view in ('operators', 'roles'):
+for view in ('operators', 'places'):
     st, hd, b = raw(anna, 'GET', V(view))
     check('D19 the %s screen (structure): 403 for her' % view, st == 403, st)
 st, hd, b = raw(anna, 'POST', SUBMIT('operators'), {'action': 'operator.save', 'id': '0', 'jform[title]': 'Intruso', 'jform[state]': '1', tokens(anna.get(V('schedule', '&operator=%d' % ANNA)))[0]: '1'})
 check('D20 creating an operator: 403, none created', st == 403 and sql("SELECT COUNT(*) FROM joom_webgbooking_operators WHERE title='Intruso'") == '0', st)
-st, hd, b = raw(anna, 'POST', SUBMIT('roles'), {'action': 'role.add', 'jform[user_id]': str(uid_anna), 'jform[scope]': 'all', 'jform[level]': 'manage', tokens(anna.get(V('schedule', '&operator=%d' % ANNA)))[0]: '1'})
-check('D21 giving herself a role on everything: 403, no row', st == 403 and sql('SELECT COUNT(*) FROM %s WHERE scope="all"' % STAFF) == '0', st)
+STORE = lambda tk_: BASE + '/administrator/index.php?option=com_config&task=application.store&format=json&' + tk_ + '=1'
+ASSET = lambda op: sql("SELECT IFNULL(MAX(rules),'') FROM joom_assets WHERE name='com_webgbooking.operators.%d'" % op)
 
-# ------------------------------------------------------------------ E. the roles screen
-print('--- E. roles screen')
+
+def store(sess, comp, action, group, value):
+    """The request the permissions field of Joomla sends at every choice."""
+    tk_ = re.search(r'"csrf\.token":"([0-9a-f]{32})"', sess.get(LISTU))
+    op_ = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(sess.cj), NoRedirect)
+    rq = urllib.request.Request(STORE(tk_.group(1) if tk_ else 'x'), data=json.dumps({'comp': comp, 'action': action, 'rule': str(group), 'value': value, 'title': 'x'}).encode(), headers={'Content-Type': 'application/json'})
+    try:
+        return json.loads(op_.open(rq, timeout=90).read().decode('utf-8', 'replace'))
+    except Exception as e:
+        return {'error': str(e)}
+
+
+b0, c0 = ASSET(BOB), sql("SELECT rules FROM joom_assets WHERE name='com_webgbooking'")
+r_ = [store(anna, 'com_webgbooking.operators.%d' % BOB, VIEW, GA, '1'), store(anna, 'com_webgbooking', VIEW, GA, '1')]
+check('D21 giving herself a permission on Bob or on everything: refused, no rule changes', not any(x.get('data') for x in r_) and ASSET(BOB) == b0 and sql("SELECT rules FROM joom_assets WHERE name='com_webgbooking'") == c0, r_)
+
+# ------------------------------------------------------------------ E. the permissions in the card of the operator
+print('--- E. permissions of the operator')
 st, hd, b = raw(adm, 'GET', V('roles'))
-check('E1 the super user opens the roles screen: the roles listed, the form to add one', st == 200 and 'wgbRoleList' in b and 'role.add' in b and 'Anna Verdi' in b, st)
-tkr = tokens(b)[0]
-R = lambda **f: dict({'action': 'role.add', tkr: '1'}, **{'jform[%s]' % k: v for k, v in f.items()})
+check('E1 the roles screen of the first design does not exist (404)', st == 404, st)
 n0 = sql('SELECT COUNT(*) FROM ' + STAFF)
-st, hd, b = raw(adm, 'POST', SUBMIT('roles'), R(user_id=str(uid_sec), scope='operator', operator_id=str(ANNA), level='view'))
-check('E2 a role is added', st == 303 and sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0) + 1) and sql('SELECT CONCAT_WS("|",scope,scope_id,level) FROM %s WHERE user_id=%d AND scope="operator" AND scope_id=%d' % (STAFF, uid_sec, ANNA)) == 'operator|%d|view' % ANNA, st)
-st, hd, b = raw(adm, 'POST', SUBMIT('roles'), R(user_id=str(uid_sec), scope='operator', operator_id=str(ANNA), level='manage'))
-check('E3 the same role again: refused (one row for user, scope and target)', sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0) + 1), st)
-for name, f in (('a user that does not exist', dict(user_id='99999', scope='all', level='view')), ('a blocked user', dict(user_id=str(uid_blocked), scope='all', level='view')),
-                ('SQL in the user', dict(user_id='1 OR 1=1', scope='all', level='view')), ('a scope that is not one', dict(user_id=str(uid_sec), scope='world', level='view')),
-                ('an operator that does not exist', dict(user_id=str(uid_sec), scope='operator', operator_id='9999', level='view')),
-                ('a place as an operator', dict(user_id=str(uid_sec), scope='operator', place_id=str(LOC1), level='view')),
-                ('a level that is not one', dict(user_id=str(uid_sec), scope='all', level='root')), ('no level', dict(user_id=str(uid_sec), scope='all')),
-                ('a list instead of a number', {'user_id[]': '1', 'scope': 'all', 'level': 'view'})):
-    st, hd, b = raw(adm, 'POST', SUBMIT('roles'), R(**f))
-    check('E4 %s: refused, nothing saved, no PHP error page' % name, sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0) + 1) and not SECRET_ERR.search(b), (st, sql('SELECT COUNT(*) FROM ' + STAFF)))
-st, hd, b = raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.add', 'jform[user_id]': str(uid_sec), 'jform[scope]': 'all', 'jform[level]': 'view'})
-check('E5 no form token: refused', st == 403 and sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0) + 1), st)
-page = raw(adm, 'GET', V('roles'))[2]
-check('E6 the page names the user and the operator, escaped', 'wgbsec' in page and '<script' not in page.split('wgbRoleList')[1].split('</table>')[0])
-rid = int(sql('SELECT id FROM %s WHERE user_id=%d AND scope="operator" AND scope_id=%d' % (STAFF, uid_sec, ANNA)))
-st, hd, b = raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.delete', 'id': str(rid), tkr: '1'})
-check('E7 a role is removed (it was the last of the user: the row "no access" takes its place, S1-12)', st == 303 and sql('SELECT COUNT(*) FROM %s WHERE id=%d' % (STAFF, rid)) == '0' and sql('SELECT COUNT(*) FROM %s WHERE user_id=%d AND level="none"' % (STAFF, uid_sec)) == '1', st)
-n0 = sql('SELECT COUNT(*) FROM ' + STAFF)
-st, hd, b = raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.delete', 'id': '1 OR 1=1', tkr: '1'})
-check('E8 removal with SQL in the number: nothing removed', sql('SELECT COUNT(*) FROM ' + STAFF) == str(int(n0)), sql('SELECT COUNT(*) FROM ' + STAFF))
+raw(adm, 'POST', SUBMIT('roles'), {'action': 'role.add', 'jform[user_id]': str(uid_sec), 'jform[scope]': 'all', 'jform[level]': 'manage', tokens(adm.get(LISTU))[0]: '1'})
+check('E2 nor does its write: no row in the table', sql('SELECT COUNT(*) FROM ' + STAFF) == n0)
+st, hd, b = raw(adm, 'GET', V('operators', '&layout=edit&id=%d&part=access' % ANNA))
+check('E3 the super user has the permissions of Joomla in the card of the operator', st == 200 and 'wgb-operator-permissions' in b and VIEW in b, st)
+st, hd, b = raw(free, 'GET', V('operators', '&layout=edit&id=%d&part=access' % ANNA))
+check('E4 a manager with no right on the structure has not', 'wgb-operator-permissions' not in b, st)
+ids0 = listed(sec)[1]
+r_ = store(adm, 'com_webgbooking.operators.%d' % BOB, VIEW, GS, '1')
+PERMS[BOB] = {}
+ids1 = listed(sec)[1]
+check('E5 the super user allows a group on Bob: from the next page the secretary sees Bob\'s bookings and only those', ids0 == [] and bool(r_.get('data')) and ids1 == sorted(b_bob), (ids0, r_, ids1))
+check('E6 the asset of the operator is a child of the component (what is not set is inherited)', sql("SELECT p.name FROM joom_assets a JOIN joom_assets p ON p.id=a.parent_id WHERE a.name='com_webgbooking.operators.%d'" % BOB) == 'com_webgbooking')
+no_roles()
 
 # ------------------------------------------------------------------ F. who is never limited, who gets nothing
 print('--- F. super user, blocked, guest')
-sql('INSERT INTO %s (user_id,scope,scope_id,level) SELECT id,"operator",%d,"view" FROM joom_users WHERE username="admin"' % (STAFF, ANNA))
+role(8, ANNA, 'deny')
 adm = admin_login()
 st, ids, h = listed(adm)
-check('F1 the super user is never limited, even with a role row', ids == sorted(i for i in ALL_IDS if status_of(i) != 'gone'), ids)
-sql('DELETE FROM %s WHERE user_id IN (SELECT id FROM joom_users WHERE username="admin")' % STAFF)
+check('F1 the super user is never limited, even with "Denied" on an operator for his group', ids == sorted(i for i in ALL_IDS if status_of(i) != 'gone'), ids)
+no_roles()
 st, ids, h = listed(Sess())
 check('F2 a guest gets the login page, no booking', 'Cliente' not in h, st)
 bl = login('wgbblocked', PW)
@@ -397,7 +431,8 @@ ext_enable('webgbooking', 'probe', False)
 eid = sql("SELECT extension_id FROM joom_extensions WHERE type='plugin' AND folder='webgbooking' AND element='studio'")
 if eid:
     jx('cd /var/www/html && php cli/joomla.php extension:remove %s --no-interaction 2>&1 | tail -1' % eid)
-set_rules({})
+unit_acl({'clean': 1})
+set_rules(json.loads(rules0) if rules0.startswith('{') else {})
 for t in ('exceptions', 'schedules', 'service_operator', 'bookings', 'staff'):
     sql('DELETE FROM joom_webgbooking_' + t)
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')

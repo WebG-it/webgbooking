@@ -1,14 +1,15 @@
 """0.38.0 S1-12, hostile tests for the findings of the security review (sentinella, 22-12-2026), one group per finding, plus the ones that were missing:
-  A  the last role of a user is never just removed: a row "no access" takes its place, level none gives nothing, taking the row away asks for a clear yes
-  B  a role "own hours" (webgbooking.schedule.own) can look at the services of an operator but not change price, duration, visibility or which services he takes (403 in the POST)
-  C  the roles table cannot be read (a failing probe) = nothing; the table does not exist (site not migrated) = as before
+  A  taking the last permission away leaves nothing (never everything), the old roles table and its screen are dead, Denied wins, two permissions add up
+  B  "own hours" (webgbooking.schedule.own) can look at the services of an operator but not change price, duration, visibility or which services he takes (403
+     in the POST); "structure" is a right of the component, on one operator it gives nothing
+  C  the operators table cannot be read (a failing probe) = nothing; the table does not exist = only the permission of the component counts
   D  the engine's write methods need the scope: none given = forbidden, a booking out of it = forbidden, nothing written
   E  a staff move that changes the place (the operator works elsewhere at the new time): the place of the booking follows, out of the scope = forbidden
   F  esc() of the public page escapes the quotes
   G  a name with a line break in the agenda: no header in the mail, no line break in the row
   H  the texts of the emails are not saved or restored with a link (GET), only with a form (POST)
   I  the first operator with hours of his own: a stretch outside the opening hours of the site or of the place never opens a slot
-  J  the agenda with hostile ids (SQL, negative, list, huge), an operator with the level view who tries to edit
+  J  the agenda with hostile ids (SQL, negative, list, huge), a user who may only see and tries to change
 The package is built from a clone of the private repo (WGB_ADVANCE_DIR). Never touches a real site.
   python t_v380_security.py <port> <prefix>      (run after redeploy.sh; WGB_E2E_ADMIN_PASS must be set)"""
 import sys, os, json, re, io, base64, subprocess, zipfile, html, threading, datetime, urllib.parse, urllib.request, urllib.error
@@ -146,9 +147,38 @@ def n_bk():
     return int(sql('SELECT COUNT(*) FROM ' + BK))
 
 
+def csrf(sess):
+    """The token of the session, also for who cannot open the page where the form is: a refusal must not come from a missing token."""
+    m = re.search(r'"csrf\.token":"([0-9a-f]{32})"', sess.get(BASE + '/administrator/index.php'))
+    return m.group(1) if m else ''
+
+
+def acl(d):
+    out = jx("php /tmp/wgb_acl.php '%s'" % json.dumps(d))
+    for line in reversed(out.strip().splitlines()):
+        try:
+            return json.loads(line)
+        except Exception:
+            pass
+    raise RuntimeError('acl_unit: ' + out[-800:])
+
+
+def perm(op, view=(), edit=(), schedule=(), structure=(), deny_view=(), deny_edit=()):
+    """Replaces the permissions of Joomla of one operator (group ids); nothing given = everything inherited."""
+    r = {}
+    for action, yes, no in (('webgbooking.agenda.view', view, deny_view), ('webgbooking.booking.edit', edit, deny_edit),
+                            ('webgbooking.schedule.own', schedule, ()), ('webgbooking.structure', structure, ())):
+        m = {str(g): 1 for g in yes}
+        m.update({str(g): 0 for g in no})
+        if m:
+            r[action] = m
+    if not acl({'operator': op, 'rules': r}).get('ok'):
+        raise RuntimeError('the permissions of the operator %d were not saved' % op)
+
+
 def create(sess, svc, op, date, time, name='Cliente Staff', email=None, phone='+39 333 000 1111', notes='', internal='', notify='1', extra=None, token=True, page=None):
     pg = page or V('agenda', '&layout=new&date=' + date)
-    tk = tokens(sess.get(pg))
+    tk = (tokens(sess.get(pg)) or [t for t in [csrf(sess)] if t]) if token else []
     d = {'action': 'booking.create', 'service': str(svc), 'operator': str(op), 'date': date, 'time': time, 'name': name, 'email': email or ('c%s@example.invalid' % os.urandom(3).hex()),
          'phone': phone, 'notes': notes, 'internal': internal}
     if notify:
@@ -162,7 +192,7 @@ def create(sess, svc, op, date, time, name='Cliente Staff', email=None, phone='+
 
 def act(sess, bid, action, extra=None, page=None, token=True):
     pg = page or V('agenda', '&layout=booking&id=%d' % bid)
-    tk = tokens(sess.get(pg))
+    tk = (tokens(sess.get(pg)) or [t for t in [csrf(sess)] if t]) if token else []
     d = {'action': action, 'id': str(bid)}
     if extra:
         d.update(extra)
@@ -207,6 +237,8 @@ ext_enable('webgbooking', 'probe', True)
 ext_enable('webgbooking', 'studio', True)
 cfg_set(VALID)
 jx('php /tmp/mock/init.php >/dev/null')
+sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/wgb_acl.php; chmod 644 /tmp/wgb_acl.php'], inp=open(os.path.join(HERE, 'mock', 'acl_unit.php'), 'rb').read())
+acl({'clean': 1})
 for t in ('exceptions', 'schedules', 'service_operator', 'bookings', 'staff', 'service_resource', 'resources', 'booking_resource', 'kv', 'eventtypes'):
     sql('DELETE FROM joom_webgbooking_' + t)
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')
@@ -225,11 +257,12 @@ D = weekday_date()
 SL = slots_of('visita', D)
 check('S2 the service offers slots on the day chosen for the tests', len(SL) >= 6, (D, SL))
 T1, T2, T3, T4, T5, T6 = SL[0], SL[2], SL[4], SL[5], SL[1], SL[3]
-uid_anna = add_user('wgbanna')
-uid_view = add_user('wgbview')
-uid_sec = add_user('wgbsec')
-uid_noacl = add_user('wgbnoedit')
-MGR = {'core.manage': {'6': 1}, 'core.create': {'6': 1}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 1}, 'core.delete': {'6': 1},
+G_ANNA = acl({'group': 'wgb anna'})['id']
+G_VIEW = acl({'group': 'wgb view'})['id']
+uid_anna = add_user('wgbanna', group=G_ANNA)
+uid_view = add_user('wgbview', group=G_VIEW)
+uid_sec = add_user('wgbsec')                      # a Manager: the permissions on the component, none on an operator
+MGR = {'core.manage': {'6': 1, str(G_ANNA): 1, str(G_VIEW): 1}, 'core.create': {'6': 1}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 1}, 'core.delete': {'6': 1},
        'webgbooking.agenda.view': {'6': 1}, 'webgbooking.booking.edit': {'6': 1}, 'webgbooking.schedule.own': {'6': 1}, 'webgbooking.structure': {'6': 0}}
 set_rules(MGR)
 adm = admin_login()
@@ -246,18 +279,36 @@ def unit(op, arg=None):
     return {'raw': out[-3:] if out else ''}
 
 
-def role_post(sess, action, fields, page=None):
-    tk = tokens(sess.get(page or V('roles')))
+def role_post(sess, action, fields):
+    """A write of the roles screen of before, sent by hand with a good token."""
     d = {'action': action}
     d.update(fields)
-    if tk:
-        d[tk[0]] = '1'
+    d[csrf(sess)] = '1'
     return raw(sess, 'POST', SUBMIT('roles'), d)
 
 
-def staff_rows(uid):
-    out = sql('SELECT GROUP_CONCAT(CONCAT(scope,":",IFNULL(scope_id,"n"),":",level) ORDER BY id) FROM %s WHERE user_id=%d' % (STAFF, uid))
-    return '' if out in ('', 'NULL') else out
+def old_row(uid, scope, sid, level):
+    sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"%s",%s,"%s")' % (STAFF, uid, scope, sid if sid else 'NULL', level))
+
+
+def scope_of(user):
+    return unit('scope', {'user': user})
+
+
+def nothing(s_):
+    return all(not s_[k]['all'] and s_[k]['operators'] == [] and s_[k]['locations'] == [] for k in ('view', 'edit'))
+
+
+def only(s_, ops):
+    return all(not s_[k]['all'] and sorted(s_[k]['operators']) == sorted(ops) and s_[k]['locations'] == [] for k in ('view', 'edit'))
+
+
+def everything(s_):
+    return s_['view']['all'] is True and s_['edit']['all'] is True
+
+
+def export(sess):
+    return raw(sess, 'GET', BASE + P + '&task=export&what=bookings&as=csv&%s=1' % csrf(sess))
 
 
 # bookings to look at: one of Anna, one of Bob (made by the staff, as in the agenda tests)
@@ -269,51 +320,69 @@ check('S3 two bookings to look at, one of Anna and one of Bob', b_anna > 0 and b
 before_bob = bk(b_bob)
 before_anna = bk(b_anna)
 
-# ------------------------------------------------------------------ A. the last role
-print('--- A. the last role of a user')
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"edit")' % (STAFF, uid_anna, ANNA))
-sc = unit('scope', {'user': 'wgbanna'})
-check('A1 a user with one role on Anna sees only Anna', sc['view']['operators'] == [ANNA] and not sc['view']['all'], sc)
-rid = int(sql('SELECT id FROM %s WHERE user_id=%d' % (STAFF, uid_anna)))
-resp = role_post(adm, 'role.delete', {'id': str(rid)})
-pg = msg_of(adm, resp)
-check('A2 the last role is taken away: a row "no access" stays, with the message that says so', staff_rows(uid_anna) == 'all:n:none' and 'NO access' in pg, (staff_rows(uid_anna), pg[:200]))
-sc = unit('scope', {'user': 'wgbanna'})
-check('A3 and the user sees and changes nothing (not everything: that was the finding)', not sc['view']['all'] and sc['view']['operators'] == [] and sc['view']['locations'] == [] and not sc['edit']['all'] and sc['edit']['operators'] == [], sc)
+# ------------------------------------------------------------------ A. the last permission
+print('--- A. permissions taken away')
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA])
+sc = scope_of('wgbanna')
+check('A1 a user with a permission on Anna sees and changes only Anna', only(sc, [ANNA]), sc)
 anna = login('wgbanna', PW)
-st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_bob))
-check('A4 Bob\'s booking by number: not shown to him', 'Cliente Bob' not in msg_of(anna, (st, hd, h)), st)
 st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
-check('A4b not even the one that was his: the role is gone', 'Cliente Uno' not in msg_of(anna, (st, hd, h)), st)
+check('A1b (control) her booking is shown to her', st == 200 and 'Cliente Uno' in h, st)
+perm(ANNA)
+sc = scope_of('wgbanna')
+check('A2 the last permission is taken away: she sees and changes NOTHING (not everything)', nothing(sc), sc)
+st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_bob))
+check('A3 the same session: Bob\'s booking by number is not shown to her', 'Cliente Bob' not in msg_of(anna, (st, hd, h)), st)
+st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
+check('A3b not even the one that was hers', st == 403 and 'Cliente Uno' not in h, st)
+nb = bk(b_anna)
+resp = act(anna, b_anna, 'booking.note', {'internal': 'NO-MORE'})
+check('A3c and a write is refused', resp[0] == 403 and bk(b_anna) == nb, resp[0])
 st, hd, h = raw(anna, 'GET', BASE + P + '&view=bookings')
-check('A5 the list of the bookings of the component shows none of them', 'Cliente Bob' not in h and 'Cliente Uno' not in h and 'bob1@example.invalid' not in h, st)
-st, hd, h = raw(anna, 'GET', BASE + P + '&view=bookings&format=csv')
-check('A5b and no export of them', 'Cliente Bob' not in h and 'Cliente Uno' not in h, st)
-resp = role_post(adm, 'role.delete', {'id': str(int(sql('SELECT id FROM %s WHERE user_id=%d' % (STAFF, uid_anna))))})
-check('A6 taking away the row "no access" without the clear yes: refused, the row stays, the message says why', staff_rows(uid_anna) == 'all:n:none' and 'EVERYTHING' in msg_of(adm, resp), (staff_rows(uid_anna), resp[0]))
-resp = role_post(adm, 'role.delete', {'id': str(int(sql('SELECT id FROM %s WHERE user_id=%d' % (STAFF, uid_anna)))), 'confirm': '1'})
-sc = unit('scope', {'user': 'wgbanna'})
-check('A7 with the clear yes the row goes and the user is as a site with no roles: sees everything', staff_rows(uid_anna) == '' and sc['view']['all'] is True, (staff_rows(uid_anna), sc['view']))
-page = role_post(adm, 'role.add', {'jform[user_id]': str(uid_anna), 'jform[scope]': 'all', 'jform[level]': 'none'})
-check('A8 "No access" given on purpose from the form: the row is there (whole site, no target)', staff_rows(uid_anna) == 'all:n:none', staff_rows(uid_anna))
-role_post(adm, 'role.add', {'jform[user_id]': str(uid_anna), 'jform[scope]': 'operator', 'jform[operator_id]': str(ANNA), 'jform[level]': 'edit'})
-check('A9 a real role replaces it: only the real role is left', staff_rows(uid_anna) == 'operator:%d:edit' % ANNA, staff_rows(uid_anna))
-role_post(adm, 'role.add', {'jform[user_id]': str(uid_anna), 'jform[scope]': 'operator', 'jform[operator_id]': str(BOB), 'jform[level]': 'view'})
-rid = int(sql('SELECT id FROM %s WHERE user_id=%d AND scope_id=%d' % (STAFF, uid_anna, BOB)))
-role_post(adm, 'role.delete', {'id': str(rid)})
-check('A10 a role taken away when others remain: no "no access" row is made', staff_rows(uid_anna) == 'operator:%d:edit' % ANNA, staff_rows(uid_anna))
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"none")' % (STAFF, uid_anna, BOB))
-sc = unit('scope', {'user': 'wgbanna'})
-check('A11 a row with level none next to a real role gives nothing more (only Anna)', sc['view']['operators'] == [ANNA] and not sc['view']['all'], sc)
-resp = role_post(adm, 'role.delete', {'id': '1 OR 1=1'})
-resp2 = role_post(adm, 'role.delete', {'id': '99999999999'})
-check('A12 role.delete with a hostile id: nothing removed, no PHP error', staff_rows(uid_anna) == 'operator:%d:edit,operator:%d:none' % (ANNA, BOB) and not SECRET_ERR.search(resp[2] + resp2[2]), staff_rows(uid_anna))
+check('A4 the list of the bookings of the component shows none of them', not any(x in h for x in ('Cliente Bob', 'Cliente Uno', 'bob1@example.invalid', 'uno@example.invalid')), st)
+st, hd, h = export(sec := login('wgbsec', PW))
+check('A5 (control) the export of who sees everything holds the two', st == 200 and 'Cliente Bob' in h and 'Cliente Uno' in h, (st, h[:200]))
+st, hd, h = export(anna)
+check('A5b hers holds none', 'Cliente Bob' not in h and 'Cliente Uno' not in h, (st, h[:200]))
+old_row(uid_anna, 'all', None, 'manage')
+old_row(uid_anna, 'operator', BOB, 'manage')
+sc = scope_of('wgbanna')
+check('A6 rows "everything" in the old staff table give nothing', nothing(sc), sc)
+old_row(uid_sec, 'all', None, 'none')
+old_row(uid_sec, 'operator', ANNA, 'view')
+sc = scope_of('wgbsec')
+check('A6b nor do old rows limit who has the permissions on the component', everything(sc), sc)
+adm = admin_login()
+st, hd, h = raw(adm, 'GET', V('roles'))
+check('A7 the roles screen is gone', st == 404 and 'role.add' not in h, st)
+rows0 = sql('SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(":",user_id,scope,scope_id,level) ORDER BY id),"") FROM ' + STAFF)
+rid = int(sql('SELECT MIN(id) FROM %s WHERE user_id=%d' % (STAFF, uid_anna)))
+codes = [role_post(adm, 'role.add', {'jform[user_id]': str(uid_anna), 'jform[scope]': 'all', 'jform[level]': 'manage'})[0],
+         role_post(adm, 'role.delete', {'id': str(rid), 'confirm': '1'})[0], role_post(adm, 'role.delete', {'id': '1 OR 1=1'})[0]]
+check('A8 the writes of that screen sent by hand by the super user write nothing', sql('SELECT IFNULL(GROUP_CONCAT(CONCAT_WS(":",user_id,scope,scope_id,level) ORDER BY id),"") FROM ' + STAFF) == rows0 and all(c in (303, 403, 404) for c in codes) and nothing(scope_of('wgbanna')), codes)
 sql('DELETE FROM ' + STAFF)
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA])
+sc = scope_of('wgbanna')
+check('A9 the permission given again: Anna again, only her', only(sc, [ANNA]), sc)
+perm(BOB, view=[G_ANNA], edit=[G_ANNA])
+sc = scope_of('wgbanna')
+check('A10 two permissions add up', only(sc, [ANNA, BOB]), sc)
+perm(BOB)
+sc = scope_of('wgbanna')
+check('A10b one taken away, the other stays', only(sc, [ANNA]), sc)
+perm(ANNA)
+perm(999999, view=[G_ANNA], edit=[G_ANNA])
+sc = scope_of('wgbanna')
+check('A11 a permission on an operator that does not exist gives nothing', nothing(sc), sc)
+perm(BOB, deny_view=[6], deny_edit=[6])
+sc = scope_of('wgbsec')
+check('A12 allowed on the component and Denied on Bob: a list without Bob, Denied wins', not sc['view']['all'] and not sc['edit']['all'] and BOB not in sc['view']['operators'] + sc['edit']['operators']
+      and sorted(sc['view']['operators']) == sorted([OP1, ANNA]), sc)
+perm(BOB)
 
 # ------------------------------------------------------------------ B. "own hours" does not touch price or services
 print('--- B. own hours and services')
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"edit")' % (STAFF, uid_anna, ANNA))
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA], schedule=[G_ANNA])
 SVC2 = add_service('seconda', 'Seconda visita', duration='60', price_amount='80', price_currency='EUR')
 sql('DELETE FROM %s WHERE operator_id=%d' % (SO, ANNA))
 sql('REPLACE INTO %s (service_id,operator_id,visible,ordering,price_amount,price_currency,duration) VALUES (%d,%d,1,0,50,"EUR",30)' % (SO, SVC, ANNA))
@@ -321,60 +390,73 @@ snap = lambda: sql('SELECT IFNULL(GROUP_CONCAT(CONCAT_WS("|",service_id,operator
 s0 = snap()
 anna = login('wgbanna', PW)
 page = anna.get(V('services', '&operator=%d' % ANNA))
-tk = tokens(anna.get(V('agenda')))
-check('B1 with the role "own hours" the services page opens to look at: fields disabled, no Save, the notice says why', 'wgbServicesTable' in page and 'disabled' in page and 'type="submit"' not in page and 'set by who manages the structure' in page, len(page))
+check('B1 with "own hours" the services page opens to look at: fields disabled, no Save, the notice says why', 'wgbServicesTable' in page and 'disabled' in page and 'form="adminForm"' not in page and 'type="submit"' not in page[page.index('wgb-studio-services'):page.index('</form>', page.index('wgb-studio-services'))] and 'set by who manages the structure' in page, len(page))
 d = {'action': 'services.save', 'operator': str(ANNA), 'jform[services][%d][on]' % SVC: '1', 'jform[services][%d][price]' % SVC: '0', 'jform[services][%d][currency]' % SVC: 'EUR', 'jform[services][%d][duration]' % SVC: '5',
      'jform[services][%d][on]' % SVC2: '1', 'jform[services][%d][visible]' % SVC: '0'}
-if tk:
-    d[tk[0]] = '1'
+d[csrf(anna)] = '1'
 resp = raw(anna, 'POST', SUBMIT('services'), d)
 check('B2 the POST by hand: 403, price, duration, visibility and services unchanged', resp[0] == 403 and snap() == s0, (resp[0], snap(), s0))
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA], schedule=[G_ANNA], structure=[G_ANNA])
+resp = raw(anna, 'POST', SUBMIT('services'), d)
+check('B2b "structure" set on the operator instead of the component gives nothing: 403', resp[0] == 403 and snap() == s0, (resp[0], snap()))
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA], schedule=[G_ANNA])
+st, hd, h = raw(anna, 'GET', V('services', '&operator=%d' % BOB))
+resp = raw(anna, 'POST', SUBMIT('services'), dict(d, operator=str(BOB)))
+check('B2c the services of Bob by number: neither shown nor written', st == 403 and resp[0] == 403 and snap() == s0, (st, resp[0]))
 adm = admin_login()
 tka = tokens(adm.get(V('services', '&operator=%d' % ANNA)))
-d2 = dict(d)
+d2 = {k: v for k, v in d.items() if len(k) != 32}
 d2['jform[services][%d][price]' % SVC] = '45'
 d2['jform[services][%d][duration]' % SVC] = '30'
 d2['jform[services][%d][visible]' % SVC] = '1'
 d2[tka[0]] = '1'
 resp = raw(adm, 'POST', SUBMIT('services'), d2)
-check('B3 the same POST from the super user: saved (the right is not lost for who has it)', resp[0] in (301, 302, 303) and 'EUR' in sql('SELECT IFNULL(price_currency,"") FROM %s WHERE service_id=%d AND operator_id=%d' % (SO, SVC, ANNA)), (resp[0], snap()))
+check('B3a (control) who may change finds the Save buttons of the form', 'form="adminForm"' in adm.get(V('services', '&operator=%d' % ANNA)), '')
+check('B3 the same POST from the super user: saved (the right is not lost for who has it)', resp[0] in (301, 302, 303) and '45' in snap() and 'EUR' in sql('SELECT IFNULL(price_currency,"") FROM %s WHERE service_id=%d AND operator_id=%d' % (SO, SVC, ANNA)), (resp[0], snap()))
 sql('REPLACE INTO %s (service_id,operator_id,visible,ordering,price_amount,price_currency,duration) VALUES (%d,%d,1,0,50,"EUR",30)' % (SO, SVC, ANNA))
 sql('DELETE FROM %s WHERE service_id=%d' % (SO, SVC2))
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"all",NULL,"manage")' % (STAFF, uid_sec))
 r3 = dict(MGR)
 r3['webgbooking.structure'] = {'6': 1}
 set_rules(r3)
 sec = login('wgbsec', PW)
 tks = tokens(sec.get(V('services', '&operator=%d' % ANNA)))
-d3 = dict(d2)
-d3.pop(tka[0], None)
+d3 = {k: v for k, v in d2.items() if len(k) != 32}
 d3['jform[services][%d][price]' % SVC] = '41'
 if tks:
     d3[tks[0]] = '1'
 resp = raw(sec, 'POST', SUBMIT('services'), d3)
-check('B4 a role on everything with the structure right: allowed', resp[0] in (301, 302, 303) and sql('SELECT price_amount FROM %s WHERE service_id=%d AND operator_id=%d' % (SO, SVC, ANNA)) in ('41', '41.00'), (resp[0], snap()))
+check('B4 the permissions on the component with the structure right: allowed', resp[0] in (301, 302, 303) and sql('SELECT price_amount FROM %s WHERE service_id=%d AND operator_id=%d' % (SO, SVC, ANNA)) in ('41', '41.00'), (resp[0], snap()))
 set_rules(MGR)
-sql('DELETE FROM ' + STAFF)
 
-# ------------------------------------------------------------------ C. a roles table that cannot be read
-print('--- C. the roles table')
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"edit")' % (STAFF, uid_anna, ANNA))
-sc = unit('scope', {'user': 'wgbanna'})
-check('C0 baseline: the limited user is limited', sc['view']['operators'] == [ANNA] and not sc['view']['all'], sc)
+# ------------------------------------------------------------------ C. an operators table that cannot be read
+print('--- C. the operators table')
+OPT = 'joom_webgbooking_operators'
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA])
+sc = scope_of('wgbanna')
+check('C0 baseline: the limited user is limited', only(sc, [ANNA]), sc)
+sql('RENAME TABLE %s TO zz_ops_real' % OPT)
+try:
+    sql('CREATE TABLE zz_b LIKE zz_ops_real')
+    sql('CREATE VIEW %s AS SELECT * FROM zz_b' % OPT)
+    sql('DROP TABLE zz_b')
+    a, m, su = scope_of('wgbanna'), scope_of('wgbsec'), scope_of('admin')
+    check('C1 the probe fails for another reason than "no such table" (a view that points nowhere): nothing, not everything, also with the permissions on the component', nothing(a) and nothing(m), (a, m))
+    check('C1b the super user is not locked out', everything(su), su)
+    anna = login('wgbanna', PW)
+    st, hd, h = raw(anna, 'GET', BASE + P + '&view=bookings')
+    check('C1c and the list of the component shows her no booking', not any(x in h for x in ('Cliente Bob', 'Cliente Uno')), st)
+    sql('DROP VIEW %s' % OPT)
+    a, m = scope_of('wgbanna'), scope_of('wgbsec')
+    check('C2 the table is really not there: a permission on an operator gives nothing, the one of the component is all there is', nothing(a) and everything(m), (a, m))
+finally:
+    sql('DROP VIEW IF EXISTS %s' % OPT)
+    sql('RENAME TABLE zz_ops_real TO %s' % OPT)
+sc = scope_of('wgbanna')
+check('C3 the table is back: the limit is back', only(sc, [ANNA]), sc)
 sql('RENAME TABLE %s TO zz_staff_real' % STAFF)
-sql('CREATE TABLE zz_b LIKE zz_staff_real')
-sql('CREATE VIEW %s AS SELECT * FROM zz_b' % STAFF)
-sql('DROP TABLE zz_b')
-sc = unit('scope', {'user': 'wgbanna'})
-check('C1 the probe fails for another reason than "no such table" (a view that points nowhere): nothing, not everything', not sc['view']['all'] and sc['view']['operators'] == [] and not sc['edit']['all'], sc)
-sql('DROP VIEW %s' % STAFF)
-sc = unit('scope', {'user': 'wgbanna'})
-check('C2 the table is really not there (site not migrated): as before, no roles = everything', sc['view']['all'] is True, sc)
+a, m = scope_of('wgbanna'), scope_of('wgbsec')
 sql('RENAME TABLE zz_staff_real TO %s' % STAFF)
-sc = unit('scope', {'user': 'wgbanna'})
-check('C3 the table is back: the limit is back', sc['view']['operators'] == [ANNA] and not sc['view']['all'], sc)
-sql('DELETE FROM ' + STAFF)
+check('C4 without the old staff table nothing changes: it is not read', only(a, [ANNA]) and everything(m), (a, m))
 
 # ------------------------------------------------------------------ D. the engine needs the scope
 print('--- D. the engine and the scope')
@@ -392,6 +474,13 @@ r4 = unit('reschedule', {'id': b_anna, 'date': D, 'time': T3, 'scope': SC_ALL})
 check('D4 with the scope of everything the move works', r4.get('status') == 'ok' and bk(b_anna).get('booking_time') == T3, (r4, bk(b_anna)))
 r5 = unit('cancel', {'id': b_bob, 'scope': {'restricted': True, 'all': False, 'operators': [BOB], 'locations': []}})
 check('D5 a scope that holds the booking: the cancel works', r5.get('status') == 'ok' and bk(b_bob).get('status') == 'cancelled', (r5, bk(b_bob)))
+
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA])
+SC_ANNA = scope_of('wgbanna')['edit']
+bob0 = bk(b_bob)
+r1 = unit('reschedule', {'id': b_bob, 'date': D, 'time': T4, 'scope': SC_ANNA})
+r2 = unit('cancel', {'id': b_bob, 'scope': SC_ANNA})
+check('D6 the scope that the permissions give to who has Anna: a booking of Bob is forbidden to the engine, untouched', only({'view': SC_ANNA, 'edit': SC_ANNA}, [ANNA]) and r1.get('status') == 'forbidden' and r2.get('status') == 'forbidden' and bk(b_bob) == bob0, (SC_ANNA, r1, r2))
 
 # ------------------------------------------------------------------ E. the place follows the move
 print('--- E. a move that changes the place')
@@ -416,6 +505,12 @@ check('E3 the user with everything: moved to 15:00 and the place of the booking 
 SC_B = {'restricted': True, 'all': False, 'operators': [], 'locations': [LOCB]}
 r9 = unit('reschedule', {'id': bl, 'date': D, 'time': '11:00', 'scope': SC_B})
 check('E4 the user with the place B moves it back to 11:00 (place A): forbidden', r9.get('status') == 'forbidden' and bk(bl).get('booking_time') == '15:00', (r9, bk(bl)))
+
+before_l = bk(bl)
+r10 = unit('reschedule', {'id': bl, 'date': D, 'time': '11:00', 'scope': {'restricted': True, 'all': False, 'operators': [BOB], 'locations': []}})
+check('E5 who has Bob does not move a booking of Anna, whatever the place', r10.get('status') == 'forbidden' and bk(bl) == before_l, (r10, bk(bl)))
+r11 = unit('reschedule', {'id': bl, 'date': D, 'time': '11:00', 'scope': SC_ANNA})
+check('E6 a permission follows the person, not the place: who has Anna moves it back to the place A, the place of the booking follows', r11.get('status') == 'ok' and bk(bl).get('booking_time') == '11:00' and bk(bl).get('location_id') == str(LOC1), (r11, bk(bl)))
 
 # ------------------------------------------------------------------ F. esc()
 print('--- F. esc() of the public page')
@@ -493,9 +588,11 @@ sql('DELETE FROM joom_webgbooking_schedules')
 
 # ------------------------------------------------------------------ J. hostile ids in the agenda, level view
 print('--- J. the agenda with hostile numbers')
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"view")' % (STAFF, uid_view, BOB))
+perm(ANNA, view=[G_ANNA], edit=[G_ANNA])
+perm(BOB, view=[G_VIEW])
 view = login('wgbview', PW)
+st, hd, h = raw(view, 'GET', V('agenda', '&layout=booking&id=%d' % b_bob))
+check('J0 (control) who may only see Bob opens his booking', st == 200 and 'Cliente Bob' in h, st)
 bob_row = bk(b_bob)
 e0 = php_errors()
 for hid in ('1 OR 1=1', '-1', '0', '99999999999', '1;DROP TABLE x', '%27', 'abc'):
@@ -507,13 +604,13 @@ check('J2 a list as the number: nothing shown', 'Cliente Uno' not in msg_of(view
 nb2 = bk(bl)
 for action, ex in (('booking.note', {'internal': 'VIEW-HACK', 'attendance': 'done'}), ('booking.move', {'date': D, 'time': T4}), ('booking.cancel', {'confirm': '1'})):
     act(view, bl, action, ex, page=V('agenda'))
-check('J3 an operator at level view: note, move and cancel on a booking of another operator refused, nothing changes', bk(bl) == nb2, bk(bl))
+check('J3 a user who may only see (and only Bob): note, move and cancel on a booking of another operator refused, nothing changes', bk(bl) == nb2, bk(bl))
 b_view = b_bob
 sql("UPDATE %s SET status='confirmed' WHERE id=%d" % (BK, b_view))
 nbv = bk(b_view)
 for action, ex in (('booking.note', {'internal': 'VIEW-HACK', 'attendance': 'done'}), ('booking.move', {'date': D, 'time': T4}), ('booking.cancel', {'confirm': '1'})):
     act(view, b_view, action, ex, page=V('agenda', '&layout=booking&id=%d' % b_view))
-check('J4 on his OWN booking with only the level view: refused too (403), nothing changes', bk(b_view) == nbv, bk(b_view))
+check('J4 on a booking he may see, with no right to change it: refused too, nothing changes', bk(b_view) == nbv, bk(b_view))
 for hid in ('1 OR 1=1', '-1', '99999999999'):
     act(adm, 0, 'booking.note', {'id': hid, 'internal': 'X'}, page=V('agenda'))
 check('J5 a note with a hostile number even from the super user: no booking touched', bk(b_bob) == nbv, bk(b_bob))
@@ -526,6 +623,7 @@ eid = sql("SELECT extension_id FROM joom_extensions WHERE type='plugin' AND fold
 if eid:
     jx('cd /var/www/html && php cli/joomla.php extension:remove %s --no-interaction 2>&1 | tail -1' % eid)
 set_rules({})
+acl({'clean': 1})
 for t in ('exceptions', 'schedules', 'service_operator', 'bookings', 'staff', 'eventtypes'):
     sql('DELETE FROM joom_webgbooking_' + t)
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')

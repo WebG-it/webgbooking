@@ -230,7 +230,7 @@ check('F2 and when the package stops, the configuration is again the old one', c
 # ------------------------------------------------------------------ G. AdminMenu
 cfg_set({'menu': True})
 u = unit('menu')
-check('G1 a package adds a menu entry (an address outside the component is dropped); the words follow the sector', len(u.get('items', [])) == 1 and u['items'][0]['link'].startswith('index.php?option=com_webgbooking') and 'Agenda Operatori' in u.get('html', '') and 'evil' not in u.get('html', ''), u)
+check('G1 a package adds a menu entry (an address outside the component is dropped); the words follow the sector', len(u.get('items', [])) == 1 and u['items'][0]['link'].startswith('index.php?option=com_webgbooking') and 'Agenda Fornitori' in u.get('html', '') and 'evil' not in u.get('html', ''), u)
 cfg_set({})
 
 # ------------------------------------------------------------------ H. Licence, Capabilities
@@ -278,9 +278,9 @@ check('I3 licence unknown (no answer): placeholder too', unit('elements')[1].get
 # ------------------------------------------------------------------ J. Labels
 cfg_set({})
 u = unit('labels')
-check('J1 default sector generic: Operatore / Cliente / Sede / Risorsa / Servizio, singular and plural', u.get('sector') == 'generic' and u.get('op') == 'Operatore|Operatori|Cliente|Clienti|Sede|Sedi|Risorsa|Risorse|Servizio|Servizi' and u.get('agenda') == 'Agenda %operators%'.replace('%operators%', 'Operatori'), u)
+check('J1 default sector generic: Fornitore / Cliente / Sede / Risorsa / Servizio, singular and plural', u.get('sector') == 'generic' and u.get('op') == 'Fornitore|Fornitori|Cliente|Clienti|Sede|Sedi|Risorsa|Risorse|Servizio|Servizi' and u.get('agenda') == 'Agenda %operators%'.replace('%operators%', 'Fornitori'), u)
 u = unit('labels', None, 'en-GB')
-check('J2 English generic', u.get('op') == 'Operator|Operators|Customer|Customers|Location|Locations|Resource|Resources|Service|Services', u)
+check('J2 English generic', u.get('op') == 'Provider|Providers|Customer|Customers|Location|Locations|Resource|Resources|Service|Services', u)
 for sec, expect in [('clinic', 'Medico|Medici|Paziente|Pazienti|Sede|Sedi|Ambulatorio|Ambulatori|Prestazione|Prestazioni'), ('barber', 'Barbiere|Barbieri|Cliente|Clienti|Negozio|Negozi|Poltrona|Poltrone|Servizio|Servizi'), ('courses', 'Insegnante|Insegnanti|Partecipante|Partecipanti|Sede|Sedi|Sala|Sale|Lezione|Lezioni')]:
     opt_set('sector', sec)
     u = unit('labels')

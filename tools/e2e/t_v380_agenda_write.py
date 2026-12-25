@@ -4,9 +4,10 @@ adminCancelBooking): book for a customer, move, cancel (origin staff), internal 
      Google event (mock), confirmation only if asked, internal notes never in a mail, hostile fields, token
   B  move: slot check and locks, Google event moved, mail only if asked, not a cancelled booking, hostile date
   C  cancel: needs the box, Google event removed, the customer told, origin staff for the packages, not twice
-  D  internal note and presence: saved, escaped, an unknown presence is nothing
-  E  roles: an operator's own bookings yes, the others "not found" and untouched, a create outside the scope refused (also with "anyone"), level view only looks,
-     a role on a place, the ACL
+  D  internal note (saved, escaped) and what happened (came, did not, confirm a request): only when its time has come, only the offered words
+  E  permissions of Joomla: an operator's own bookings yes, the others "not found" and untouched, no booking given to who is not his, a create outside refused
+     (also with "anyone"), "see" without "change" only looks, two permissions add up, Denied wins, the rights on the component alone write nothing, the old
+     staff table is not read
   F  licence not valid: nothing is written and no form is shown
 The package is built from a clone of the private repo (WGB_ADVANCE_DIR). Never touches a real site.
   python t_v380_agenda_write.py <port> <prefix>      (run after redeploy.sh; WGB_E2E_ADMIN_PASS must be set)"""
@@ -145,9 +146,37 @@ def n_bk():
     return int(sql('SELECT COUNT(*) FROM ' + BK))
 
 
+def csrf(sess):
+    """The token of the session, also for who cannot open the page where the form is: a refusal must not come from a missing token."""
+    m = re.search(r'"csrf\.token":"([0-9a-f]{32})"', sess.get(BASE + '/administrator/index.php'))
+    return m.group(1) if m else ''
+
+
+def acl(d):
+    out = jx("php /tmp/wgb_acl.php '%s'" % json.dumps(d))
+    for line in reversed(out.strip().splitlines()):
+        try:
+            return json.loads(line)
+        except Exception:
+            pass
+    raise RuntimeError('acl_unit: ' + out[-800:])
+
+
+def perm(op, view=(), edit=(), deny_view=(), deny_edit=()):
+    """Replaces the permissions of Joomla of one operator (group ids)."""
+    r = {}
+    for action, yes, no in (('webgbooking.agenda.view', view, deny_view), ('webgbooking.booking.edit', edit, deny_edit)):
+        m = {str(g): 1 for g in yes}
+        m.update({str(g): 0 for g in no})
+        if m:
+            r[action] = m
+    if not acl({'operator': op, 'rules': r}).get('ok'):
+        raise RuntimeError('the permissions of the operator %d were not saved' % op)
+
+
 def create(sess, svc, op, date, time, name='Cliente Staff', email=None, phone='+39 333 000 1111', notes='', internal='', notify='1', extra=None, token=True, page=None):
     pg = page or V('agenda', '&layout=new&date=' + date)
-    tk = tokens(sess.get(pg))
+    tk = (tokens(sess.get(pg)) or [t for t in [csrf(sess)] if t]) if token else []
     d = {'action': 'booking.create', 'service': str(svc), 'operator': str(op), 'date': date, 'time': time, 'name': name, 'email': email or ('c%s@example.invalid' % os.urandom(3).hex()),
          'phone': phone, 'notes': notes, 'internal': internal}
     if notify:
@@ -161,7 +190,7 @@ def create(sess, svc, op, date, time, name='Cliente Staff', email=None, phone='+
 
 def act(sess, bid, action, extra=None, page=None, token=True):
     pg = page or V('agenda', '&layout=booking&id=%d' % bid)
-    tk = tokens(sess.get(pg))
+    tk = (tokens(sess.get(pg)) or [t for t in [csrf(sess)] if t]) if token else []
     d = {'action': action, 'id': str(bid)}
     if extra:
         d.update(extra)
@@ -181,6 +210,11 @@ def probe_log():
 
 def mail_to(addr):
     return [p for p in mails() if addr in mail_text(p)]
+
+
+def sent_to(addr):
+    """The mails ADDRESSED to the person (the staff trace of a confirmation quotes his address, it is not sent to him)."""
+    return [p for p in mails() if re.search(r'(?im)^To:.*' + re.escape(addr), mail_text(p))]
 
 
 # ------------------------------------------------------------------ setup
@@ -206,6 +240,8 @@ ext_enable('webgbooking', 'probe', True)
 ext_enable('webgbooking', 'studio', True)
 cfg_set(VALID)
 jx('php /tmp/mock/init.php >/dev/null')
+sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/wgb_acl.php; chmod 644 /tmp/wgb_acl.php'], inp=open(os.path.join(HERE, 'mock', 'acl_unit.php'), 'rb').read())
+acl({'clean': 1})
 for t in ('exceptions', 'schedules', 'service_operator', 'bookings', 'staff', 'service_resource', 'resources', 'booking_resource', 'kv', 'eventtypes'):
     sql('DELETE FROM joom_webgbooking_' + t)
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')
@@ -224,10 +260,6 @@ D = weekday_date()
 SL = slots_of('visita', D)
 check('S2 the service offers slots on the day chosen for the tests', len(SL) >= 6, (D, SL))
 T1, T2, T3, T4, T5, T6 = SL[0], SL[2], SL[4], SL[5], SL[1], SL[3]
-uid_anna = add_user('wgbanna')
-uid_view = add_user('wgbview')
-uid_sec = add_user('wgbsec')
-uid_noacl = add_user('wgbnoedit')
 MGR = {'core.manage': {'6': 1}, 'core.create': {'6': 1}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 1}, 'core.delete': {'6': 1},
        'webgbooking.agenda.view': {'6': 1}, 'webgbooking.booking.edit': {'6': 1}, 'webgbooking.schedule.own': {'6': 1}, 'webgbooking.structure': {'6': 0}}
 set_rules(MGR)
@@ -370,51 +402,116 @@ resp = act(adm, b3, 'booking.cancel', {'confirm': '1'})
 check('C8 a second cancellation: refused, no new mail', len(mail_to('annullo@example.invalid')) == 2 or 'waiting or confirmed' in msg_of(adm, resp), len(mail_to('annullo@example.invalid')))
 check('C9 the internal note is in no mail, whatever happened above', not any(NOTE in mail_text(p) for p in mails()), '')
 
-# ------------------------------------------------------------------ D. note and presence
-print('--- D. note and presence')
+# ------------------------------------------------------------------ D. note and outcome
+print('--- D. note and outcome')
 resp = act(adm, b1, 'booking.note', {'internal': 'prima nota <b>grassetto</b>', 'attendance': 'arrived'})
 rd = bk(b1)
-check('D1 note and presence saved', rd.get('internal_notes') == 'prima nota <b>grassetto</b>' and rd.get('attendance') == 'arrived' and 'saved' in msg_of(adm, resp).lower(), rd)
+check('D1 the note is saved; a presence sent by hand (the field of before) writes nothing', rd.get('internal_notes') == 'prima nota <b>grassetto</b>' and rd.get('attendance') in ('NULL', '') and 'saved' in msg_of(adm, resp).lower(), rd)
 st, hd, h = raw(adm, 'GET', V('agenda', '&layout=booking&id=%d' % b1))
-check('D2 the note is shown as text (escaped), the presence selected', '&lt;b&gt;grassetto&lt;/b&gt;' in h and '<b>grassetto</b>' not in h and re.search(r'<option value="arrived" selected', h), '')
-act(adm, b1, 'booking.note', {'internal': 'x', 'attendance': 'inventata"><script>'})
-rd = bk(b1)
-check('D3 an unknown presence is nothing (NULL), the note is kept', rd.get('attendance') in ('NULL', '') and rd.get('internal_notes') == 'x', rd)
-act(adm, b1, 'booking.note', {'internal': 'y' * 5000, 'attendance': 'done'})
+check('D2 the note is shown as text (escaped), inside its box', '&lt;b&gt;grassetto&lt;/b&gt;' in h and '<b>grassetto</b>' not in h and 'name="internal"' in h and 'name="attendance"' not in h, st)
+check('D3 a confirmed booking still to come: nobody can have turned up, no button of the outcome', 'booking.outcome' not in h, '')
+nb = bk(b1)
+for to in ('completed', 'no-show'):
+    act(adm, b1, 'booking.outcome', {'to': to})
+    check('D3b "%s" sent by hand before the time of the booking: nothing changes' % to, bk(b1) == nb, bk(b1))
+sql("UPDATE %s SET booking_date='%s' WHERE id=%d" % (BK, day(-3), b1))
+nb = bk(b1)
+st, hd, h = raw(adm, 'GET', V('agenda', '&layout=booking&id=%d' % b1))
+check('D3c once its time has come the two outcomes are offered', 'booking.outcome' in h and 'value="completed"' in h and 'value="no-show"' in h, st)
+for label, ex in (('cancelled', {'to': 'cancelled'}), ('expired', {'to': 'expired'}), ('pending', {'to': 'pending'}), ('markup', {'to': 'completed"><script>'}), ('SQL', {'to': "completed' OR 1=1"}), ('a list', {'to[]': 'completed'}), ('nothing', {})):
+    act(adm, b1, 'booking.outcome', ex)
+    check('D3d an outcome that is not one of the offered (%s): nothing changes' % label, bk(b1) == nb, bk(b1))
+resp = act(adm, b1, 'booking.outcome', {'to': 'completed'}, token=False)
+check('D3e with no token: 403, nothing changes', resp[0] == 403 and bk(b1) == nb, resp[0])
+for to in ('completed', 'no-show', 'confirmed'):
+    act(adm, b1, 'booking.outcome', {'to': to})
+    check('D3f the outcome "%s" is written, the note stays' % to, bk(b1).get('status') == to and bk(b1).get('internal_notes') == nb.get('internal_notes'), bk(b1))
+sql("UPDATE %s SET booking_date='%s' WHERE id=%d" % (BK, D, b1))
+D2 = weekday_date(12)
+SL2 = slots_of('visita', D2, ANNA)
+create(adm, SVC, ANNA, D2, SL2[0], 'Cliente Richiesta', 'richiesta@example.invalid')
+bp = last_id()
+sql("UPDATE %s SET status='pending' WHERE id=%d" % (BK, bp))
+nm = len(sent_to('richiesta@example.invalid'))
+act(adm, bp, 'booking.outcome', {'to': 'confirm'})
+check('D3g "confirm" on a request: confirmed, the customer told once', bk(bp).get('status') == 'confirmed' and len(sent_to('richiesta@example.invalid')) == nm + 1, (bk(bp), len(sent_to('richiesta@example.invalid')) - nm))
+act(adm, bp, 'booking.outcome', {'to': 'confirm'})
+check('D3h a second "confirm": no other mail', len(sent_to('richiesta@example.invalid')) == nm + 1, len(sent_to('richiesta@example.invalid')) - nm)
+act(adm, b1, 'booking.note', {'internal': 'x'})
+act(adm, b1, 'booking.note', {'internal': 'y' * 5000})
 check('D4 a very long note is cut at 2000', len(sql('SELECT internal_notes FROM %s WHERE id=%d' % (BK, b1))) == 2000, '')
-act(adm, b1, 'booking.note', {'internal': 'senza token', 'attendance': ''}, token=False)
+act(adm, b1, 'booking.note', {'internal': 'senza token'}, token=False)
 check('D5 with no token: nothing changes', bk(b1).get('internal_notes') != 'senza token', '')
 act(adm, 999999, 'booking.note', {'internal': 'z'})
 check('D6 a number that is not a booking: nothing written anywhere', sql("SELECT COUNT(*) FROM %s WHERE internal_notes='z'" % BK) == '0', '')
 for bad in ('abc', '-1', '0', '%d OR 1=1' % b1):
-    act(adm, b1, 'booking.note', {'internal': 'sql', 'attendance': ''}, page=V('agenda'))
-    # the id is the last form field: send a hostile one
     tk = tokens(adm.get(V('agenda', '&layout=booking&id=%d' % b1)))
-    raw(adm, 'POST', SUBMIT(), {'action': 'booking.note', 'id': bad, 'internal': 'SQL-HIT', 'attendance': 'done', tk[0]: '1'})
+    raw(adm, 'POST', SUBMIT(), {'action': 'booking.note', 'id': bad, 'internal': 'SQL-HIT', tk[0]: '1'})
 check('D7 hostile ids: no row is touched', sql("SELECT COUNT(*) FROM %s WHERE internal_notes='SQL-HIT'" % BK) == '0', '')
 st, hd, h = raw(adm, 'POST', SUBMIT(), {'action': 'booking.destroy', 'id': str(b1), tokens(adm.get(V('agenda', '&layout=booking&id=%d' % b1)))[0]: '1'})
 check('D8 an unknown action does nothing', n_bk() >= 1 and bk(b1).get('status') in ('confirmed',), st)
 
-# ------------------------------------------------------------------ E. roles
-print('--- E. roles')
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"edit")' % (STAFF, uid_anna, ANNA))
-anna = login('wgbanna', PW)
+# ------------------------------------------------------------------ E. permissions
+print('--- E. permissions')
+G = {n: acl({'group': 'wgb ' + n})['id'] for n in ('anna', 'view', 'sec', 'both', 'ghost', 'noedit', 'deny')}
+uid_anna = add_user('wgbanna', group=G['anna'])
+uid_view = add_user('wgbview', group=G['view'])
+uid_sec = add_user('wgbsec', group=G['sec'])
+uid_both = add_user('wgbboth', group=G['both'])
+uid_ghost = add_user('wgbghost', group=G['ghost'])
+uid_noacl = add_user('wgbnoedit', group=G['noedit'])
+uid_deny = add_user('wgbdeny', group=G['deny'])
+RULES = {k: dict(v) for k, v in MGR.items()}
+for g in G.values():
+    RULES['core.manage'][str(g)] = 1
+for action in ('core.create', 'core.edit', 'core.edit.state', 'core.delete'):
+    RULES[action][str(G['noedit'])] = 1
+RULES['webgbooking.agenda.view'].update({str(G['noedit']): 1, str(G['deny']): 1})
+RULES['webgbooking.booking.edit'][str(G['deny'])] = 1
+set_rules(RULES)
+perm(ANNA, view=[G['anna'], G['view'], G['sec'], G['both']], edit=[G['anna'], G['sec'], G['both']])
+perm(BOB, view=[G['sec'], G['both']], edit=[G['both']], deny_edit=[G['deny']])
+perm(999999, view=[G['ghost']], edit=[G['ghost']])
 b_anna = b1
 b_bob = bb1
 before_bob = bk(b_bob)
-st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
-check('E1 her own booking: the forms are there', st == 200 and 'booking.note' in h and 'booking.move' in h and 'booking.cancel' in h, st)
+FORMS = ('booking.note', 'booking.move', 'booking.cancel')
+WRITES = (('booking.note', {'internal': 'HACK'}), ('booking.move', {'date': D2, 'time': SL2[1]}), ('booking.cancel', {'confirm': '1'}))
+
+
+def detail(s_, i):
+    return raw(s_, 'GET', V('agenda', '&layout=booking&id=%d' % i))
+
+
+def slots_ask(s_, i, operator=0):
+    st_, hd_, body = raw(s_, 'POST', BASE + P + '&task=booking.slots', {'id': str(i), 'from': D, 'days': '7', 'operator': str(operator), csrf(s_): '1'})
+    try:
+        return st_, json.loads(body)
+    except Exception:
+        return st_, {}
+
+
+anna = login('wgbanna', PW)
+check('E0 (control) the limited user has a token to send with his writes', bool(csrf(anna)), '')
+st, hd, h = detail(anna, b_anna)
+check('E1 her own booking: the forms are there (her permission on the operator is enough, she has no right to edit the component)', st == 200 and all(x in h for x in FORMS) and str(G['anna']) not in RULES['core.edit'], st)
+check('E1b the move offers no other person: she may change only herself', 'name="operator"' not in h, '')
 st, hd, h = raw(anna, 'GET', V('agenda', '&date=' + D))
 check('E2 and the button for a new booking', 'New booking' in h, '')
-resp = act(anna, b_anna, 'booking.note', {'internal': 'nota di Anna', 'attendance': 'arrived'})
+resp = act(anna, b_anna, 'booking.note', {'internal': 'nota di Anna'})
 check('E3 she saves a note on her own booking', bk(b_anna).get('internal_notes') == 'nota di Anna', bk(b_anna))
-for action, ex in (('booking.note', {'internal': 'HACK', 'attendance': 'done'}), ('booking.move', {'date': D, 'time': T4}), ('booking.cancel', {'confirm': '1'})):
+for action, ex in WRITES:
     resp = act(anna, b_bob, action, ex, page=V('agenda', '&layout=booking&id=%d' % b_anna))
     pg = msg_of(anna, resp)
-    check('E4 %s on Bob\'s booking by number: "not found", nothing changes' % action, bk(b_bob) == before_bob and 'not found' in pg.lower(), (resp[0], bk(b_bob)))
-st, hd, h = raw(anna, 'GET', V('agenda', '&layout=booking&id=%d' % b_bob))
-check('E5 Bob\'s detail is not shown to her', 'Cliente Bob' not in msg_of(anna, (st, hd, h)), st)
+    check('E4 %s on a booking of Bob by number: "not found", nothing changes' % action, bk(b_bob) == before_bob and 'not found' in pg.lower(), (resp[0], bk(b_bob)))
+sql("UPDATE %s SET booking_date='%s' WHERE id=%d" % (BK, day(-3), b_bob))
+past_bob = bk(b_bob)
+for to in ('completed', 'no-show'):
+    resp = act(anna, b_bob, 'booking.outcome', {'to': to}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
+    check('E4b the outcome "%s" on a booking of Bob by number: "not found", nothing changes' % to, bk(b_bob) == past_bob and 'not found' in msg_of(anna, resp).lower(), (resp[0], bk(b_bob)))
+sql("UPDATE %s SET booking_date='%s' WHERE id=%d" % (BK, D, b_bob))
+st, hd, h = detail(anna, b_bob)
+check('E5 the detail of Bob is not shown to her', 'Cliente Bob' not in msg_of(anna, (st, hd, h)), st)
 n6 = n_bk()
 resp = create(anna, SVC, BOB, D, T2, 'Cliente Fuori Ambito', page=V('agenda', '&layout=new&date=' + D))
 check('E6 a new booking for Bob: 403, nothing written', resp[0] == 403 and n_bk() == n6, resp[0])
@@ -423,50 +520,113 @@ resp = create(anna, SVC, 0, D, T1, 'Cliente Chiunque Anna', 'anyanna@example.inv
 who = bk(last_id()).get('operator_id') if n_bk() == n6 + 1 else None
 check('E7 "anyone" for her: a booking, and only with her as the operator (or refused when the one who is free is Bob), never one of Bob\'s', (n_bk() == n6 and resp[0] in (403, 303)) or who == str(ANNA), (resp[0], who))
 n6 = n_bk()
-# make Anna busy at T4 for sure, Bob free: "anyone" would pick Bob, which is outside her scope
+# make Anna busy at T3, Bob free: "anyone" would pick Bob, which is outside her permissions
 sql("UPDATE %s SET status='cancelled' WHERE operator_id=%d AND booking_time='%s' AND booking_date='%s'" % (BK, BOB, T3, D))
 resp = create(anna, SVC, 0, D, T3, 'Cliente Chiunque Fuori', 'anyfuori@example.invalid')
 created = n_bk() - n6
 op_new = bk(last_id()).get('operator_id') if created else None
 check('E8 "anyone" at a time where Anna is busy and Bob is free: nothing for Bob is written', created == 0 or op_new == str(ANNA), (resp[0], created, op_new))
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"operator",%d,"view")' % (STAFF, uid_view, ANNA))
+# giving her own booking to somebody else
+mine = bk(b_anna)
+for label, ex in (('another day, to Bob', {'date': D2, 'time': SL2[2], 'operator': str(BOB)}), ('the same time, to Bob', {'date': D, 'time': mine.get('booking_time'), 'operator': str(BOB)})):
+    resp = act(anna, b_anna, 'booking.move', ex)
+    check('E8b she moves her booking %s: 403, nothing changes' % label, resp[0] == 403 and bk(b_anna) == mine, (resp[0], bk(b_anna)))
+resp = act(anna, b_anna, 'booking.move', {'date': D2, 'time': SL2[2], 'operator': '999999'})
+check('E8c to a person who does not exist: nothing changes', bk(b_anna) == mine, (resp[0], bk(b_anna)))
+# the two questions of the screen: the free times of a move, the people already known
+st, js = slots_ask(anna, b_anna)
+check('E8d the free times of her own booking are told', st == 200 and js.get('ok') is True, (st, js.get('ok'), js.get('message')))
+st, js = slots_ask(anna, b_bob)
+check('E8e the free times of a booking of Bob: not told', js.get('ok') is not True and 'days' not in js, (st, js))
+st, js = slots_ask(anna, b_anna, BOB)
+check('E8f the free times of Bob through her own booking: not told', js.get('ok') is not True and 'days' not in js, (st, js))
+st, hd, body = raw(anna, 'POST', BASE + P + '&task=booking.people', {'q': 'Cliente', csrf(anna): '1'})
+check('E8g the people suggested while she types are hers only', st == 200 and 'Cliente Uno' in body and 'Cliente Bob' not in body and 'bob1@example.invalid' not in body, (st, body[:300]))
+
+# "see" without "change" on one operator
 view = login('wgbview', PW)
-st, hd, h = raw(view, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
-check('E9 a role at level view: the detail opens, no form, no button', st == 200 and 'Cliente Uno' in h and 'booking.note' not in h and 'booking.move' not in h and 'booking.cancel' not in h, st)
+st, hd, h = detail(view, b_anna)
+check('E9 who may only see: the detail opens, no form, no button', st == 200 and 'Cliente Uno' in h and not any(x in h for x in FORMS + ('booking.outcome',)), st)
 st, hd, h = raw(view, 'GET', V('agenda', '&date=' + D))
-check('E10 and no "New booking"', 'New booking' not in h, '')
+check('E10 and no "New booking"', st == 200 and 'New booking' not in h, st)
 nb = bk(b_anna)
-act(view, b_anna, 'booking.note', {'internal': 'VIEW-HACK', 'attendance': 'done'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
-act(view, b_anna, 'booking.cancel', {'confirm': '1'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
-check('E11 a POST from a user who may only look: nothing changes', bk(b_anna) == nb, bk(b_anna))
+for action, ex in WRITES:
+    resp = act(view, b_anna, action, ex)
+    check('E11 %s from who may only see: 403, nothing changes' % action, resp[0] == 403 and bk(b_anna) == nb, (resp[0], bk(b_anna)))
+n7 = n_bk()
+resp = create(view, SVC, ANNA, D, T5, 'Cliente Solo Guarda')
 st, hd, h = raw(view, 'GET', V('agenda', '&layout=new&date=' + D))
-check('E12 the form of a new booking: 403', st == 403, st)
-# a role on a place
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"location",9999,"edit")' % (STAFF, uid_sec))
-sec = login('wgbsec', PW)
+check('E12 the form of a new booking: 403, and so is the POST', st == 403 and resp[0] == 403 and n_bk() == n7, (st, resp[0]))
+
+# permissions on an operator that does not exist
+ghost = login('wgbghost', PW)
+nb = bk(b_anna)
 n7 = n_bk()
-resp = create(sec, SVC, ANNA, D, T5, 'Cliente Altra Sede', 'altrasede@example.invalid', notify='', page=V('agenda', '&date=' + D))
-check('E13 a role on another place: the booking would fall outside it, not written (403)', n_bk() == n7 and resp[0] == 403, (resp[0], n_bk() - n7))
-sql('DELETE FROM ' + STAFF)
-sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"location",%d,"edit")' % (STAFF, uid_sec, LOC1))
+codes = [act(ghost, b_anna, a, ex)[0] for a, ex in WRITES]
+codes.append(create(ghost, SVC, ANNA, D, T5, 'Cliente Fantasma')[0])
+check('E13 a permission on an operator that does not exist: every write 403, nothing written', bool(csrf(ghost)) and codes == [403] * 4 and n_bk() == n7 and bk(b_anna) == nb, codes)
+
+# sees two, changes one
 sec = login('wgbsec', PW)
+nbob = bk(b_bob)
+st, hd, h = detail(sec, b_bob)
+check('E13b she sees Bob and changes Anna only: the detail of Bob opens without forms', st == 200 and 'Cliente Bob' in h and not any(x in h for x in FORMS), st)
+for action, ex in WRITES:
+    resp = act(sec, b_bob, action, ex)
+    check('E13c %s on the booking of Bob she only sees: nothing changes' % action, bk(b_bob) == nbob and 'not found' in msg_of(sec, resp).lower(), (resp[0], bk(b_bob)))
 n7 = n_bk()
-resp = create(sec, SVC, ANNA, D, T5, 'Cliente Sede', 'sede@example.invalid', notify='')
-check('E14 a role on the place: she books for an operator of that place', n_bk() == n7 + 1 and bk(last_id()).get('location_id') in (str(LOC1),), (n_bk() - n7, bk(last_id())))
-# the ACL
-sql('DELETE FROM ' + STAFF)
-r2 = dict(MGR)
-r2['core.edit'] = {'6': 0}
-set_rules(r2)
+resp = create(sec, SVC, BOB, D2, SL2[3], 'Cliente Sec Bob')
+check('E13d nor books for him: 403', resp[0] == 403 and n_bk() == n7, resp[0])
+
+# the permissions on two operators add up
+both = login('wgbboth', PW)
+n7 = n_bk()
+create(both, SVC, ANNA, D2, SL2[3], 'Cliente Due Permessi A', 'dueA@example.invalid', notify='')
+a1 = bk(last_id()).get('operator_id')
+create(both, SVC, BOB, D2, SL2[3], 'Cliente Due Permessi B', 'dueB@example.invalid', notify='')
+a2 = bk(last_id()).get('operator_id')
+check('E14 permissions on two operators: she books for both', n_bk() == n7 + 2 and a1 == str(ANNA) and a2 == str(BOB), (n_bk() - n7, a1, a2))
+st, hd, h = detail(both, b_anna)
+check('E14b and the move offers the two', 'name="operator"' in h and ('<option value="%d"' % BOB) in h, st)
+mine = bk(b_anna)
+act(both, b_anna, 'booking.move', {'date': D2, 'time': SL2[4], 'operator': str(BOB)})
+check('E14c (control of E8b) who may change both gives the booking to Bob', bk(b_anna).get('operator_id') == str(BOB) and bk(b_anna).get('booking_time') == SL2[4], bk(b_anna))
+act(both, b_anna, 'booking.move', {'date': D, 'time': mine.get('booking_time'), 'operator': str(ANNA)})
+check('E14d and back to Anna', bk(b_anna).get('operator_id') == str(ANNA) and bk(b_anna).get('booking_date') == D, bk(b_anna))
+
+# the rights of Joomla on the component do not give the writes of the bookings
 noedit = login('wgbnoedit', PW)
 nb = bk(b_anna)
-act(noedit, b_anna, 'booking.note', {'internal': 'ACL-HACK', 'attendance': 'done'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
-act(noedit, b_anna, 'booking.move', {'date': D, 'time': T2}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
-check('E15 without the right to edit the component: note and move refused', bk(b_anna) == nb, bk(b_anna))
-st, hd, h = raw(noedit, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
-check('E16 and the forms for them are not drawn', 'booking.note' not in h and 'booking.move' not in h, st)
+n7 = n_bk()
+st, hd, h = detail(noedit, b_anna)
+check('E15 create, edit, edit state and delete on the component but no "change the bookings": the detail has no forms', st == 200 and 'Cliente Uno' in h and not any(x in h for x in FORMS), st)
+codes = [act(noedit, b_anna, a, ex)[0] for a, ex in WRITES]
+codes.append(create(noedit, SVC, ANNA, D, T5, 'Cliente Senza Permesso')[0])
+check('E15b and every write is a 403, nothing written', codes == [403] * 4 and n_bk() == n7 and bk(b_anna) == nb, codes)
+# Denied wins over the permission on the component
+deny = login('wgbdeny', PW)
+nbob = bk(b_bob)
+st, hd, h = detail(deny, b_bob)
+check('E16 "change" allowed on the component and Denied on Bob: his booking is shown without forms', st == 200 and 'Cliente Bob' in h and not any(x in h for x in FORMS), st)
+for action, ex in WRITES:
+    resp = act(deny, b_bob, action, ex)
+    check('E16b %s on the booking of Bob: nothing changes' % action, bk(b_bob) == nbob and 'not found' in msg_of(deny, resp).lower(), (resp[0], bk(b_bob)))
+n7 = n_bk()
+resp = create(deny, SVC, BOB, D, T5, 'Cliente Negato')
+check('E16c and no new booking for Bob', resp[0] == 403 and n_bk() == n7, resp[0])
+act(deny, b_anna, 'booking.note', {'internal': 'nota di chi ha il negato'})
+check('E16d (control) on Anna she writes', bk(b_anna).get('internal_notes') == 'nota di chi ha il negato', bk(b_anna))
+# the old staff table is not read
+for uid in (uid_anna, uid_view):
+    sql('INSERT INTO %s (user_id,scope,scope_id,level) VALUES (%d,"all",NULL,"manage")' % (STAFF, uid))
+nbob = bk(b_bob)
+nb = bk(b_anna)
+anna = login('wgbanna', PW)
+view = login('wgbview', PW)
+act(anna, b_bob, 'booking.note', {'internal': 'STAFF-HACK'})
+act(view, b_anna, 'booking.note', {'internal': 'STAFF-HACK'})
+check('E17 rows "everything, manage" in the old staff table give nothing more', bk(b_bob) == nbob and bk(b_anna) == nb, (bk(b_bob), bk(b_anna)))
+sql('DELETE FROM ' + STAFF)
 set_rules(MGR)
 
 # ------------------------------------------------------------------ F. licence
@@ -475,13 +635,17 @@ cfg_set(EXPIRED)
 adm = admin_login()
 nb = bk(b_anna)
 n8 = n_bk()
-act(adm, b_anna, 'booking.note', {'internal': 'LIC-HACK', 'attendance': 'done'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
+act(adm, b_anna, 'booking.note', {'internal': 'LIC-HACK'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
 act(adm, b_anna, 'booking.cancel', {'confirm': '1'}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
 act(adm, b_anna, 'booking.move', {'date': D, 'time': T2}, page=V('agenda', '&layout=booking&id=%d' % b_anna))
 resp = create(adm, SVC, ANNA, D, T2, 'Cliente Licenza', page=V('agenda', '&date=' + D))
 check('F1 with the licence expired nothing is written: note, cancel, move, new', bk(b_anna) == nb and n_bk() == n8, (bk(b_anna), n_bk() - n8))
+sql("UPDATE %s SET booking_date='%s' WHERE id=%d" % (BK, day(-3), b_anna))
+nb = bk(b_anna)
+resp = act(adm, b_anna, 'booking.outcome', {'to': 'completed'})
+check('F1b nor an outcome: 403', resp[0] == 403 and bk(b_anna) == nb, (resp[0], bk(b_anna)))
 st, hd, h = raw(adm, 'GET', V('agenda', '&layout=booking&id=%d' % b_anna))
-check('F2 the detail shows the notice and no form', st == 200 and 'licence' in h.lower() and 'booking.note' not in h and 'booking.move' not in h and 'booking.cancel' not in h, st)
+check('F2 the detail shows the notice and no form', st == 200 and 'licence' in h.lower() and not any(x in h for x in FORMS + ('booking.outcome',)), st)
 st, hd, h = raw(adm, 'GET', V('agenda', '&date=' + D))
 check('F3 no "New booking" button', 'New booking' not in h, '')
 cfg_set(VALID)
@@ -493,6 +657,7 @@ eid = sql("SELECT extension_id FROM joom_extensions WHERE type='plugin' AND fold
 if eid:
     jx('cd /var/www/html && php cli/joomla.php extension:remove %s --no-interaction 2>&1 | tail -1' % eid)
 set_rules({})
+acl({'clean': 1})
 for t in ('exceptions', 'schedules', 'service_operator', 'bookings', 'staff', 'eventtypes'):
     sql('DELETE FROM joom_webgbooking_' + t)
 sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')
