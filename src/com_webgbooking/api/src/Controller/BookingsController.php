@@ -124,6 +124,11 @@ class BookingsController extends ApiBase
 
             return;
         }
+        if (isset($b['notify']) && !\is_bool($b['notify'])) {
+            $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_NOTIFY')); // "false" or 0 would be read as yes when cancelling
+
+            return;
+        }
         $notify = ($b['notify'] ?? false) === true;
         if ($move) {
             if (!\is_string($b['date'] ?? '') || !\is_string($b['time'] ?? '')) {

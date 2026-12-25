@@ -437,6 +437,16 @@ act(adm, bp, 'booking.outcome', {'to': 'confirm'})
 check('D3g "confirm" on a request: confirmed, the customer told once', bk(bp).get('status') == 'confirmed' and len(sent_to('richiesta@example.invalid')) == nm + 1, (bk(bp), len(sent_to('richiesta@example.invalid')) - nm))
 act(adm, bp, 'booking.outcome', {'to': 'confirm'})
 check('D3h a second "confirm": no other mail', len(sent_to('richiesta@example.invalid')) == nm + 1, len(sent_to('richiesta@example.invalid')) - nm)
+act(adm, b1, 'booking.note', {'internal': 'nota\ndi un collega'})
+resp = act(adm, b1, 'booking.note', {'internal': 'la mia', 'was': 'quella che vedevo'})
+check('D3i a note that somebody else changed while the panel was open is not covered, and the page says so', bk(b1).get('internal_notes', '').startswith('nota') and 'Somebody changed the internal notes' in msg_of(adm, resp), bk(b1).get('internal_notes'))
+long_ = ('riga lunga\n' * 181)[:1995]
+sql("UPDATE %s SET internal_notes=%s WHERE id=%d" % (BK, q(long_), b1))
+act(adm, b1, 'booking.note', {'internal': 'corta', 'was': long_.replace('\n', '\r\n')})
+check('D3k a long note with many lines, near the limit, can be changed', bk(b1).get('internal_notes') == 'corta', str(bk(b1).get('internal_notes'))[:60])
+act(adm, b1, 'booking.note', {'internal': 'nota\ndi un collega'})
+act(adm, b1, 'booking.note', {'internal': 'la mia', 'was': 'nota\r\ndi un collega '})
+check('D3j with the note that was really there (line ends do not matter) it is saved', bk(b1).get('internal_notes') == 'la mia', bk(b1).get('internal_notes'))
 act(adm, b1, 'booking.note', {'internal': 'x'})
 act(adm, b1, 'booking.note', {'internal': 'y' * 5000})
 check('D4 a very long note is cut at 2000', len(sql('SELECT internal_notes FROM %s WHERE id=%d' % (BK, b1))) == 2000, '')
@@ -649,6 +659,64 @@ check('F2 the detail shows the notice and no form', st == 200 and 'licence' in h
 st, hd, h = raw(adm, 'GET', V('agenda', '&date=' + D))
 check('F3 no "New booking" button', 'New booking' not in h, '')
 cfg_set(VALID)
+
+# ------------------------------------------------------------------ G. in a real browser: what the script of the agenda does (skipped where Chrome is missing)
+print('--- G. browser')
+CHROME = os.environ.get('WGB_CHROME', r'C:\Program Files\Google\Chrome\Application\chrome.exe')
+if not os.path.isfile(CHROME):
+    print('SKIP G: no Chrome')
+else:
+    import tempfile, shutil, html as H
+    adm = admin_login()
+    DG = weekday_date(14)
+    create(adm, SVC, ANNA, DG, slots_of('visita', DG, ANNA)[1], 'Cliente Browser', 'browser@example.invalid')
+    bg = last_id()
+    g0, mg = bk(bg), len(sent_to('browser@example.invalid'))
+    js = r"""
+const R={},f=document.getElementById('f'),wait=ms=>new Promise(r=>setTimeout(r,ms));
+const until=async g=>{for(let i=0;i<60;i++){const v=g();if(v)return v;await wait(150);}throw new Error('timeout '+g);};
+(async()=>{try{
+ const l=new DOMParser().parseFromString(await (await fetch('/administrator/index.php')).text(),'text/html'),p=new FormData(l.querySelector('#form-login'));
+ p.set('username','admin');p.set('passwd',PASSWORD);await fetch('/administrator/index.php',{method:'POST',body:p});
+ f.src=AGENDA;await new Promise(r=>f.onload=r);const d=f.contentDocument,w=f.contentWindow;
+ const chip=await until(()=>d.querySelector('.wgb-chip[href*="id=ID&"], .wgb-chip[href$="id=ID"]'));
+ chip.click();let box=await until(()=>d.querySelector('dialog[open] [data-wgb-move]'));
+ d.querySelector('dialog [data-wgb-part="'+box.id+'"]').click();
+ R.enterDate=box.querySelector('[name=date]').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ const sel=box.querySelector('[name=operator]');R.enterSel=!sel||!sel.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ R.enterTime=box.querySelector('[name=time]').dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ d.querySelector('dialog .wgb-dialog-x').click();
+ const cell=[...d.querySelectorAll('[data-drop][data-hour]')].filter(c=>!c.contains(chip))[0],ev=(n,t)=>t.dispatchEvent(new w.DragEvent(n,{bubbles:true,cancelable:true,dataTransfer:new w.DataTransfer()}));
+ ev('dragstart',chip);ev('drop',cell);ev('dragend',chip);
+ const words=await until(()=>d.querySelector('dialog[open] [data-wgb-moveto]:not([hidden])'));await wait(200);
+ R.focusOnWords=d.activeElement===words;R.words=words.textContent;d.querySelector('dialog .wgb-dialog-x').click();
+ const add=await until(()=>[...d.querySelectorAll('.wgb-add')].find(x=>x.offsetParent)),nf=()=>d.querySelector('dialog[open] form.wgb-ag-form');
+ const beside=()=>{const g=d.querySelector('dialog');for(const n of ['mousedown','click'])g.dispatchEvent(new w.MouseEvent(n,{bubbles:true,clientX:1,clientY:1}));};
+ add.click();let n=await until(nf);n.elements.name.value='Mario A Meta';n.elements.phone.value='333 1';beside();
+ R.closed=!d.querySelector('dialog').open;
+ chip.isConnected?chip.click():d.querySelector('.wgb-chip').click();await until(()=>d.querySelector('dialog[open] [data-wgb-detail]')&&!nf());beside();
+ add.click();n=await until(nf);R.back=n.elements.name.value+'|'+n.elements.phone.value;R.told=d.querySelector('dialog [role=status]').textContent;
+ d.querySelector('dialog .wgb-dialog-x').click();add.click();n=await until(nf);R.after=n.elements.name.value;
+}catch(e){R.err=String(e);}document.title='M:'+JSON.stringify(R);document.documentElement.dataset.done='1';})();
+""".replace('PASSWORD', json.dumps(os.environ['WGB_E2E_ADMIN_PASS'])).replace('AGENDA', json.dumps(V('agenda', '&mode=week&date=' + DG).replace(BASE, ''))).replace('ID', str(bg))
+    page = '<!doctype html><title>x</title><body style="margin:0"><iframe id="f" style="width:1300px;height:900px;border:0"></iframe><script>' + js + '</script>'
+    sh(['docker', 'exec', '-i', J, 'sh', '-c', 'mkdir -p /var/www/html/wgbtest && cat > /var/www/html/wgbtest/_agenda.html && chmod -R a+rX /var/www/html/wgbtest'], inp=page.encode())
+    prof = tempfile.mkdtemp(prefix='wgb-ag-')
+    try:
+        o = subprocess.run([CHROME, '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--user-data-dir=' + prof, '--window-size=1300,900', '--virtual-time-budget=40000', '--dump-dom', BASE + '/wgbtest/_agenda.html'],
+                           capture_output=True, timeout=180).stdout.decode('utf-8', 'replace')
+    finally:
+        jx('rm -f /var/www/html/wgbtest/_agenda.html')      # it has the throwaway password in it
+        shutil.rmtree(prof, ignore_errors=True)
+    m = re.search(r'<title>M:(.*?)</title>', o, re.S)
+    g = json.loads(H.unescape(m.group(1))) if m else {'err': 'no answer from the page: ' + o[-200:]}
+    check('G0 the script of the agenda runs to the end', 'err' not in g, g.get('err'))
+    check('G1 Enter in the day or in the time of a move is stopped (it would press "move and tell the customer")', g.get('enterDate') is False and g.get('enterTime') is False and g.get('enterSel') is True, g)
+    check('G2 after a drag the focus is on the words that say what moves, not on a button', g.get('focusOnWords') is True and bool(g.get('words')), g)
+    check('G3 a click beside the panel closes a new booking half written', g.get('closed') is True, g)
+    check('G4 ... and the next new booking has again what was typed, even with another card opened and closed in between, and says so', g.get('back') == 'Mario A Meta|333 1' and 'writing before' in (g.get('told') or ''), g)
+    check('G5 ... once: closed with the cross, the one after is empty', g.get('after') == '', g)
+    check('G6 nothing of all this moved the booking or wrote to the customer', bk(bg) == g0 and len(sent_to('browser@example.invalid')) == mg, (bk(bg), g0))
 
 # ------------------------------------------------------------------ J. clean
 cfg_set({})

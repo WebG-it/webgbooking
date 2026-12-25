@@ -113,7 +113,8 @@ check('E1 move', c == 200 and j['data']['attributes']['date'] == d2, (c, str(j)[
 check('E2 two things at once, nothing, a bad date, a bad state: 400', [api(SU, 'bookings/%d' % bid, 'PATCH', x)[0] for x in ({'time': h2, 'status': 'completed'}, {}, {'date': '2027-13-01'}, {'status': 'expired'})] == [400] * 4)
 c, j = api(SU, 'bookings/%d' % bid, 'PATCH', {'internal_notes': '<b>portare</b> referto'})
 check('E3 internal note, as text', c == 200 and j['data']['attributes']['internal_notes'] == 'portare referto', (c, str(j)[:200]))
-c, j = api(SU, 'bookings/%d' % bid, 'PATCH', {'status': 'cancelled'})
+check('E3b notify that is not true or false ("false", 0): 400, the booking stays', [api(SU, 'bookings/%d' % bid, 'PATCH', {'status': 'cancelled', 'notify': x})[0] for x in ('false', 0, 'no')] == [400] * 3 and sql('SELECT status FROM %s WHERE id=%d' % (BK, bid)) != 'cancelled')
+c, j = api(SU, 'bookings/%d' % bid, 'PATCH', {'status': 'cancelled', 'notify': False})
 check('E4 cancel, and it stays cancelled', c == 200 and j['data']['attributes']['status'] == 'cancelled' and api(SU, 'bookings/%d' % bid, 'PATCH', {'status': 'confirmed'})[0] == 409, c)
 check('E5 there is no delete', api(SU, 'bookings/%d' % bid, 'DELETE')[0] in (404, 405) and sql('SELECT COUNT(*) FROM %s WHERE id=%d' % (BK, bid)) == '1')
 for p in ("bookings?filter[search]=%27%20OR%201%3D1--", "bookings?filter[status]=x%27)%20OR%201%3D1--"):

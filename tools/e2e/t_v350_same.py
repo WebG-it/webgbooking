@@ -67,6 +67,10 @@ def normalise(pages):
             c.pop('hold', None)                                        # 0.38.0 S1-6: the hold time of a payment is always in the configuration, and three labels of the operator step: new keys, added on purpose
             for k in ('anyOperator', 'changeOperator', 'stepOperator'):
                 c.get('labels', {}).pop(k, None)
+            if not c.get('ways'):                                      # 0.38.0: the ways of a meeting in person: an empty list where nothing was set up, and its two labels
+                c.pop('ways', None)
+            for k in ('emailNotePlace', 'locPlace'):
+                c.get('labels', {}).pop(k, None)
             c.pop('title', None)                                       # 0.35.x: the title of the element is in the configuration since the direct page
             c.pop('siteTz', None)                                      # 0.35.2: the zone of the site, for the zone menu
             c.get('labels', {}).pop('tzLabel', None)

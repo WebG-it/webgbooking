@@ -101,6 +101,8 @@
 
   function start() {
     var move = document.getElementById('wgbMove'), ready = move ? mover(move) : null, changed = new Set(), acts = document.querySelector('[data-wgb-lose]'), leaving = false;
+    // Enter in "go to the day" or in the name would press the first button, the one that writes to the customer: a move is confirmed with its own button
+    if (move) { move.addEventListener('keydown', function (e) { if (e.key === 'Enter' && e.target.matches('input, select')) { e.preventDefault(); } }); }
     document.addEventListener('click', function (e) {
       var o = e.target.closest('[data-wgb-dialog]'), c = e.target.closest('[data-wgb-close]');
       if (o) { var d = document.getElementById(o.dataset.wgbDialog); d.showModal(); if (d === move) { ready(); } }
