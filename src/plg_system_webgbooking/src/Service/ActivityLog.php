@@ -51,7 +51,8 @@ final class ActivityLog
 
     public static function cancelled(object $row, string $origin): void
     {
-        self::write('CANCELLED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER');
+        // who cancels may choose not to tell the customer: the line says so
+        self::write($origin === 'staff' && !empty($row->_quiet) ? 'CANCELLED_QUIET' : 'CANCELLED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER');
     }
 
     /** A status that changes without the staff comes from a payment received or run out: nobody pressed anything. */

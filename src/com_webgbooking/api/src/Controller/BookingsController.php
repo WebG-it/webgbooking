@@ -161,7 +161,7 @@ class BookingsController extends ApiBase
                 $this->engine();
                 $done = $new === 'confirmed' && $notify && $row->status === 'pending'
                     ? ($this->model()->confirmAndNotify($id)['status'] ?? '') === 'ok'
-                    : $this->model()->setStatus([$id], $new) > 0;
+                    : $this->model()->setStatus([$id], $new, ($b['notify'] ?? true) !== false) > 0;
                 if (!$done) {
                     $this->fail(409, Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
 

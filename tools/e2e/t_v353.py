@@ -10,7 +10,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 SRC = os.path.join(ROOT, 'src')
 TBL = 'joom_webgbooking_emailtexts'
 KEYS = ['customer_confirmed', 'customer_request', 'customer_rescheduled', 'customer_reminder', 'customer_link', 'customer_cancelled', 'customer_cancelled_staff',
-        'customer_late_gone', 'customer_late_check', 'guest_invite', 'guest_reminder', 'staff_new', 'staff_moved', 'staff_cancelled', 'staff_cancelled_admin', 'staff_confirmed_admin']
+        'customer_late_gone', 'customer_late_check', 'guest_invite', 'guest_reminder', 'staff_new', 'staff_moved', 'staff_cancelled', 'staff_cancelled_admin', 'staff_cancelled_quiet', 'staff_confirmed_admin']
 
 
 def txt(h):

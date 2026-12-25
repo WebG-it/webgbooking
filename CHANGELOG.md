@@ -36,6 +36,7 @@ Seconda tappa del piano Studio e Clinica. **Per chi ha la 0.37.0 e un solo calen
 27. **Lingua del pannello.** Dopo aver annullato, confermato o spostato una prenotazione, i messaggi restano nella lingua di chi lavora anche se il sito ne usa un'altra.
 28. **Finestre che si chiudono con un clic fuori.** Sposta, Modifica dati e Annulla, nella scheda della prenotazione: quello che si era scritto si ritrova riaprendole.
 29. **Niente barra vuota.** Le schermate dei pacchetti senza pulsanti in alto non hanno piu' la riga vuota di Joomla; `Export::menu()` da' l'esportazione come una sola icona a chi ha una barra propria.
+30. **Annullare senza avvisare.** Chi annulla dal pannello sceglie fra "Annulla e avvisa il cliente" e "Annulla senza avvisare": nel secondo caso non parte niente, nemmeno da Google Calendar, il registro delle azioni di Joomla riporta la scelta con il nome di chi l'ha fatta e l'email allo staff dice che il cliente non e' stato avvisato (testo nuovo, modificabile in Testi delle email). Dalle API: `notify: false`. Gli annullamenti dall'elenco e le chiamate senza `notify` avvisano come prima; il webhook porta `customer_notified: false` solo in questo caso.
 
 ## 0.37.0, 16-12-2026 (pacchetto, componente e plugin): fondamenta per gli studi con piu' operatori
 

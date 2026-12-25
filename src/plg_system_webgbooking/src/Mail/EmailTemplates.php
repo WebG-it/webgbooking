@@ -50,6 +50,7 @@ final class EmailTemplates
         'staff_moved'              => ['staff', ['subject', 'title', 'text', 'lbl_backend'], ['appointment_box', 'answers_block', 'backend_button', 'notices']],
         'staff_cancelled'          => ['staff', ['subject', 'title', 'text', 'lbl_backend'], ['appointment_box', 'answers_block', 'backend_button', 'notices']],
         'staff_cancelled_admin'    => ['staff', ['subject', 'title', 'text', 'lbl_backend'], ['appointment_box', 'answers_block', 'backend_button', 'notices']],
+        'staff_cancelled_quiet'    => ['staff', ['subject', 'title', 'text', 'lbl_backend'], ['appointment_box', 'answers_block', 'backend_button', 'notices']],
         'staff_confirmed_admin'    => ['staff', ['subject', 'title', 'text', 'lbl_backend'], ['appointment_box', 'answers_block', 'backend_button', 'notices']],
     ];
 

@@ -4513,7 +4513,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if ($paid && \in_array($key, ['customer_cancelled'], true)) {
             $notices[] = ['tone' => 'ok', 'text' => Text::sprintf($P . 'CANCEL_REFUND_CUSTOMER', $amt)];
         }
-        if ($paid && \in_array($key, ['staff_cancelled', 'staff_cancelled_admin'], true)) {
+        if ($paid && \in_array($key, ['staff_cancelled', 'staff_cancelled_admin', 'staff_cancelled_quiet'], true)) {
             $notices[] = ['tone' => 'warn', 'text' => Text::sprintf($P . 'CANCEL_REFUND_STAFF', $amt, (string) ($orig->stripe_payment_intent ?? ''))];
         }
         $b['notices'] = ['type' => 'notices', 'notices' => $notices];
@@ -4796,7 +4796,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'seq'                    => 0,
             '_prevDate'              => $prev->format('Y-m-d'),
             '_prevTime'              => '09:00',
-            '_byAdmin'               => $key === 'staff_cancelled_admin',
+            '_byAdmin'               => \in_array($key, ['staff_cancelled_admin', 'staff_cancelled_quiet'], true),
         ];
     }
 
@@ -6817,9 +6817,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * customer's own "cancel" does: status, Google event removal, cancellation email to the customer (with an
      * .ics CANCEL so it leaves their calendar). The staff notification is skipped: staff is the one cancelling.
      *
-     * @return array{status:string, google:?bool, mail:bool, refund?:bool}  status: ok | already | missing | error
+     * $tell false: nobody writes to the customer, neither this site nor Google Calendar; the actions log says that it was a choice.
+     *
+     * @return array{status:string, google:?bool, mail:bool, refund?:bool, quiet?:bool}  status: ok | already | missing | error
      */
-    public function adminCancelBooking(int $id, ?array $scope = null): array
+    public function adminCancelBooking(int $id, ?array $scope = null, bool $tell = true): array
     {
         $lang = $this->keepLanguage();
         // S1-12: the scope of the roles (level edit) is mandatory; without it, or with a booking out of it, nothing is cancelled
@@ -6845,7 +6847,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return ['status' => 'already', 'google' => null, 'mail' => false];
             }
 
-            return $this->cancelRow($row, true);
+            return $this->cancelRow($row, true, $tell);
         } catch (\Throwable $e) {
             return ['status' => 'error', 'google' => null, 'mail' => false];
         }
@@ -6895,8 +6897,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    /** Shared cancellation: DB status, Google event, email. $byAdmin skips the staff notification. */
-    private function cancelRow(object $row, bool $byAdmin): array
+    /** Shared cancellation: DB status, Google event, email. $byAdmin: done by the staff; $tell false: the customer is not written to. */
+    private function cancelRow(object $row, bool $byAdmin, bool $tell = true): array
     {
         $db  = Factory::getContainer()->get(DatabaseInterface::class);
         $seq = (int) ($row->seq ?? 0) + 1;
@@ -6913,6 +6915,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $row->prev_status = $row->status;
         $row->status      = 'cancelled';
         $row->seq         = $seq;
+        $row->_quiet      = !$tell;
         Events::afterCancel($row, (string) $row->prev_status, $byAdmin ? 'staff' : 'web');
 
         // A booking that never got paid was never confirmed to the customer: just release the hold.
@@ -6921,23 +6924,23 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->stripeExpireSession((string) $row->stripe_session_id, $this->stripeSecretOpt('stripe_sk'));
             }
 
-            return ['status' => 'ok', 'google' => null, 'mail' => false, 'refund' => false];
+            return ['status' => 'ok', 'google' => null, 'mail' => false, 'refund' => false, 'quiet' => !$tell];
         }
 
         $google = null;
         if (!empty($row->google_event_id)) {
-            $google = $this->deleteGoogleEvent((string) $row->google_event_id);
+            $google = $this->deleteGoogleEvent((string) $row->google_event_id, $tell);
         }
 
-        $mail = $this->notifyCancellation($row, $byAdmin);
-        $this->fireHook($row, 'booking.cancelled', ['cancelled_by' => $byAdmin ? 'staff' : 'customer']);
+        $mail = $this->notifyCancellation($row, $byAdmin, $tell);
+        $this->fireHook($row, 'booking.cancelled', ['cancelled_by' => $byAdmin ? 'staff' : 'customer'] + ($tell ? [] : ['customer_notified' => false]));
         $this->sheetSync((int) $row->id);
 
-        return ['status' => 'ok', 'google' => $google, 'mail' => $mail, 'refund' => ($row->payment_status ?? '') === 'paid'];
+        return ['status' => 'ok', 'google' => $google, 'mail' => $mail, 'refund' => ($row->payment_status ?? '') === 'paid', 'quiet' => !$tell];
     }
 
-    /** Delete the Google Calendar event (and notify its attendees) on cancellation. True when it is gone. */
-    private function deleteGoogleEvent(string $eventId): bool
+    /** Delete the Google Calendar event on cancellation, telling its attendees unless $tell is false. True when it is gone. */
+    private function deleteGoogleEvent(string $eventId, bool $tell = true): bool
     {
         try {
             if ($eventId === '') {
@@ -6960,7 +6963,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             $cal  = $g->calendar_id ?: 'primary';
             $resp = $this->httpClient()->delete(
-                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode($eventId) . '?sendUpdates=all',
+                'https://www.googleapis.com/calendar/v3/calendars/' . rawurlencode($cal) . '/events/' . rawurlencode($eventId) . '?sendUpdates=' . ($tell ? 'all' : 'none'),
                 ['Authorization' => 'Bearer ' . $token],
                 15
             );
@@ -7187,11 +7190,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /**
-     * Cancellation emails. The customer always gets an HTML email with an .ics CANCEL (so it disappears from
-     * their calendar); staff gets a plain notice only when the customer cancelled by themselves.
+     * Cancellation emails. The customer gets an HTML email with an .ics CANCEL (so it disappears from
+     * their calendar), unless $tell is false; staff gets a plain notice only when the customer cancelled by themselves.
      * Returns true when the customer email was sent.
      */
-    private function notifyCancellation(object $row, bool $byAdmin = false): bool
+    private function notifyCancellation(object $row, bool $byAdmin = false, bool $tell = true): bool
     {
         $sent = false;
 
@@ -7211,11 +7214,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if ($tos) {
                 try {
                     $row->_byAdmin = $byAdmin;
-                    $this->sendComposed($mf, $tos, $this->composeEmail($byAdmin ? 'staff_cancelled_admin' : 'staff_cancelled', $row, ['manageUrl' => $this->manageUrl($row)]));
+                    $this->sendComposed($mf, $tos, $this->composeEmail($byAdmin ? ($tell ? 'staff_cancelled_admin' : 'staff_cancelled_quiet') : 'staff_cancelled', $row, ['manageUrl' => $this->manageUrl($row)]));
                 } catch (\Throwable $e) {
                 }
             }
 
+            if (!$tell) {
+                return false;
+            }
             $this->sendComposed($mf, $row->customer_email, $this->composeEmail($byAdmin ? 'customer_cancelled_staff' : 'customer_cancelled', $row, ['manageUrl' => '']), $this->buildIcs($row, 'CANCEL'), 'CANCEL');
             $sent = true;
         } catch (\Throwable $e) {

@@ -75,18 +75,18 @@ class BookingModel extends BaseDatabaseModel
     public array $deleteReport = ['google_ok' => 0, 'google_fail' => 0, 'engine' => true, 'sheet' => ''];
 
     /** Outcome of the last cancelBookings() call, for the admin message. */
-    public array $cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'refund' => 0, 'engine' => true];
+    public array $cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'refund' => 0, 'engine' => true];
 
     /**
      * Cancel bookings the way the customer's own "cancel" does: the status changes, the Google Calendar event is
      * deleted and the customer gets the cancellation email. The logic lives in the system plugin (single copy);
      * if the plugin is not available the status is still set, and the report says nothing else was done.
-     * Returns the number of bookings cancelled now.
+     * $tell false: the customer is not written to. Returns the number of bookings cancelled now.
      */
-    public function cancelBookings(array $ids): int
+    public function cancelBookings(array $ids, bool $tell = true): int
     {
         $ids = $this->editable($ids);
-        $this->cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'refund' => 0, 'engine' => true];
+        $this->cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'refund' => 0, 'engine' => true];
 
         if (!$ids) {
             return 0;
@@ -113,7 +113,7 @@ class BookingModel extends BaseDatabaseModel
         // S1-12: the engine takes the scope of the user (level edit) and checks it on every booking again
         $scope = StaffScope::forEdit($this->getDatabase(), Factory::getApplication()->getIdentity());
         foreach ($ids as $id) {
-            $r = $engine->adminCancelBooking($id, $scope);
+            $r = $engine->adminCancelBooking($id, $scope, $tell);
 
             if (($r['status'] ?? '') === 'already') {
                 $this->cancelReport['already']++;
@@ -128,7 +128,7 @@ class BookingModel extends BaseDatabaseModel
                 $this->cancelReport['refund']++;
             }
             // A booking that was never confirmed (unpaid hold) has no email and no Google event: nothing to report.
-            if (($r['google'] ?? null) === null && empty($r['mail']) && empty($r['refund']) && ($r['status'] ?? '') === 'ok') {
+            if (($r['google'] ?? null) === null && empty($r['mail']) && empty($r['refund']) && empty($r['quiet'])) {
                 continue;
             }
             if (($r['google'] ?? null) === true) {
@@ -136,7 +136,7 @@ class BookingModel extends BaseDatabaseModel
             } elseif (($r['google'] ?? null) === false) {
                 $this->cancelReport['google_fail']++;
             }
-            $this->cancelReport[!empty($r['mail']) ? 'mail_ok' : 'mail_fail']++;
+            $this->cancelReport[!empty($r['quiet']) ? 'quiet' : (!empty($r['mail']) ? 'mail_ok' : 'mail_fail')]++;
         }
 
         return $this->cancelReport['done'];
@@ -146,7 +146,7 @@ class BookingModel extends BaseDatabaseModel
      * Set the status on one or more bookings. Returns the number of affected rows.
      * "cancelled" goes through cancelBookings() (Google event + customer email).
      */
-    public function setStatus(array $ids, string $status): int
+    public function setStatus(array $ids, string $status, bool $tell = true): int
     {
         $ids = $this->editable($ids);
 
@@ -155,7 +155,7 @@ class BookingModel extends BaseDatabaseModel
         }
 
         if ($status === 'cancelled') {
-            return $this->cancelBookings($ids);
+            return $this->cancelBookings($ids, $tell);
         }
 
         return $this->writeStatus($ids, $status);

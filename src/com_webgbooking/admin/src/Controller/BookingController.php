@@ -179,7 +179,7 @@ class BookingController extends BaseController
 
         try {
             $model = $this->getModel('Booking');
-            $n     = $ids ? $model->setStatus($ids, $status) : 0;
+            $n     = $ids ? $model->setStatus($ids, $status, $this->input->post->getInt('tell', 1) === 1) : 0;
             if ($n > 0) {
                 $this->setMessage(Text::plural('COM_WEBGBOOKING_N_BOOKINGS_STATUS', $n, Text::_('COM_WEBGBOOKING_STATUS_' . strtoupper(str_replace('-', '', $status)))));
                 if ($status === 'cancelled') {
@@ -211,6 +211,9 @@ class BookingController extends BaseController
         }
         if (($r['mail_ok'] ?? 0) > 0) {
             $app->enqueueMessage(Text::plural('COM_WEBGBOOKING_CANCEL_MAIL_SENT', (int) $r['mail_ok']), 'message');
+        }
+        if (($r['quiet'] ?? 0) > 0) {
+            $app->enqueueMessage(LabelHelper::text('COM_WEBGBOOKING_CANCEL_QUIET'), 'message');
         }
         if (($r['google_ok'] ?? 0) > 0) {
             $app->enqueueMessage(Text::plural('COM_WEBGBOOKING_CANCEL_GOOGLE_DELETED', (int) $r['google_ok']), 'message');

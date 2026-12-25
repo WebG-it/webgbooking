@@ -483,7 +483,7 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
         <p><?php echo $e(LabelHelper::text($status === 'awaiting_payment' ? 'COM_WEBGBOOKING_BK_CANCEL_HELP_PAY' : 'COM_WEBGBOOKING_BK_CANCEL_HELP')); ?></p>
         <?php if (($i->payment_status ?? '') === 'paid') : ?><p class="alert alert-warning"><?php echo $e(str_replace('{amount}', $amount, Text::_('COM_WEBGBOOKING_BK_CANCEL_PAID'))); ?></p><?php endif; ?>
         <?php echo $hidden('cancel'); ?>
-        <footer><button type="submit" class="btn btn-danger"><?php echo $t('CANCEL'); ?></button> <button type="button" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('KEEP'); ?></button></footer>
+        <footer><?php if ($status === 'awaiting_payment') : ?><button type="submit" class="btn btn-danger"><?php echo $t('CANCEL'); ?></button><?php else : ?><button type="submit" class="btn btn-danger" name="tell" value="1"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_CANCEL_TELL')); ?></button> <button type="submit" class="btn btn-outline-danger" name="tell" value="0"><?php echo $t('CANCEL_QUIET'); ?></button><?php endif; ?> <button type="button" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('KEEP'); ?></button></footer>
     </form>
 </dialog>
 <?php endif; ?>
