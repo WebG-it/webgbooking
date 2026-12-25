@@ -34,6 +34,8 @@ Seconda tappa del piano Studio e Clinica. **Per chi ha la 0.37.0 e un solo calen
 25. **Esporta in alto.** L'esportazione e' un menu nella barra della pagina Prenotazioni (prenotazioni, clienti, operatori in Excel, CSV, ODS).
 26. **Il menu a sinistra** resta aperto sulla voce giusta in ogni schermata, scheda e modulo compresi (prima si accendeva il Pannello di controllo).
 27. **Lingua del pannello.** Dopo aver annullato, confermato o spostato una prenotazione, i messaggi restano nella lingua di chi lavora anche se il sito ne usa un'altra.
+28. **Finestre che si chiudono con un clic fuori.** Sposta, Modifica dati e Annulla, nella scheda della prenotazione: quello che si era scritto si ritrova riaprendole.
+29. **Niente barra vuota.** Le schermate dei pacchetti senza pulsanti in alto non hanno piu' la riga vuota di Joomla; `Export::menu()` da' l'esportazione come una sola icona a chi ha una barra propria.
 
 ## 0.37.0, 16-12-2026 (pacchetto, componente e plugin): fondamenta per gli studi con piu' operatori
 

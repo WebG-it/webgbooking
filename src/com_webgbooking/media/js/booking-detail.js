@@ -106,6 +106,15 @@
       if (o) { var d = document.getElementById(o.dataset.wgbDialog); d.showModal(); if (d === move) { ready(); } }
       if (c) { c.closest('dialog').close(); }
     });
+    // a click beside the window closes it: what was typed stays there, and is found again on opening it
+    document.querySelectorAll('.wgb-bk-dialog').forEach(function (d) {
+      var beside = function (e) {
+        var b = d.getBoundingClientRect();
+        return e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom);
+      }, pressed = false;
+      d.addEventListener('mousedown', function (e) { pressed = !e.button && beside(e); });
+      d.addEventListener('click', function (e) { if (pressed && beside(e)) { d.close(); } pressed = false; });
+    });
     // what was typed and not saved is not lost by leaving the page, nor by pressing the button of another form
     document.querySelectorAll('[data-wgb-guard]').forEach(function (f) {
       var b = f.querySelector('[data-wgb-when-changed]');

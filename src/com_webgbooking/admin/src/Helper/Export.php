@@ -11,6 +11,7 @@ namespace WebG\Component\Webgbooking\Administrator\Helper;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use Joomla\CMS\Session\Session;
@@ -34,28 +35,60 @@ final class Export
         'ods'  => 'application/vnd.oasis.opendocument.spreadsheet',
     ];
 
+    private const NAMES = ['xlsx' => 'Excel', 'csv' => 'CSV', 'ods' => 'ODS'];
+
     private const BOOKING = ['ID', 'CREATED', 'DATE', 'TIME', 'NAME', 'EMAIL', 'PHONE', 'GUEST', 'NOTES', 'STATUS', 'MEETING', 'CUSTOM', 'LOCATION', 'DURATION', 'EVENT', 'PAYMENT', 'AMOUNT', 'CURRENCY', 'STRIPE_SESSION', 'STRIPE_INTENT'];
 
     /** One "Export" menu in the toolbar, at the top of the screen, the same wherever there is something to take away. Operators only where there is more than one. */
     public static function toolbar(array $what): void
     {
-        $db = Factory::getContainer()->get(DatabaseInterface::class);
-        if (\in_array('operators', $what, true) && \count(self::table($db, '#__webgbooking_operators')) < 2) {
-            $what = array_values(array_diff($what, ['operators']));
-        }
+        $what = self::there($what);
         if (!$what) {
             return;
         }
         $menu = Factory::getApplication()->getDocument()->getToolbar()->dropdownButton('wgb-export', 'COM_WEBGBOOKING_EXPORT')
             ->toggleSplit(false)->icon('icon-download')->buttonClass('btn btn-action')->listCheck(false)->getChildToolbar();
         foreach ($what as $w) {
-            foreach (['xlsx' => 'Excel', 'csv' => 'CSV', 'ods' => 'ODS'] as $as => $name) {
+            foreach (self::NAMES as $as => $name) {
                 // the words of the sector may be typed by the site, and the toolbar prints a text as it is
                 $menu->linkButton('wgb-export-' . $w . '-' . $as, self::esc(LabelHelper::text('COM_WEBGBOOKING_EXPORT_' . strtoupper($w))) . ' (' . $name . ')')
-                    ->url(Route::_('index.php?option=com_webgbooking&task=export&what=' . $w . '&as=' . $as . '&' . Session::getFormToken() . '=1', false))
+                    ->url(self::link($w, $as))
                     ->icon('icon-file-alt')->attributes(['title' => Text::_('COM_WEBGBOOKING_EXPORT_AS_' . strtoupper($as))]);
             }
         }
+    }
+
+    /** The same menu as one icon, for a screen that has a bar of its own and no other button in the toolbar. Its name appears on the mouse, the formats on the click. */
+    public static function menu(array $what): string
+    {
+        $what = self::there($what);
+        if (!$what) {
+            return '';
+        }
+        HTMLHelper::_('bootstrap.dropdown', '.dropdown-toggle');
+        $name = self::esc(Text::_('COM_WEBGBOOKING_EXPORT'));
+        $h    = '<div class="dropdown wgb-export"><button type="button" class="btn btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false" title="' . $name . '">'
+            . '<span class="icon-download" aria-hidden="true"></span><span class="visually-hidden">' . $name . '</span></button><ul class="dropdown-menu dropdown-menu-end">';
+        foreach ($what as $i => $w) {
+            $h .= ($i ? '<li><hr class="dropdown-divider"></li>' : '') . '<li><h6 class="dropdown-header">' . self::esc(LabelHelper::text('COM_WEBGBOOKING_EXPORT_' . strtoupper($w))) . '</h6></li>';
+            foreach (self::NAMES as $as => $type) {
+                $h .= '<li><a class="dropdown-item" href="' . self::esc(self::link($w, $as)) . '" title="' . self::esc(Text::_('COM_WEBGBOOKING_EXPORT_AS_' . strtoupper($as))) . '">' . $type . '</a></li>';
+            }
+        }
+
+        return $h . '</ul></div>';
+    }
+
+    /** What there is to take away among what was asked: the operators only where there is more than one. */
+    private static function there(array $what): array
+    {
+        return \in_array('operators', $what, true) && \count(self::table(Factory::getContainer()->get(DatabaseInterface::class), '#__webgbooking_operators')) < 2
+            ? array_values(array_diff($what, ['operators'])) : $what;
+    }
+
+    private static function link(string $what, string $as): string
+    {
+        return Route::_('index.php?option=com_webgbooking&task=export&what=' . $what . '&as=' . $as . '&' . Session::getFormToken() . '=1', false);
     }
 
     /** @return list<list<string>> the titles of the columns, then the rows */

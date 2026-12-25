@@ -60,6 +60,10 @@ class PackController extends BaseController
         ToolbarHelper::title(htmlspecialchars($title !== '' ? Text::_($title) : Text::_('COM_WEBGBOOKING'), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'), 'users');
         echo AdminMenu::render();
         echo $event->getOutput();
+        // no button = no empty bar at the top
+        if (!$this->app->getDocument()->getToolbar()->getItems()) {
+            $this->app->getDocument()->getWebAssetManager()->addInlineStyle('.toggler-toolbar { display: none; } #subhead-container { position: static; height: 1rem; min-height: 0; margin: 0 !important; padding: 0; border: 0; background: none; box-shadow: none; }');
+        }
 
         return $this;
     }
