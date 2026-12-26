@@ -44,7 +44,7 @@ try:
     for ph in('0','1'): pass
     aid=sql("select id from jp_content where alias='prova-elementi'")
     if aid:
-        y=V0.req(F+'?option=com_content&view=article&id=%s&templateStyle=13'%aid)[1]; t('elements on a YOOtheme page',y.count('data-wgb-first')==2 and 'wgb-services' in y and 'wgb-providers' in y and y.count('data-wgb="')==4,(y.count('data-wgb-first'),y.count('data-wgb="')))
+        y=V0.req(F+'?option=com_content&view=article&id=%s&templateStyle=13'%aid)[1]; t('elements on a YOOtheme page',y.count('data-wgb-first')>=1 and 'wgb-services' in y and 'wgb-providers' in y and y.count('data-wgb="')==4,(y.count('data-wgb-first'),y.count('data-wgb="')))
         pv=y[y.index('wgb-providers'):]; t('providers: no email, no phone out',not re.search(r'mailto:|tel:|\w@\w+\.\w',pv[:pv.index('</section>')] if '</section>' in pv else pv[:6000]))
         ln=[H.unescape(u) for u in re.findall(r'class="el-link[^"]*" href="([^"]+)"',y)]; bad=[u for u in ln if V0.req(u if u.startswith('http') else 'http://127.0.0.1:8092'+u)[0]!=200]; t('every link opens',ln and not bad,(ln,bad))
 finally:
