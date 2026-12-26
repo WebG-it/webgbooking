@@ -67,7 +67,7 @@ abstract class ApiBase extends BaseController
 
     protected function filter(string $name): string
     {
-        $f = $this->input->get('filter', [], 'array');
+        $f = $this->app->getInput()->get('filter', [], 'array');
         $v = $f[$name] ?? '';
 
         return \is_scalar($v) ? trim((string) $v) : '';
@@ -87,7 +87,7 @@ abstract class ApiBase extends BaseController
     /** What was sent in the body: a plain JSON object, or the "attributes" of a JSON:API one. null = not an object. */
     protected function body(): ?array
     {
-        $b = json_decode((string) $this->input->json->getRaw(), true);
+        $b = json_decode((string) $this->app->getInput()->json->getRaw(), true);
         if (\is_array($b) && \is_array($b['data']['attributes'] ?? null)) {
             $b = $b['data']['attributes'];
         }

@@ -59,7 +59,7 @@ class BookingsController extends ApiBase
         if ($only !== null) {
             $q->where($only);
         }
-        $page   = $this->input->get('page', [], 'array');
+        $page   = $this->app->getInput()->get('page', [], 'array');
         $limit  = max(1, min(self::MAX, (int) ($page['limit'] ?? 50)));
         $offset = max(0, (int) ($page['offset'] ?? 0));
         $total  = (int) $db->setQuery((clone $q)->select('COUNT(*)'))->loadResult();
@@ -70,7 +70,7 @@ class BookingsController extends ApiBase
     public function displayItem(): void
     {
         $this->viewScope();
-        $row = $this->model()->getItem($this->input->getInt('id', 0));
+        $row = $this->model()->getItem($this->app->getInput()->getInt('id', 0));
         $row ? $this->one('bookings', $this->show($row, true)) : $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
     }
 
@@ -105,7 +105,7 @@ class BookingsController extends ApiBase
     public function edit(): void
     {
         $scope = $this->editScope();
-        $id    = $this->input->getInt('id', 0);
+        $id    = $this->app->getInput()->getInt('id', 0);
         $b     = $this->body();
         $row   = $this->model()->getItem($id);
         if (!$row) {
@@ -121,6 +121,11 @@ class BookingsController extends ApiBase
         $note  = \is_array($b) && \array_key_exists('internal_notes', $b);
         if ((int) $move + (int) $state + (int) $note !== 1) {
             $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_ONE'));
+
+            return;
+        }
+        if (isset($b['notify']) && !\is_bool($b['notify'])) {
+            $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_NOTIFY')); // "false" or 0 would be read as yes when cancelling
 
             return;
         }
@@ -222,7 +227,7 @@ class BookingsController extends ApiBase
             'currency'       => (string) ($r->currency ?? ''),
             'created'        => (string) $r->created,
         ];
-        if ($this->input->getInt('personal', 1) === 0) {
+        if ($this->app->getInput()->getInt('personal', 1) === 0) {
             return $out;
         }
         $out += ['name' => (string) $r->customer_name, 'email' => (string) $r->customer_email, 'phone' => (string) $r->customer_phone];

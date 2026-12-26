@@ -69,7 +69,7 @@ class BookingController extends BaseController
     {
         $this->checkToken();
         $this->requireEdit();
-        $post = $this->input->post;
+        $post = $this->app->getInput()->post;
         $id   = $post->getInt('id', 0);
         $in   = array_filter((array) $post->get('booking', [], 'raw'), 'is_string');
         $r    = $this->getModel('Booking')->ask('adminEditBooking', static fn($e, $scope) => $e->adminEditBooking($id, $in, $scope, $post->getAlnum('mark', ''), $post->getInt('resend', 0) === 1));
@@ -86,7 +86,7 @@ class BookingController extends BaseController
     {
         $this->checkToken();
         $this->requireEdit();
-        $post   = $this->input->post;
+        $post   = $this->app->getInput()->post;
         $id     = $post->getInt('id', 0);
         $notify = $post->getInt('notify', 0) === 1;
         $r      = $this->getModel('Booking')->ask('adminRescheduleBooking', static fn($e, $scope) => $e->adminRescheduleBooking($id, $post->getString('date', ''), $post->getString('time', ''), $notify, $scope, $post->getInt('operator', 0)));
@@ -98,7 +98,7 @@ class BookingController extends BaseController
     {
         $this->checkToken();
         $this->requireEdit();
-        $post = $this->input->post;
+        $post = $this->app->getInput()->post;
         $r    = $this->getModel('Booking')->ask('adminMoveSlots', static fn($e, $scope) => $e->adminMoveSlots($post->getInt('id', 0), $post->getString('from', ''), $post->getInt('days', 7), $scope, $post->getInt('operator', 0)));
         $ok   = ($r['status'] ?? '') === 'ok';
         $this->json($ok ? ['ok' => true, 'days' => (object) $r['days']] : ['ok' => false, 'message' => ($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_BK_ERR')]);
@@ -113,7 +113,7 @@ class BookingController extends BaseController
         $out   = [];
         if (StaffScope::any($scope)) {
             $limit = StaffScope::condition($scope, $db->quoteName('operator_id'), $db->quoteName('location_id'));
-            foreach (People::search($db, $limit, mb_substr($this->input->post->getString('q', ''), 0, 100), ['id', 'booking_date', 'booking_time', 'customer_name', 'customer_email', 'customer_phone'], 6, true) as $p) {
+            foreach (People::search($db, $limit, mb_substr($this->app->getInput()->post->getString('q', ''), 0, 100), ['id', 'booking_date', 'booking_time', 'customer_name', 'customer_email', 'customer_phone'], 6, true) as $p) {
                 $r     = $p['rows'][0];
                 $out[] = [
                     'name' => (string) $r->customer_name, 'email' => (string) $r->customer_email, 'phone' => (string) $r->customer_phone, 'near' => $p['near'], 'born' => People::bornOf($db, $p['rows']),
@@ -179,7 +179,7 @@ class BookingController extends BaseController
 
         try {
             $model = $this->getModel('Booking');
-            $n     = $ids ? $model->setStatus($ids, $status, $this->input->post->getInt('tell', 1) === 1) : 0;
+            $n     = $ids ? $model->setStatus($ids, $status, $this->app->getInput()->post->getInt('tell', 1) === 1) : 0;
             if ($n > 0) {
                 $this->setMessage(Text::plural('COM_WEBGBOOKING_N_BOOKINGS_STATUS', $n, Text::_('COM_WEBGBOOKING_STATUS_' . strtoupper(str_replace('-', '', $status)))));
                 if ($status === 'cancelled') {
@@ -195,7 +195,7 @@ class BookingController extends BaseController
         }
 
         // from the page of the booking the user stays there
-        $stay = \count($ids) === 1 && $this->input->getInt('stay', 0) === 1;
+        $stay = \count($ids) === 1 && $this->app->getInput()->getInt('stay', 0) === 1;
         $this->setRedirect(Route::_('index.php?option=com_webgbooking&view=' . ($stay ? 'booking&id=' . $ids[0] : 'bookings'), false));
     }
 

@@ -470,14 +470,13 @@ for t_ in tk:
 ro.post(BASE + '/administrator/index.php', dd)
 sid_keep = sql("SELECT id FROM %s WHERE slug='costoso'" % TBL)
 lst = ro.get(BASE + '/administrator/index.php?option=com_webgbooking&view=eventtypes')
-check('X1 an administrator without the rights sees the list (core.manage) but no New / Delete buttons', 'Costoso' in lst and 'eventtype.add' not in lst and 'eventtypes.delete' not in lst and 'eventtype.edit' not in lst, re.findall(r'task=([a-z.]+)', lst)[:6])
+check('X1 an administrator who may only manage (no right to change anything) does not open the event types: refused, nothing of them in the page', 'Costoso' not in lst and 'eventtype.add' not in lst and 'eventtypes.delete' not in lst and 'eventtype.edit' not in lst, re.findall(r'task=([a-z.]+)', lst)[:6])
 out = ro.get(BASE + '/administrator/index.php?option=com_webgbooking&task=eventtype.add')
 check('X2 ... and cannot open the new-event form', 'jform[title]' not in out)
 out = ro.get(BASE + '/administrator/index.php?option=com_webgbooking&task=eventtype.edit&id=%s' % sid_keep)
 check('X3 ... nor the edit form', 'jform[title]' not in out)
-p = FormParser()
-p.feed(lst)
-tokpair_ro = [(k, v) for k, v in p.pairs if re.fullmatch(r'[0-9a-f]{32}', k)]
+tokpair_ro = [(k, '1') for k in re.findall(r'"csrf\.token":"([0-9a-f]{32})"', ro.get(BASE + '/administrator/index.php?option=com_webgbooking&view=bookings'))[:1]]
+check('X3b (he has a valid token of his own session, so what follows is refused for the rights, not for the token)', len(tokpair_ro) == 1)
 post_pairs(ro, BASE + '/administrator/index.php?option=com_webgbooking&view=eventtypes', [('cid[]', sid_keep), ('boxchecked', '1'), ('task', 'eventtypes.delete')] + tokpair_ro)
 post_pairs(ro, BASE + '/administrator/index.php?option=com_webgbooking&view=eventtypes', [('cid[]', sid_keep), ('boxchecked', '1'), ('task', 'eventtypes.unpublish')] + tokpair_ro)
 post_pairs(ro, BASE + '/administrator/index.php?option=com_webgbooking&layout=edit&id=%s' % sid_keep, [('jform[title]', 'Hackerato'), ('jform[slug]', 'costoso'), ('jform[id]', sid_keep), ('task', 'eventtype.save')] + tokpair_ro)
