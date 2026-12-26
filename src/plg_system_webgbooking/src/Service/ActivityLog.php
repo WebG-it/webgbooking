@@ -162,7 +162,8 @@ final class ActivityLog
             try {
                 self::send($user, 'COM_WEBGBOOKING_LOG_' . $action . '_' . $actor, self::CONTEXT, $msg);
             } finally {
-                if ((int) $user->id === 0) {
+                // a decision from the email has no name: the address stays, if the log keeps them, to tell who had the link
+                if ((int) $user->id === 0 && $actor !== 'MAIL') {
                     self::dropAddress((int) $row->id);
                 }
             }
@@ -184,6 +185,7 @@ final class ActivityLog
             ->where($db->quoteName('extension') . ' = :ext')
             ->where($db->quoteName('item_id') . ' = :id')
             ->where($db->quoteName('user_id') . ' = 0')
+            ->where($db->quoteName('message_language_key') . ' NOT LIKE ' . $db->quote('%_MAIL'))
             ->bind(':none', $none)
             ->bind(':ext', $context)
             ->bind(':id', $id, ParameterType::INTEGER);

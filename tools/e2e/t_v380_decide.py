@@ -20,7 +20,7 @@ def t(name,c,x=''):
 par=json.loads(sql("select params from jp_extensions where element='com_webgbooking'") or '{}')
 def store(p): sql("update jp_extensions set params='%s' where element='com_webgbooking'"%json.dumps(p).replace('\\','\\\\').replace("'","\\'"))
 def opt(**k): store({**par,'limit_ip_hour':500,'notify_email':'staff@example.invalid','work_days':['0','1','2','3','4','5','6'],'window_days':'30',**k})
-sql("delete from jp_webgbooking_bookings"); sql("delete from jp_webgbooking_kv where k='staff_root' or k like 'decided:%'"); sql("delete from jp_webgbooking_eventtypes where slug like 'dec-%'")
+sql("delete from jp_webgbooking_bookings"); sql("delete from jp_webgbooking_kv where k in ('staff_root','decide_since') or k like 'decided:%'"); sql("delete from jp_webgbooking_eventtypes where slug like 'dec-%'")
 for s,m in(('dec-man',1),('dec-auto',0)): sql("insert into jp_webgbooking_eventtypes (slug,title,state,listed,duration,location,confirm_manual,created,modified) values ('%s','Prova %s',1,1,'30','phone',%d,now(),now())"%(s,s,m))
 seq=[0]
 def mails(since):
@@ -58,7 +58,7 @@ try:
     # who manages the bookings opens the administration: the site knows its address
     o=op(); AD=B+'administrator/index.php'; tk=re.search(r'name="([0-9a-f]{32})" value="1"',req(o,AD)[1])[1]
     req(o,AD,{'username':os.environ['WGB_ADMIN'],'passwd':os.environ['WGB_ADMIN_PASS'],'option':'com_login','task':'login','return':base64.b64encode(b'index.php').decode(),tk:'1'})
-    req(o,AD+'?option=com_webgbooking&view=bookings'); r=sql("select v from jp_webgbooking_kv where k='staff_root'"); t('address remembered',r==B,r)
+    adm=o; req(adm,AD+'?option=com_webgbooking&view=bookings'); r=sql("select v from jp_webgbooking_kv where k='staff_root'"); t('address remembered',r==B,r)
     t('the setting is in the options','jform[mail_decide]' in req(o,AD+'?option=com_config&view=component&component=com_webgbooking')[1])
 
     i,u,st,cu,w=book(); t('link in the email of the staff',u.startswith(B) and key(u).startswith(i+'.'),u)
@@ -103,12 +103,29 @@ try:
         sql("delete from jp_webgbooking_emailtexts where email_key='staff_new'"); sql("insert into jp_webgbooking_emailtexts (email_key,lang,data) values ('staff_new','en-GB','%s')"%json.dumps({'text':tx}))
         i,u,st,*_=book(); t('own text '+nm+': the link is there',u.startswith(B) and 'Testo mio' in st[0][2] and '{decide' not in st[0][2],u)
     sql("delete from jp_webgbooking_emailtexts where email_key='staff_new'")
+    # off and on again, with the administrator's page after each saving: the links sent before stay dead
+    i,u,*_=book(); opt(mail_decide=0); req(adm,AD+'?option=com_webgbooking&view=bookings'); opt(mail_decide=1); time.sleep(1.1); req(adm,AD+'?option=com_webgbooking&view=bookings'); t('option off and on: old links dead',GONE in post(key(u),'confirm') and q(i,'status')=='pending')
+    # decided from the panel, then back on hold: the link of the first email stays dead
+    i,u,*_=book(); h=req(adm,AD+'?option=com_webgbooking&view=bookings')[1]; k3=re.search(r'name="([0-9a-f]{32})" value="1"',h)[1]
+    for task in('confirm','setpending'): req(adm,AD+'?option=com_webgbooking&view=bookings',{'task':'booking.'+task,'cid[]':i,'boxchecked':'1',k3:'1'})
+    t('panel: confirmed and back on hold',q(i,'status')=='pending' and sql("select count(*) from jp_action_logs where extension='com_webgbooking.booking' and item_id="+i)>='2'); t('panel: the old link stays dead',GONE in post(key(u),'decline') and q(i,'status')=='pending')
+    # the customer moves the request: new email with a new link, the old one is dead even back on the same hour
+    i,u,st,cu,w=book(); d0,h0=q(i,'booking_date'),q(i,'booking_time')[:5]; t0=time.time_ns(); o=op(); r=''
+    for hh in('10:00','11:00','15:00'):
+        r=req(o,A+'&format=json&action=reschedule',{'action':'reschedule','token':q(i,'manage_token'),'date':d0,'time':hh})[1]
+        if q(i,'booking_time')[:5]==hh: break
+    time.sleep(.6); m=[y for y in mails(t0) if 'staff@' in y[0]]; l=re.search(r'(https?://[^\s"<>]+?action=decide&key=[\w.-]+)',m[0][2] if m else ''); t('moved by the customer: a new link',bool(l),(r[:200],[y[:2] for y in m]))
+    sql("update jp_webgbooking_bookings set booking_date='%s',booking_time='%s' where id=%s"%(d0,h0,i)); t('moved and back on the same hour: the first link is dead',GONE in post(key(u),'confirm')); sql("update jp_webgbooking_bookings set booking_time='%s' where id=%s"%(hh,i)); t('the new link decides','Appointment confirmed' in post(key(l[1]) if l else '','confirm') and q(i,'status')=='confirmed')
+    # emails to the customer off: the page says so and confirming sends nothing
+    i,u,st,cu,w=book(); sql("update jp_webgbooking_bookings set cust_cfg='{\"on\":false}' where id="+i); g=req(op(),u)[1]; t0=time.time_ns(); x=post(key(u),'confirm'); time.sleep(.5); t('customer emails off: said and done','are off for this service' in g and 'NOT sent' not in x and not [y for y in mails(t0) if w in y[0]],x[-300:])
+    # a forged Host on the decision itself: the emails that follow keep the address of the site
+    i,u,st,cu,w=book(); t0=time.time_ns(); req(op(),PO,{'key':key(u),'do':'confirm'},h={'Host':'evil.example'}); time.sleep(.5); m=[y for y in mails(t0) if w in y[0]]; t('forged Host on the decision: not in the emails',m and 'evil.example' not in m[0][2],re.findall(r'https?://evil[^\s"<>]+',m[0][2] if m else '')[:3])
     i,u,*_=book(); sql("update jp_webgbooking_bookings set booking_time='23:30' where id="+i); t('moved: the old link is dead',GONE in post(key(u),'confirm') and q(i,'status')=='pending')
     i,u,*_=book(); sql("update jp_webgbooking_bookings set status='cancelled' where id="+i); t('cancelled by the customer: dead',GONE in post(key(u),'confirm') and q(i,'status')=='cancelled')
     # time: links signed as the site does, for other moments
     sec=os.environ['WGB_SITE_KEY']
     def mint(i,at):
-        w=json.dumps(['decide',int(i),at,q(i,'booking_date'),q(i,'booking_time')[:5],q(i,'manage_token')],separators=(',',':')); kk=hmac.new(sec.encode(),b'webgbooking/staff-decide/v1',hashlib.sha256).digest()
+        w=json.dumps(['decide',int(i),at,int(q(i,'seq') or 0),q(i,'booking_date'),q(i,'booking_time')[:5],q(i,'manage_token')],separators=(',',':')); kk=hmac.new(sec.encode(),b'webgbooking/staff-decide/v1',hashlib.sha256).digest()
         return '%s.%d.%s'%(i,at,base64.urlsafe_b64encode(hmac.new(kk,w.encode(),hashlib.sha256).digest()).decode().rstrip('='))
     i,u,*_=book(); at=int(key(u).split('.')[1]); t('the test signs like the site',mint(i,at)==key(u)); now=int(time.time())
     t('older than 7 days: dead',GONE in post(mint(i,now-7*86400-5),'confirm') and q(i,'status')=='pending'); t('from the future: dead',GONE in post(mint(i,now+3600),'confirm') and q(i,'status')=='pending')

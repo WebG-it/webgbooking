@@ -4362,6 +4362,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     private function siteRoot(): string
     {
+        // who decides from the email is not signed in: the emails that follow do not take the address from that request
+        if ($this->deciding && ($root = $this->trustedRoot()) !== '') {
+            return $root;
+        }
         try {
             return Uri::root();
         } catch (\Throwable $e) {
@@ -7279,6 +7283,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $rows = $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->whereIn($db->quoteName('id'), $ids))->loadObjectList();
             foreach ($rows as $r) {
                 if ((string) $previous[(int) $r->id] !== (string) $r->status) {
+                    if ((string) $r->status === 'pending') {
+                        $this->closeLinks((int) $r->id);
+                    }
                     Events::afterStatusChange($r, (string) $previous[(int) $r->id], 'staff');
                 }
             }
