@@ -459,12 +459,12 @@ out = post_pairs(adm, BASE + '/administrator/index.php?option=com_webgbooking&vi
 check('A10d delete with the token: gone, and its link is gone with it; bookings are not touched', sql('SELECT COUNT(*) FROM %s WHERE id=%d' % (TBL, new_id)) == '0' and not ours(direct('/prenota/chiamata-di-prova')[2]))
 
 # ACL: an administrator whose create / edit / delete / state rights are denied on the component can look, not change
-sh(['docker', 'exec', J, 'php', 'cli/joomla.php', 'user:add', '--username=mgrro', '--name=Manager RO', '--password=Mgr-ro-test-pass-123!', '--email=mgrro@example.invalid', '--usergroup=Administrator'])
+sh(['docker', 'exec', J, 'php', 'cli/joomla.php', 'user:add', '--username=mgrro', '--name=Manager RO', '--password=Mgr-' + os.environ['WGB_E2E_ADMIN_PASS'], '--email=mgrro@example.invalid', '--usergroup=Administrator'])
 sql("UPDATE joom_assets SET rules='{\"core.create\":{\"7\":0},\"core.edit\":{\"7\":0},\"core.edit.state\":{\"7\":0},\"core.delete\":{\"7\":0}}' WHERE name='com_webgbooking'")
 ro = Sess()
 hh = ro.get(BASE + '/administrator/index.php')
 tk = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', hh)
-dd = {'username': 'mgrro', 'passwd': 'Mgr-ro-test-pass-123!', 'option': 'com_login', 'task': 'login', 'return': base64.b64encode(b'index.php').decode()}
+dd = {'username': 'mgrro', 'passwd': 'Mgr-' + os.environ['WGB_E2E_ADMIN_PASS'], 'option': 'com_login', 'task': 'login', 'return': base64.b64encode(b'index.php').decode()}
 for t_ in tk:
     dd[t_] = '1'
 ro.post(BASE + '/administrator/index.php', dd)

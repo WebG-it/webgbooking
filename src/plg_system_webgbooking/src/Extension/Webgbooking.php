@@ -7010,7 +7010,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * "Confirm and tell the customer" (admin, manual-confirmation flow): pending -> confirmed, the confirmation email
      * (with the .ics) goes to the customer and the webhook hears booking.confirmed. Idempotent: a second click does nothing.
      * $seen: only if the booking is still on the day and hour of this row.
-     * Returns ['status' => ok|already|missing|error, 'mail' => bool, or 'off' (the service does not write), or 'none' (who booked has no email)].
+     * Returns ['status' => ok|already|missing|limit|changed|error, 'mail' => bool, or 'off' (the service does not write), or 'none' (who booked has no email)].
      */
     public function adminConfirmBooking(int $id, ?object $seen = null): array
     {
@@ -7021,6 +7021,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (!$row) {
                 return ['status' => 'missing', 'mail' => false];
             }
+            // back to pending and confirmed again is one more way to send the same email: it counts with the ones sent again (the link of an email decides only once)
+            $cc     = json_decode((string) ($row->cust_cfg ?? ''), true);
+            $cc     = \is_array($cc) ? $cc : [];
+            $counts = $seen === null && $row->status === 'pending' && self::hasMail($row) && (!isset($cc['on']) || (bool) $cc['on']);
+            $before = (string) ($row->resends ?? '');
+            if ($counts && ($refused = $this->claimResend($db, $row, 'CONFIRM_LIMIT')) !== null) {
+                return $refused + ['mail' => false];
+            }
             $db->setQuery(
                 $db->getQuery(true)->update($db->quoteName('#__webgbooking_bookings'))
                     ->set($db->quoteName('status') . ' = ' . $db->quote('confirmed'))
@@ -7029,17 +7037,22 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     ->where($seen ? $this->stillAsSeen($seen) : $db->quoteName('status') . ' = ' . $db->quote('pending'))
             )->execute();
             if ((int) $db->getAffectedRows() !== 1) {
+                if ($counts) {
+                    $this->releaseResend($db, $row, $before);
+                }
+
                 return ['status' => 'already', 'mail' => false];
             }
             $row->status = 'confirmed';
             $this->useSiteLanguage();
             // The element's own customer-email settings, kept on the booking at creation: off stays off, its subject/body apply.
-            $cc = json_decode((string) ($row->cust_cfg ?? ''), true);
-            $cc = \is_array($cc) ? $cc : [];
             $row->_custOn         = !isset($cc['on']) || (bool) $cc['on'];
             $row->emailSubjectTpl = (string) ($cc['subject'] ?? '');
             $row->emailBodyTpl    = (string) ($cc['body'] ?? '');
             $mail = !self::hasMail($row) ? 'none' : ($row->_custOn ? $this->notify($row, false, 'customer') : 'off');
+            if ($counts && $mail !== true) {
+                $this->releaseResend($db, $row, $before);
+            }
             $this->sendStaffTrace($row, 'confirmed_admin');
             $this->fireHook($row, 'booking.confirmed', ['confirmed_by' => 'staff']);
             $this->sheetSync((int) $row->id);

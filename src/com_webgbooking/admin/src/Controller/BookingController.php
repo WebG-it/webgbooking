@@ -56,6 +56,8 @@ class BookingController extends BaseController
                 $this->setMessage(LabelHelper::text(!empty($r['mail']) ? 'COM_WEBGBOOKING_CONFIRMNOTIFY_OK' : 'COM_WEBGBOOKING_CONFIRMNOTIFY_MAILFAIL'), !empty($r['mail']) ? 'message' : 'warning');
             } elseif (($r['status'] ?? '') === 'already' || ($r['status'] ?? '') === 'missing') {
                 $this->setMessage(Text::_('COM_WEBGBOOKING_CONFIRMNOTIFY_ALREADY'), 'warning');
+            } elseif (($r['message'] ?? '') !== '') {
+                $this->setMessage($r['message'], 'error');
             } else {
                 $this->setMessage(Text::_('COM_WEBGBOOKING_CONFIRMNOTIFY_ERROR'), 'error');
             }

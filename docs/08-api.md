@@ -28,7 +28,7 @@ Come per il pannello serve anche "Accesso all'interfaccia di amministrazione" di
 
 - spostare: `date`, `time`, `operator`. Vale la regola della pagina pubblica: se l'orario non e' libero la risposta e' 409;
 - cambiare stato: `status` fra `pending`, `confirmed`, `completed`, `no-show`, `cancelled`;
-- correggere: `name`, `email`, `phone`, `guest_email`, `notes`, `internal_notes`, e `resend: true` per mandare di nuovo la conferma (al massimo tre volte in 24 ore per prenotazione, poi 429 e non si salva niente).
+- correggere: `name`, `email`, `phone`, `guest_email`, `notes`, `internal_notes`, e `resend: true` per mandare di nuovo la conferma (al massimo tre invii in 24 ore per prenotazione, contando anche `status: confirmed` con `notify: true`; poi 429 e non si salva niente).
 
 `notify: true` avvisa il cliente; vale solo `true` o `false`, ogni altro valore (`"false"`, `0`) da' 400. **`cancelled` avvisa il cliente**, come nel pannello, salvo `notify: false`: allora non parte niente (nemmeno da Google Calendar) e il registro delle azioni riporta la scelta. Dopo un annullo `meta.refund` e' vero se c'e' un pagamento da restituire a mano. Con `personal=0` nome, email, telefono e note non vengono mandati. Non c'e' nessuna eliminazione di prenotazioni.
 

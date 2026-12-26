@@ -246,9 +246,17 @@ class BookingsController extends ApiBase
                 }
                 $this->engine();
                 $model = $this->model();
-                $done  = $new === 'confirmed' && $notify && $row->status === 'pending'
-                    ? ($model->confirmAndNotify($id)['status'] ?? '') === 'ok'
-                    : $model->setStatus([$id], $new, ($b['notify'] ?? true) !== false) > 0;
+                if ($new === 'confirmed' && $notify && $row->status === 'pending') {
+                    $r = $model->confirmAndNotify($id);
+                    if (($r['status'] ?? '') === 'limit') {
+                        $this->refuse($r);
+
+                        return;
+                    }
+                    $done = ($r['status'] ?? '') === 'ok';
+                } else {
+                    $done = $model->setStatus([$id], $new, ($b['notify'] ?? true) !== false) > 0;
+                }
                 if (!$done) {
                     $this->fail(409, Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
 
@@ -291,7 +299,7 @@ class BookingsController extends ApiBase
     /** What the engine answered, as a status of HTTP. */
     private function refuse(array $r): void
     {
-        $status = ['invalid' => 400, 'forbidden' => 403, 'missing' => 404, 'taken' => 409, 'limit' => 429][$r['status'] ?? ''] ?? 503;
+        $status = ['invalid' => 400, 'forbidden' => 403, 'missing' => 404, 'taken' => 409, 'changed' => 409, 'limit' => 429][$r['status'] ?? ''] ?? 503;
         $this->fail($status, (string) ($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
     }
 

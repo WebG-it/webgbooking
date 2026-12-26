@@ -32,6 +32,7 @@ try:
     h=mk(email='mario@',phone='+39 333 1112223'); t('email badly written: refused',newest()==n0 and 'almeno un recapito' not in said(h))
     ck=lambda h:'checked' in re.search(r'<input[^>]*name="notify"[^>]*>',h.split('wgb-ag-form')[1])[0]
     h=mk(); y=ck(h); h=mg.req(ORD('agenda'),{'action':'booking.create','service':svc,'operator':2,'date':day,'time':hr,'name':NM,'email':'x@','phone':'',mg.t:'1'})[1]; t('do not tell: kept after a refusal',y and not ck(h))
+    h=mk(phone='12'); t('no email and a refusal: the choice to write is not lost',ck(h) or 'disabled' in re.search(r'<input[^>]*name="notify"[^>]*>',h.split('wgb-ag-form')[1])[0]); h=mg.req(ORD('agenda'),{'action':'booking.create','service':svc,'operator':2,'date':day,'time':hr,'name':NM,'email':'','phone':'12',mg.t:'1'})[1]; t('the same without the box, as the browser sends it',ck(h))
     h=mk(phone='+39 333 1112223'); i=newest(); t('booked with the phone',i>n0 and q(i,'customer_email')=='' and q(i,'status')=='confirmed' and json.loads(q(i,'cust_cfg'))['on'] is False,said(h)[:300])
     t('no longer free',hr not in slots(mg,service=svc,operator=2)['days'].get(day,[]))
     h=pan(mg,i) if 'pan' in globals() else mg.req(V('agenda','&layout=booking&id=%d'%i))[1]

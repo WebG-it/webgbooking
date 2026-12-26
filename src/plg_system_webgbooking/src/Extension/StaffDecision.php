@@ -144,11 +144,11 @@ trait StaffDecision
             . '<button type="submit" name="do" value="' . $do . '" class="btn ' . $class . '">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_DECIDE_' . $label)) . '</button></form>';
         $this->htmlPage(
             Text::_($P . 'TITLE'),
-            '<h1>' . $e(Text::_($P . 'TITLE')) . '</h1><p class="muted">' . $e(Text::_($P . ($tell ? 'INTRO' : 'INTRO_QUIET'))) . '</p><table>'
+            '<h1>' . $e(Text::_($P . 'TITLE')) . '</h1><p class="muted">' . $e(Text::_($P . (!self::hasMail($row) ? 'INTRO_NOMAIL' : ($tell ? 'INTRO' : 'INTRO_QUIET')))) . '</p><table>'
             . $line('FIELD_NAME', (string) $row->customer_name) . $line('DECIDE_SERVICE', $this->eventLabel($row))
             . $line('EMAIL_LABEL_DATE', $this->mailDay((string) $row->booking_date)) . $line('EMAIL_LABEL_TIME', substr((string) $row->booking_time, 0, 5)) . '</table>'
             . $form('confirm', 'btn-go', 'YES') . '<hr><details id="cancel"><summary class="btn btn-ghost">' . $e(Text::_($P . 'NO')) . '</summary><p><strong>'
-            . $e(Text::_($P . 'NO_SURE')) . '</strong></p>' . $form('decline', 'btn-danger', 'NO_YES') . '</details>',
+            . $e(Text::_($P . (self::hasMail($row) ? 'NO_SURE' : 'NO_SURE_NOMAIL'))) . '</strong></p>' . $form('decline', 'btn-danger', 'NO_YES') . '</details>',
             '<style>.btn-go{background:#1d6b3f;color:#fff}</style>'
         );
     }

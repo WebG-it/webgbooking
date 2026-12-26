@@ -201,12 +201,12 @@ check('T3 Cancel from the detail still cancels, and the page then reads "Booking
 check('T4 the Back button is there', 'view=bookings' in h)
 
 b17 = seed(status='pending', duration_min=60)
-sh(['docker', 'exec', J, 'php', 'cli/joomla.php', 'user:add', '--username=mgrro', '--name=Manager RO', '--password=Mgr-ro-test-pass-123!', '--email=mgrro@example.invalid', '--usergroup=Administrator'])
+sh(['docker', 'exec', J, 'php', 'cli/joomla.php', 'user:add', '--username=mgrro', '--name=Manager RO', '--password=Mgr-' + os.environ['WGB_E2E_ADMIN_PASS'], '--email=mgrro@example.invalid', '--usergroup=Administrator'])
 sql("UPDATE joom_assets SET rules='{\"core.create\":{\"7\":0},\"core.edit\":{\"7\":0},\"core.edit.state\":{\"7\":0},\"core.delete\":{\"7\":0},\"webgbooking.agenda.view\":{\"7\":1}}' WHERE name='com_webgbooking'")
 ro = Sess()
 hh = ro.get(BASE + '/administrator/index.php')
 tks = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', hh)
-dd = {'username': 'mgrro', 'passwd': 'Mgr-ro-test-pass-123!', 'option': 'com_login', 'task': 'login', 'return': base64.b64encode(b'index.php').decode()}
+dd = {'username': 'mgrro', 'passwd': 'Mgr-' + os.environ['WGB_E2E_ADMIN_PASS'], 'option': 'com_login', 'task': 'login', 'return': base64.b64encode(b'index.php').decode()}
 for t_ in tks:
     dd[t_] = '1'
 ro.post(BASE + '/administrator/index.php', dd)

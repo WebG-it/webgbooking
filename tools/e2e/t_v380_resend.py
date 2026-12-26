@@ -30,6 +30,11 @@ try:
     for bad in ('x','99999999999,99999999999,99999999999'):
         sql("update jp_webgbooking_bookings set resends='%s' where id=%d"%(bad,d)); o=out(run('%d:resend'%d)); t('column written badly: no error (%s)'%bad[:6],isinstance(o[0],dict) and o[0].get('status') in('ok','limit'),o)
     co,j=api('t_med','bookings/%d'%d,'PATCH',{'resend':True}); t('who may not change it may not send it',co in(403,404) or int(q(d,'operator_id'))==2,(co,j))
+    full='%d,%d,%d'%(time.time()-400,time.time()-300,time.time()-200); sql("update jp_webgbooking_bookings set status='pending',resends='%s' where id=%d"%(full,b)); g0=len(got)
+    x=said(mg.req(P,{'task':'booking.confirmnotify','id':b,'cid[]':b,mg.t:'1'})[1]); t('confirm and tell counts too: stopped and said','Non confermata' in x and '%1' not in x and q(b,'status')=='pending' and len(got)==g0,x[:300])
+    x=said(mg.req(P+'&task=pack.submit&pack=studio&view=agenda',{'action':'booking.outcome','id':b,'to':'confirm',mg.t:'1'})[1]); t('the same from the calendar','Non confermata' in x and q(b,'status')=='pending',x[:300])
+    co,j=api('t_mgr','bookings/%d'%b,'PATCH',{'status':'confirmed','notify':True}); t('the same from the api: 429',co==429 and q(b,'status')=='pending',(co,j))
+    co,j=api('t_mgr','bookings/%d'%b,'PATCH',{'status':'confirmed'}); t('confirmed without telling: always',co==200 and q(b,'status')=='confirmed' and len(got)==g0,(co,j))
     t('no resends in the api','resends' not in json.dumps(api('t_mgr','bookings/%d'%a)[1]))
 finally:
     sql(clean)

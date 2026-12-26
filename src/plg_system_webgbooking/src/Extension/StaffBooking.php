@@ -318,6 +318,9 @@ trait StaffBooking
             $first = max($from, (new \DateTime('now', new \DateTimeZone($this->siteTz())))->format('Y-m-d'));
             $to    = (new \DateTimeImmutable($from . ' 00:00:00', new \DateTimeZone('UTC')))->modify('+' . (max(1, min(31, $days)) - 1) . ' days')->format('Y-m-d');
             $ops   = [$operator];
+            if ($operator > 0 && !isset($this->operatorsFor((object) ['service_id' => $service])[$operator])) {
+                return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_NEW_NOT_HIS')];
+            }
             if ($operator === 0 && empty($scope['all'])) {
                 $ops = array_keys($this->operatorsFor((object) ['service_id' => $service]));
                 $ops = array_filter($ops, static fn(int $o): bool => StaffScope::allowsOperator($scope, $o) || !empty($scope['locations']));
@@ -620,7 +623,7 @@ trait StaffBooking
         return substr(hash('sha256', (string) json_encode(array_map(static fn(string $k): string => (string) ($row->$k ?? ''), array_keys(self::EDITABLE)))), 0, 16);
     }
 
-    /** How many times in 24 hours the staff may send the confirmation of one booking again. */
+    /** How many times in 24 hours the staff may send the confirmation of one booking. */
     public const RESEND_MAX = 3;
 
     /**
@@ -629,7 +632,7 @@ trait StaffBooking
      *
      * @return  array{status:string,message:string}|null  null = taken
      */
-    private function claimResend(DatabaseInterface $db, object $row): ?array
+    private function claimResend(DatabaseInterface $db, object $row, string $say = 'RESEND_LIMIT'): ?array
     {
         if (!property_exists($row, 'resends')) {
             return null;   // the column is not there (its migration failed): the confirmation goes out as before
@@ -639,7 +642,7 @@ trait StaffBooking
         if (\count($sent) >= self::RESEND_MAX) {
             $again = (new \DateTime('@' . (min($sent) + 86400)))->setTimezone(new \DateTimeZone($this->siteTz()));
 
-            return ['status' => 'limit', 'message' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_RESEND_LIMIT', self::RESEND_MAX, $again->format('d-m-Y'), $again->format('H:i'))];
+            return ['status' => 'limit', 'message' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_' . $say, self::RESEND_MAX, $again->format('d-m-Y'), $again->format('H:i'))];
         }
         try {
             $new = implode(',', [...$sent, $now]);
