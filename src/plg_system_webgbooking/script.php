@@ -158,6 +158,8 @@ return new class () implements InstallerScriptInterface {
                 'seats'                 => 'SMALLINT NOT NULL DEFAULT 1',
                 // 0.38.0: why the customer cancelled, in their own words (optional)
                 'cancel_reason'         => 'VARCHAR(500) NULL',
+                // 0.39.0: when the staff sent the confirmation again (at most three instants of the last day): the limit needs them
+                'resends'               => 'VARCHAR(40) NULL',
             ];
             foreach ($newCols as $name => $def) {
                 try {

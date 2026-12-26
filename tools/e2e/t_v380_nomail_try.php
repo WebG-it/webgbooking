@@ -12,6 +12,7 @@ foreach ($argv0 as $a) {
         'move'      => $e->adminRescheduleBooking($id, $get($id)->booking_date, '15:00', true, $g),
         'attendees' => $call('gcalAttendees', $get($id)),
         'mails'     => array_map(static fn($k) => json_encode($call('composeEmail', $k, $get($id), ['manageUrl' => '']), JSON_UNESCAPED_UNICODE | JSON_PARTIAL_OUTPUT_ON_ERROR), ['staff_new', 'staff_cancelled', 'staff_cancelled_quiet', 'staff_confirmed_admin']),
+        'resend'    => $e->adminEditBooking($id, [], $g, '', true),
         'remind'    => $e->runReminders(),
     };
     echo json_encode($r, JSON_UNESCAPED_UNICODE), "\n";

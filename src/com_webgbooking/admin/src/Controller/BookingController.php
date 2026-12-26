@@ -75,7 +75,7 @@ class BookingController extends BaseController
         $id   = $post->getInt('id', 0);
         $in   = array_filter((array) $post->get('booking', [], 'raw'), 'is_string');
         $r    = $this->getModel('Booking')->ask('adminEditBooking', static fn($e, $scope) => $e->adminEditBooking($id, $in, $scope, $post->getAlnum('mark', ''), $post->getInt('resend', 0) === 1));
-        if (($r['status'] ?? '') === 'invalid') {
+        if (\in_array($r['status'] ?? '', ['invalid', 'limit'], true)) {
             Factory::getApplication()->setUserState('com_webgbooking.typed.' . $id, $in); // what was typed comes back with the message
         } elseif (($r['status'] ?? '') === 'changed' && trim((string) ($in['internal_notes'] ?? '')) !== '') {
             $r['message'] .= ' ' . Text::sprintf('COM_WEBGBOOKING_BK_TYPED', htmlspecialchars(mb_substr($in['internal_notes'], 0, 2000), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'));

@@ -620,6 +620,63 @@ trait StaffBooking
         return substr(hash('sha256', (string) json_encode(array_map(static fn(string $k): string => (string) ($row->$k ?? ''), array_keys(self::EDITABLE)))), 0, 16);
     }
 
+    /** How many times in 24 hours the staff may send the confirmation of one booking again. */
+    public const RESEND_MAX = 3;
+
+    /**
+     * Takes one of the RESEND_MAX places of the last 24 hours, before anything is written or sent. The row is written only if nobody took a place
+     * meanwhile, so two requests together never share one.
+     *
+     * @return  array{status:string,message:string}|null  null = taken
+     */
+    private function claimResend(DatabaseInterface $db, object $row): ?array
+    {
+        if (!property_exists($row, 'resends')) {
+            return null;   // the column is not there (its migration failed): the confirmation goes out as before
+        }
+        $now  = time();
+        $sent = array_values(array_filter(array_map('intval', explode(',', (string) $row->resends)), static fn(int $t): bool => $t > $now - 86400));
+        if (\count($sent) >= self::RESEND_MAX) {
+            $again = (new \DateTime('@' . (min($sent) + 86400)))->setTimezone(new \DateTimeZone($this->siteTz()));
+
+            return ['status' => 'limit', 'message' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_RESEND_LIMIT', self::RESEND_MAX, $again->format('d-m-Y'), $again->format('H:i'))];
+        }
+        try {
+            $new = implode(',', [...$sent, $now]);
+            if (!$this->swapResends($db, (int) $row->id, $row->resends === null ? null : (string) $row->resends, $new)) {
+                return ['status' => 'changed', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_EDIT_CHANGED')];
+            }
+            $row->resends = $new;
+        } catch (\Throwable $e) {
+            return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+
+        return null;
+    }
+
+    /** Gives the place back: the confirmation did not go out. */
+    private function releaseResend(DatabaseInterface $db, object $row, string $before): void
+    {
+        try {
+            if (property_exists($row, 'resends')) {
+                $this->swapResends($db, (int) $row->id, (string) $row->resends, $before);
+            }
+        } catch (\Throwable $e) {
+            // one place less until tomorrow, nothing else
+        }
+    }
+
+    /** Writes $new only where $old still is. */
+    private function swapResends(DatabaseInterface $db, int $id, ?string $old, string $new): bool
+    {
+        $col   = $db->quoteName('resends');
+        $query = $db->getQuery(true)->update($db->quoteName('#__webgbooking_bookings'))->set($col . ' = ' . $db->quote($new))
+            ->where($db->quoteName('id') . ' = ' . $id)->where($old === null ? $col . ' IS NULL' : $col . ' = ' . $db->quote($old));
+        $db->setQuery($query)->execute();
+
+        return $db->getAffectedRows() === 1;
+    }
+
     /**
      * The staff corrects the data of who booked, the notes of the customer or its own. Only the fields given are touched. The Google event and the Sheet
      * follow, without a mail from Google; the confirmation goes out again, with the right data, only if $resend.
@@ -627,7 +684,7 @@ trait StaffBooking
      * @param   array<string,string>  $in     the fields of EDITABLE to write
      * @param   array|null            $scope  the scope of the roles at level edit (StaffScope), never omitted
      * @param   string                $mark   bookingMark() of the data that were on the screen, '' = do not compare
-     * @return  array{status:string,message?:string,mail?:bool}  status: ok | same | missing | invalid | changed | forbidden | error; mail only when it was asked for
+     * @return  array{status:string,message?:string,mail?:bool}  status: ok | same | missing | invalid | limit | changed | forbidden | error; mail only when it was asked for
      */
     public function adminEditBooking(int $id, array $in, ?array $scope, string $mark = '', bool $resend = false): array
     {
@@ -680,6 +737,10 @@ trait StaffBooking
         if (!$changes && !$resend) {
             return ['status' => 'same'];
         }
+        $before = (string) ($row->resends ?? '');
+        if ($resend && ($refused = $this->claimResend($db, $row)) !== null) {
+            return $refused;
+        }
         try {
             if ($changes) {
                 // another address: the link to move or cancel, sent to the wrong one, stops working. Not while he is paying: nothing was
@@ -703,6 +764,10 @@ trait StaffBooking
                 }
             }
         } catch (\Throwable $e) {
+            if ($resend) {
+                $this->releaseResend($db, $row, $before);
+            }
+
             return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
         $mail = null;
@@ -724,6 +789,10 @@ trait StaffBooking
             }
         } catch (\Throwable $e) {
             $mail = $resend ? false : null;
+        }
+        if ($resend) {
+            // the ones that did not go out are not counted: the staff may try again
+            $mail ? ActivityLog::resent($row) : $this->releaseResend($db, $row, $before);
         }
 
         // told = false: the address is new and nothing was sent to it

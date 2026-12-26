@@ -71,7 +71,7 @@ if part('analysis'):
     for by in ('weekday','hour'): c,j=rep('filter[by]='+by); t('by '+by,c==200 and j['meta']['total']==sum(x['total'] for x in at(j)) and all(0<=int(d['id'])<(7 if by=='weekday' else 24) for d in j['data']),str(j)[:300])
     c,j=rep('filter[by]=operator&filter[operator]=2'); t('one operator',[d['id'] for d in j['data']]==['2']); c,j=rep('filter[by]=operator&filter[operator]=1','t_med'); t('medico: not of another',j['data']==[],j)
     c,j=rep('filter[by]=status&filter[status]=cancelled'); t('one state',at(j) and all(x['cancelled']==x['total'] and x['cancel_rate']==1 for x in at(j)),j); t('rates',all(0<=(x['absence_rate'] or 0)<=1 for x in at(rep('filter[by]=service')[1])))
-    c,j=api('t_super','status'); x=one_(j); t('status',c==200 and x['version']=='0.38.0' and x['engine'] and set(x['queue'])>={'effects_retry','effects_failed','webhooks','sheet'} and x['packs'][0]['pack']=='studio',str(j)[:900])
+    c,j=api('t_super','status'); x=one_(j); t('status',c==200 and x['version']=='0.39.0' and x['engine'] and set(x['queue'])>={'effects_retry','effects_failed','webhooks','sheet'} and x['packs'][0]['pack']=='studio',str(j)[:900])
     t('no secret in the state',not re.search(r'\bsk_|whsec|@|client_id|token|https?://',json.dumps(x)),x); print('problems',x.get('problems'))
     sql("update jp_webgbooking_eventtypes set listed=0 where id=%d"%svc); g=lambda u:[d['attributes']['slug'] for d in api(u,'services')[1]['data'] if d['id']==str(svc)]; a,x=g('t_med'),g('t_mgr'); t('slug of one not listed',a==[''] and x and x[0],(a,x)); sql("update jp_webgbooking_eventtypes set listed=1 where id=%d"%svc)
 

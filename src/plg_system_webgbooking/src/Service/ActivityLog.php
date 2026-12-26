@@ -55,6 +55,12 @@ final class ActivityLog
         self::write('EDITED', $row, 'STAFF', ['fields' => implode(', ', array_map(static fn(string $f): string => Text::_('COM_WEBGBOOKING_LOG_F_' . strtoupper($f)), $fields))]);
     }
 
+    /** The confirmation was sent again to who booked: that it was, never to which address. */
+    public static function resent(object $row): void
+    {
+        self::write('RESENT', $row, 'STAFF');
+    }
+
     public static function cancelled(object $row, string $origin): void
     {
         // who cancels may choose not to tell the customer: the line says so

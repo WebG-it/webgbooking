@@ -291,7 +291,7 @@ class BookingsController extends ApiBase
     /** What the engine answered, as a status of HTTP. */
     private function refuse(array $r): void
     {
-        $status = ['invalid' => 400, 'forbidden' => 403, 'missing' => 404, 'taken' => 409][$r['status'] ?? ''] ?? 503;
+        $status = ['invalid' => 400, 'forbidden' => 403, 'missing' => 404, 'taken' => 409, 'limit' => 429][$r['status'] ?? ''] ?? 503;
         $this->fail($status, (string) ($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
     }
 

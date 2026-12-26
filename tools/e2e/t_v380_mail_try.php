@@ -1,5 +1,6 @@
 <?php
 const _JEXEC = 1;
+$_SERVER['HTTP_HOST'] = 'prova.invalid'; $_SERVER['PHP_SELF'] = $_SERVER['SCRIPT_NAME'] = '/index.php';   // as the command line of Joomla does
 define('JPATH_BASE', (getenv('WGB_LOCAL_DIR') ?: __DIR__) . '/site');
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';
