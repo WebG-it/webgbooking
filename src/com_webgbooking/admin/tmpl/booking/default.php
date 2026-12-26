@@ -296,6 +296,9 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
                 <?php if (isset($can['edit'])) : ?><button type="button" class="btn btn-outline-primary" data-wgb-dialog="wgbEdit"><span class="icon-pencil-alt" aria-hidden="true"></span> <?php echo $t('EDIT'); ?></button><?php endif; ?>
                 <?php if (isset($can['cancel'])) : ?><button type="button" class="btn btn-outline-danger wgb-bk-last" data-wgb-dialog="wgbCancel"><span class="icon-times" aria-hidden="true"></span> <?php echo $t('CANCEL'); ?></button><?php endif; ?>
             </div>
+            <?php if ($status === 'cancelled' && trim((string) ($i->cancel_reason ?? '')) !== '') : ?>
+                <p class="wgb-bk-meta wgb-bk-why"><strong><?php echo $t('WHY'); ?></strong> <?php echo $e((string) $i->cancel_reason); ?></p>
+            <?php endif; ?>
             <?php if (!isset($can['move']) && ($no = ['cancelled' => 'NOMOVE_CANCELLED', 'completed' => 'NOMOVE_DONE', 'no-show' => 'NOMOVE_DONE', 'expired' => 'NOMOVE_CANCELLED', 'awaiting_payment' => 'NOMOVE_PAY', 'needs_review' => 'NOMOVE_REVIEW'][$status] ?? '') !== '') : ?>
                 <p class="wgb-bk-meta"><?php echo $t($no); ?></p>
             <?php endif; ?>

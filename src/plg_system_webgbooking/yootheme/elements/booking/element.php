@@ -88,7 +88,15 @@ return [
         'event_operator' => [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR'),
             'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR_DESC'),
-            'type' => 'text',
+            'type' => 'select',
+            'options' => \WebG\Plugin\System\Webgbooking\Service\ElementKit::providers(Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR_NONE')),
+            'show' => 'event_type',
+        ],
+        'open_first' => [
+            'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_OPEN_FIRST_LABEL'),
+            'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPEN_FIRST_DESC'),
+            'type' => 'select',
+            'options' => [Text::_('PLG_SYSTEM_WEBGBOOKING_EL_AS_OPTIONS') => '', Text::_('JYES') => '1', Text::_('JNO') => '0'],
         ],
         'event_duration' => [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_DURATION_MINUTES'),
@@ -495,7 +503,7 @@ return [
                             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_CALENDAR'),
                             'type' => 'group',
                             'divider' => true,
-                            'fields' => ['cal_style', 'cal_density', 'header_color'],
+                            'fields' => ['open_first', 'cal_style', 'cal_density', 'header_color'],
                         ],
                         [
                             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SLOTS'),

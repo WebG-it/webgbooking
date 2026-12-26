@@ -52,3 +52,26 @@
 .wgb-booking .wgb-mount .wgb-slot:hover,.wgb-booking .wgb-mount .wgb-slot:focus{background:#eef1f5;border-color:#6f7d8a;color:#1f2937}
 .wgb-booking .wgb-mount .uk-icon-button{color:#2b2b2b}
 .wgb-booking .wgb-mount [data-act="book"]:focus{outline:2px solid rgba(0,0,0,.35);outline-offset:2px}
+/* 0.38.0: the first free day with its times next to the month (under it where there is no room), labels always visible, the error next to its field */
+.wgb-booking .wgb-first{white-space:normal;line-height:1.35;padding-top:10px;padding-bottom:10px;margin-bottom:12px;text-transform:none}
+.wgb-booking .wgb-two{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start}
+.wgb-booking .wgb-two-cal{flex:3 1 240px;min-width:0}
+.wgb-booking .wgb-two-slots{flex:2 1 150px;min-width:0}
+.wgb-booking .wgb-day{font-weight:700;font-size:15px;line-height:22px;color:#1f2937}
+.wgb-booking .wgb-day::first-letter{text-transform:uppercase}
+.wgb-booking .wgb-mount .wgb-two .wgb-slot{padding-left:4px;padding-right:4px}
+.wgb-booking .wgb-mount .wgb-lab{font-weight:600;margin-bottom:3px}
+.wgb-booking .wgb-mount [aria-invalid="true"]:not([type="checkbox"]){border-color:#b3261e;box-shadow:0 0 0 1px #b3261e}
+.wgb-booking .wgb-mount [type="checkbox"][aria-invalid="true"]{outline:2px solid #b3261e;outline-offset:1px}
+.wgb-booking .wgb-err{color:#a3211a;font-size:13px;line-height:18px;margin-top:4px}
+.wgb-booking .wgb-notice:focus{outline:0}
+.wgb-booking .wgb-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:10px}
+.wgb-booking .wgb-acts-k{flex:1 0 100%;font-size:13px;line-height:18px;font-weight:600;color:#1f2937}
+.wgb-booking .wgb-mount .wgb-acts .uk-button{background:#fff;color:#1f2937;border:1px solid #ccd3da;border-radius:6px;text-transform:none}
+.wgb-booking .wgb-mount .wgb-acts .uk-button:hover,.wgb-booking .wgb-mount .wgb-acts .uk-button:focus{background:#eef1f5;border-color:#6f7d8a}
+.wgb-booking .wgb-mount button.wgb-opsum{display:flex;align-items:center;gap:4px;background:none;border:0;padding:4px 0;font:inherit;font-size:14px;color:#4b5563;cursor:pointer;text-transform:none;letter-spacing:normal}
+.wgb-booking .wgb-mount button.wgb-opsum:hover{color:#1f2937;text-decoration:underline}
+/* the panel that slides in is dark in many themes: what is inside the white box stays dark on white */
+.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-input:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-textarea:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-select{background-color:#fff;color:#1f2937;border-color:#ccd3da}
+.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-button-primary{background:var(--wgb-accent,#2b2b2b);color:var(--wgb-accent-fg,#fff)}
+.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-button-default:not(.wgb-slot){background:#fff;color:#1f2937;border:1px solid #ccd3da}

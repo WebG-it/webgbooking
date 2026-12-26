@@ -24,11 +24,23 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
 use WebG\Plugin\System\Webgbooking\Extension\Webgbooking;
+use WebG\Plugin\System\Webgbooking\Service\ChangePolicy;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class WidgetConfig
 {
+    /** The words added in 0.38.0, shared by the booking page and by the page that moves an appointment. */
+    public static function extraLabels(): array
+    {
+        $out = [];
+        foreach (['firstFree' => 'FIRST_FREE', 'noneFree' => 'NONE_FREE', 'callUs' => 'CALL_US', 'fixFields' => 'FIX_FIELDS', 'errName' => 'ERR_NAME', 'errEmail' => 'ERR_EMAIL', 'errEmailBad' => 'ERR_EMAIL_BAD', 'errGuest' => 'ERR_GUEST', 'errTick' => 'ERR_TICK', 'errAnswer' => 'ERR_ANSWER', 'errPrivacy' => 'ERR_PRIVACY', 'choose' => 'CHOOSE', 'addCal' => 'AFTER_CAL', 'addIcs' => 'AFTER_ICS', 'changeMind' => 'AFTER_CHANGE', 'doMove' => 'AFTER_MOVE', 'doCancel' => 'AFTER_CANCEL'] as $k => $key) {
+            $out[$k] = Text::_('PLG_SYSTEM_WEBGBOOKING_' . $key);
+        }
+
+        return $out;
+    }
+
     /** Plugin parameters as a Registry (the availability defaults and the Stripe hold come from there). */
     public static function pluginParams(): Registry
     {
@@ -381,6 +393,10 @@ final class WidgetConfig
             'workDays'  => $evCfg['wd'] ?? $workDays,
             'minNotice' => $evCfg['nt'] ?? (int) $pp->get('min_notice', 2),
             'window'    => $evCfg['wn'] ?? (int) $pp->get('window_days', 30),
+            // the calendar opens on the first free day with its times next to it; the element may say otherwise
+            'openFirst' => \in_array((string) ($props['open_first'] ?? ''), ['0', '1'], true) ? (string) $props['open_first'] === '1' : (int) $pp->get('open_first', 1) === 1,
+            'phone'     => ChangePolicy::phone(),
+            'policy'    => ['free' => ChangePolicy::text(false), 'paid' => ChangePolicy::text(true)],
             'ajaxUrl'   => Uri::root(true) . '/index.php?option=com_ajax&group=system&plugin=webgbooking&format=json',
             'siteTz'    => self::siteTzId(),   // the zone the server works in; the page shows the visitor's own and sends both
             'labels'    => [
@@ -428,7 +444,7 @@ final class WidgetConfig
                 'prevMonth'   => Text::_('PLG_SYSTEM_WEBGBOOKING_PREV_MONTH'),
                 'nextMonth'   => Text::_('PLG_SYSTEM_WEBGBOOKING_NEXT_MONTH'),
                 'loading'     => Text::_('PLG_SYSTEM_WEBGBOOKING_LOADING'),
-            ],
+            ] + self::extraLabels(),
         ];
         // The steps of the flow: the packages may add, remove or reorder them. Without a change the configuration is
         // exactly what it always was (no "steps" key), so nothing visible moves.
