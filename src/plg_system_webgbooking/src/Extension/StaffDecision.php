@@ -256,7 +256,7 @@ trait StaffDecision
         $root = (string) preg_replace('#/' . preg_quote(basename(JPATH_ADMINISTRATOR), '#') . '/$#', '/', Uri::root());
         $old  = (string) $this->kvGet('staff_root');
         // never from https back to http
-        if ($root !== $old && preg_replace('#^http:#i', 'https:', $root) !== $old) {
+        if ($root !== $old && !(str_starts_with($old, 'https:') && str_starts_with($root, 'http:'))) {
             $this->kvSet('staff_root', $root);
         }
     }

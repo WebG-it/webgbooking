@@ -59,6 +59,7 @@ try:
     o=op(); AD=B+'administrator/index.php'; tk=re.search(r'name="([0-9a-f]{32})" value="1"',req(o,AD)[1])[1]
     req(o,AD,{'username':os.environ['WGB_ADMIN'],'passwd':os.environ['WGB_ADMIN_PASS'],'option':'com_login','task':'login','return':base64.b64encode(b'index.php').decode(),tk:'1'})
     adm=o; req(adm,AD+'?option=com_webgbooking&view=bookings'); r=sql("select v from jp_webgbooking_kv where k='staff_root'"); t('address remembered',r==B,r)
+    sql("update jp_webgbooking_kv set v='https://sicuro.example/' where k='staff_root'"); req(adm,AD+'?option=com_webgbooking&view=bookings'); r=sql("select v from jp_webgbooking_kv where k='staff_root'"); t('never from https back to http',r=='https://sicuro.example/',r); sql("update jp_webgbooking_kv set v='%s' where k='staff_root'"%B)
     t('the setting is in the options','jform[mail_decide]' in req(o,AD+'?option=com_config&view=component&component=com_webgbooking')[1])
 
     i,u,st,cu,w=book(); t('link in the email of the staff',u.startswith(B) and key(u).startswith(i+'.'),u)
