@@ -58,6 +58,7 @@ use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
     use StaffBooking;
+    use StaffDecision;
 
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
     public const ASSET_VER = '0.38.0';
@@ -99,6 +100,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return;
         }
         try {
+            $this->rememberRoot();
             SideMenu::apply($event->getArgument('subject'), $app->getInput());
         } catch (\Throwable $e) {
             // the menu of the whole administration never breaks because of us
@@ -152,6 +154,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         if ($action === 'cancel') {
             $this->cancelBooking($input->getString('token', ''));
+            return;
+        }
+
+        // A request confirmed or declined from the email of the staff (its own key: see StaffDecision).
+        if ($action === 'decide') {
+            $this->decidePage();
             return;
         }
 
@@ -2212,6 +2220,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $db->setQuery(
                 $db->getQuery(true)->delete($db->quoteName('#__webgbooking_kv'))
                     ->where('(' . $db->quoteName('k') . ' LIKE ' . $db->quote('ret:%') . ' AND ' . $db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-3 days')->toSql()) . ')'
+                        . ' OR (' . $db->quoteName('k') . ' LIKE ' . $db->quote('decided:%') . ' AND ' . $db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-' . (self::DECIDE_DAYS + 1) . ' days')->toSql()) . ')'
                         . ' OR (' . $db->quoteName('k') . ' LIKE ' . $db->quote('done:%') . ' AND ' . $db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-2 days')->toSql()) . ')'
                         . ' OR (' . $db->quoteName('k') . ' LIKE ' . $db->quote('fb:%') . ' AND ' . $db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-1 hour')->toSql()) . ')'
                         . ' OR (' . $db->quoteName('k') . ' LIKE ' . $db->quote('alert:%') . ' AND ' . $db->quoteName('updated') . ' < ' . $db->quote(Factory::getDate('-30 days')->toSql()) . ')')
@@ -4589,6 +4598,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         if ($who === 'staff' && isset($f['lbl_backend'])) {
             $b['backend_button'] = ['type' => 'primary', 'label' => $f['lbl_backend'], 'url' => $this->mailBackendUrl($orig)];
+            if (\in_array($key, ['staff_new', 'staff_moved'], true) && ($url = $this->decideUrl($orig)) !== '') {
+                $b['decide_button']  = ['type' => 'primary', 'label' => Text::_($P . 'DECIDE_BTN'), 'url' => $url];
+                $b['backend_button'] = ['type' => 'links', 'links' => [['label' => $f['lbl_backend'], 'url' => $this->mailBackendUrl($orig)]]];
+            }
         }
         if (isset($f['lbl_rebook'])) {
             $back = !empty($orig->source_url) && preg_match('#^https?://#i', (string) $orig->source_url) ? (string) $orig->source_url : ($key === 'customer_late_gone' ? $this->siteRoot() : '');
@@ -4609,12 +4622,19 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $P    = 'PLG_SYSTEM_WEBGBOOKING_';
         $who  = EmailTemplates::group($key);
         $v    = $who === 'staff' ? $orig : $this->custView($orig);
-        $f    = $this->emailFields($key, $x['override'] ?? null);
+        $f    = $this->emailFields($key, $x['override'] ?? $this->decidedTexts($key));
         $vars = $this->emailVars($key, $v, $orig, $x);
 
         $subject = isset($x['subject']) && trim((string) $x['subject']) !== '' ? (string) $x['subject'] : $this->fillEmail($f['subject'], $vars, false);
         $title   = $this->fillEmail($f['title'], $vars, false);
         $text    = $this->fillEmail($f['text'], $vars, true);
+        $blocks  = $this->emailBlocks($key, $v, $orig, $f, $x);
+        if (isset($blocks['decide_button'])) {
+            // no text of the site has to change to get the button: it goes before the one of the panel, or at the end
+            $n    = 0;
+            $text = preg_replace('/\{backend_button\}/', '{decide_button}{backend_button}', $text, 1, $n);
+            $text = $n ? $text : $text . '{decide_button}';
+        }
 
         $day  = $vars['day'];
         $layout = [
@@ -4623,7 +4643,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 ? Text::sprintf($P . 'MAIL_PRE_STAFF', $orig->customer_name, $day, $v->booking_time)
                 : Text::sprintf($P . 'MAIL_PRE_APPT', $day, $v->booking_time),
             'template'    => $text,
-            'blocks'      => $this->emailBlocks($key, $v, $orig, $f, $x),
+            'blocks'      => $blocks,
             'signoff'     => $f['signoff'] ?? '',
             'footer_note' => $who === 'staff' ? Text::sprintf($P . 'MAIL_STAFF_FOOTER', (string) ($this->mailBrand()['name'])) : Text::_($P . 'EMAIL_FOOTER'),
         ];
@@ -5364,6 +5384,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $P       = 'PLG_SYSTEM_WEBGBOOKING_';
         $paid    = ($row->payment_status ?? '') === 'paid' && (int) ($row->amount_cents ?? 0) > 0;
+        $url     = '';
         $notices = [];
         if ($kind === 'moved') {
             $title = Text::_($P . 'MAIL_TITLE_STAFF_MOVED');
@@ -5391,7 +5412,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'summary'     => ['rows' => $this->staffRows($row)],
             'body_html'   => trim($bodyTpl) !== '' ? $this->renderTpl($bodyTpl, $row, $manageUrl, $dateFmt) : '',
             'sections'    => ($ans = $this->answerRows($row)) ? [['title' => Text::_($P . 'MAIL_S_QUESTIONS'), 'stacked' => true, 'rows' => $ans]] : [],
-            'buttons'     => [['label' => Text::_($P . 'MAIL_BTN_BACKEND'), 'url' => $this->mailBackendUrl($row), 'primary' => true]],
+            'buttons'     => array_merge(
+                \in_array($kind, ['new', 'moved'], true) && ($url = $this->decideUrl($row)) !== '' ? [['label' => Text::_($P . 'DECIDE_BTN'), 'url' => $url, 'primary' => true]] : [],
+                [['label' => Text::_($P . 'MAIL_BTN_BACKEND'), 'url' => $this->mailBackendUrl($row), 'primary' => $url === '']]
+            ),
             'footer_note' => Text::sprintf($P . 'MAIL_STAFF_FOOTER', (string) ($this->mailBrand()['name'])),
         ];
     }
@@ -6964,9 +6988,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /**
      * "Confirm and tell the customer" (admin, manual-confirmation flow): pending -> confirmed, the confirmation email
      * (with the .ics) goes to the customer and the webhook hears booking.confirmed. Idempotent: a second click does nothing.
+     * $seen: only if the booking is still on the day and hour of this row.
      * Returns ['status' => ok|already|missing|error, 'mail' => bool].
      */
-    public function adminConfirmBooking(int $id): array
+    public function adminConfirmBooking(int $id, ?object $seen = null): array
     {
         $lang = $this->keepLanguage();
         try {
@@ -6980,7 +7005,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     ->set($db->quoteName('status') . ' = ' . $db->quote('confirmed'))
                     ->set($db->quoteName('updated') . ' = ' . $db->quote(Factory::getDate()->toSql()))
                     ->where($db->quoteName('id') . ' = ' . (int) $id)
-                    ->where($db->quoteName('status') . ' = ' . $db->quote('pending'))
+                    ->where($seen ? $this->stillAsSeen($seen) : $db->quoteName('status') . ' = ' . $db->quote('pending'))
             )->execute();
             if ((int) $db->getAffectedRows() !== 1) {
                 return ['status' => 'already', 'mail' => false];

@@ -31,6 +31,9 @@ final class ActivityLog
     /** Services, operators, places, hours: what is changed through the web services, which nobody sees being done. */
     public const STRUCTURE = 'com_webgbooking.structure';
 
+    /** The staff is deciding from the email, without signing in: the line says so and carries no name. */
+    public static bool $byMail = false;
+
     public static function on(): bool
     {
         return (int) ComponentHelper::getParams('com_webgbooking')->get('activity_log', 1) === 1 && ComponentHelper::isEnabled('com_actionlogs');
@@ -140,7 +143,8 @@ final class ActivityLog
                 return;
             }
             $app  = Factory::getApplication();
-            $user = $actor === 'AUTO' ? null : $app->getIdentity();
+            $actor = self::$byMail && $actor === 'STAFF' ? 'MAIL' : $actor;
+            $user = \in_array($actor, ['AUTO', 'MAIL'], true) ? null : $app->getIdentity();
             // a customer signed in to the site stays without a name; who works on the bookings keeps it wherever they act from
             if ($actor === 'CUSTOMER' && $user instanceof User && !$user->authorise('core.manage', 'com_webgbooking')) {
                 $user = null;
