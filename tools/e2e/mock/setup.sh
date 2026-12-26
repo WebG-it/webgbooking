@@ -2,7 +2,7 @@
 # Runs INSIDE the Joomla test container: mock Google (HTTPS on 443 via Apache) + SMTP sink + Joomla mail settings.
 set -e
 mkdir -p /var/www/mock /tmp/gmock /tmp/mail /etc/ssl/wgbmock; chmod 777 /tmp/gmock /tmp/mail
-cp /tmp/mock/mock.php /var/www/mock/mock.php
+cp /tmp/mock/mock.php /tmp/mock/gcal_side.php /var/www/mock/
 cd /etc/ssl/wgbmock
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -subj "/CN=wgb-test-ca" -days 30 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -keyout leaf.key -out leaf.csr -subj "/CN=www.googleapis.com" 2>/dev/null
