@@ -42,6 +42,20 @@ try:
     lg=sql("select message from jp_action_logs where extension='com_webgbooking.booking' and item_id=%s order by id desc limit 1"%i); t('reason not in the log','motivo' not in lg and lg!='',lg)
     r=book(V0,c,**w); i2=sql("select max(id) from jp_webgbooking_bookings where customer_email='%s'"%EM); r and t('old cancel form: token only',r.get('ok') and (V0.req(re.sub('token=[^&]*','token='+q(i2,'manage_token'),fa),{'token':q(i2,'manage_token')}) and q(i2,'status')=='cancelled'),r)
     for ph in('0','1'): pass
+    # the guest: per service, and never in the sector of the clinics
+    sid=sql("select id from jp_webgbooking_eventtypes where slug='visita'"); g0=sql("select allow_guest from jp_webgbooking_eventtypes where id=%s"%sid); GU='guest@example.invalid'
+    ET='http://127.0.0.1:8092/administrator/index.php?option=com_webgbooking&task=eventtype.edit&id='+sid
+    try:
+        for on in ('0','1'): sql("update jp_webgbooking_eventtypes set allow_guest=%s where id=%s"%(on,sid)); t('guest of the service '+on,cfg(PG)[0]['allowGuest'] is (on=='1'))
+        t('guest: the switch is in the service','jform[allow_guest]' in su.req(ET)[1])
+        for sec,want in (('generic',GU),('clinic','')):
+            sql(clean); opt(sector=sec); c4,_=cfg(PG); t('guest shown, '+sec,c4['allowGuest'] is (sec=='generic')); c4['form']=c['form']
+            nx4=js(V0.req(AJ+'&action=next&ev='+urllib.parse.quote(c4['ev']))); r=book(V0,c4,date=nx4['date'],time=nx4['time'],guest=GU); i4=sql("select max(id) from jp_webgbooking_bookings where customer_email='%s'"%EM)
+            t('guest kept or left out, '+sec,r.get('ok') and (q(i4,'guest_email') or '')==want,(r,q(i4,'guest_email')))
+            d=su.req('http://127.0.0.1:8092/administrator/index.php?option=com_webgbooking&view=booking&id='+i4)[1]; t('guest in the edit window, '+sec,('booking[guest_email]' in d)==(want!='') and 'booking[customer_name]' in d)
+        t('clinic: no switch in the service','jform[allow_guest]' not in su.req(ET)[1])
+    finally:
+        opt(); sql("update jp_webgbooking_eventtypes set allow_guest=%s where id=%s"%(g0,sid))
     aid=sql("select id from jp_content where alias='prova-elementi'")
     if aid:
         y=V0.req(F+'?option=com_content&view=article&id=%s&templateStyle=13'%aid)[1]; t('elements on a YOOtheme page',y.count('data-wgb-first')>=1 and 'wgb-services' in y and 'wgb-providers' in y and y.count('data-wgb="')==4,(y.count('data-wgb-first'),y.count('data-wgb="')))

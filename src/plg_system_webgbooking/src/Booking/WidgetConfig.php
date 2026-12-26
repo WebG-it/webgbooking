@@ -380,7 +380,7 @@ final class WidgetConfig
             'slotStyle' => $slotStyle,
             'slotSize'  => $slotSize ? 'uk-button-' . $slotSize : '',
             'btnStyle'  => $btnStyle,
-            'allowGuest' => !empty($props['allow_guest']),
+            'allowGuest' => !empty($props['allow_guest']) && \WebG\Plugin\System\Webgbooking\Service\Labels::guests(),
             'customFields' => $customDefs,
             'showNewsletter' => !empty($props['show_newsletter']),
             'analyticsEvent' => trim((string) ($props['analytics_event'] ?? '')),

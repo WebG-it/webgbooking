@@ -46,6 +46,12 @@ final class Labels
         return self::$sector;
     }
 
+    /** Inviting another person belongs to meetings: at the doctor's the field is never shown and never read. */
+    public static function guests(): bool
+    {
+        return self::sector() !== 'clinic';
+    }
+
     /** A language string with the placeholders filled. */
     public static function text(string $key): string
     {

@@ -246,7 +246,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $notes   = mb_substr(trim((string) $input->post->get('notes', '', 'STRING')), 0, 2000);
         $privacy = (int) $input->post->getInt('privacy', 0);
         $guest   = trim($input->post->getString('guest', ''));
-        $guest   = ($guest !== '' && filter_var($guest, FILTER_VALIDATE_EMAIL)) ? $guest : '';
+        $guest   = ($guest !== '' && Labels::guests() && filter_var($guest, FILTER_VALIDATE_EMAIL)) ? $guest : '';
         $custTz  = $this->cleanTz($input->post->getString('tz', ''));
         $shownTs = (int) $input->post->getInt('ts', 0);
 

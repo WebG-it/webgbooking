@@ -26,6 +26,10 @@ class EventtypeModel extends AdminModel
     {
         $form = $this->loadForm('com_webgbooking.eventtype', 'eventtype', ['control' => 'jform', 'load_data' => $loadData]);
 
+        if ($form && !\WebG\Plugin\System\Webgbooking\Service\Labels::guests()) {
+            $form->removeField('allow_guest');
+        }
+
         return $form ?: false;
     }
 
@@ -74,7 +78,7 @@ class EventtypeModel extends AdminModel
             'listed'         => 1,
             // who works by appointment in a shop or a clinic receives in person; for everybody else nothing changes
             'location'       => \in_array(\WebG\Plugin\System\Webgbooking\Service\Labels::sector(), ['clinic', 'barber', 'courses'], true) ? 'place' : 'meet',
-            'allow_guest'    => 1,
+            'allow_guest'    => \in_array(\WebG\Plugin\System\Webgbooking\Service\Labels::sector(), ['clinic', 'barber', 'courses'], true) ? 0 : 1,
             'price_currency' => 'EUR',
         ];
     }

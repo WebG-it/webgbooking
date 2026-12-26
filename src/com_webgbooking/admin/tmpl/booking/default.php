@@ -464,7 +464,13 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
 <dialog class="wgb-bk-dialog" id="wgbEdit" aria-labelledby="wgbEditH"<?php echo $this->typed ? ' data-wgb-now' : ''; ?>>
     <form action="<?php echo $post; ?>" method="post" autocomplete="off" data-wgb-guard <?php echo \WebG\Component\Webgbooking\Administrator\Helper\PersonField::attributes(); ?>>
         <header><h2 id="wgbEditH"><?php echo $t('EDIT_TITLE'); ?></h2><button type="button" class="btn-close" data-wgb-close aria-label="<?php echo $t('CLOSE'); ?>"></button></header>
+        <?php
+        // the guest: only where the service invites one, or when there is one already
+        $svcRow  = (int) ($i->service_id ?? 0) > 0 ? \WebG\Plugin\System\Webgbooking\Booking\EventTypes::get((int) $i->service_id, false) : null;
+        $noGuest = trim((string) ($this->typed['guest_email'] ?? $i->guest_email ?? '')) === '' && (!\WebG\Plugin\System\Webgbooking\Service\Labels::guests() || ($svcRow && empty($svcRow->allow_guest)));
+        ?>
         <?php foreach ([['customer_name', LabelHelper::text('COM_WEBGBOOKING_DETAIL_SEC_CUSTOMER'), 'text', 190, 'name'], ['customer_email', Text::_('COM_WEBGBOOKING_COL_EMAIL'), 'email', 190, 'email'], ['customer_phone', Text::_('COM_WEBGBOOKING_COL_PHONE'), 'tel', 60, 'phone'], ['guest_email', Text::_('COM_WEBGBOOKING_BK_GUEST'), 'email', 190, '']] as [$k, $l, $type, $max, $p]) : ?>
+            <?php if ($k === 'guest_email' && $noGuest) { continue; } ?>
             <p class="wgb-bk-field"><label for="wgbE_<?php echo $k; ?>"><?php echo $e($l); ?></label>
                 <input class="form-control" type="<?php echo $type; ?>" id="wgbE_<?php echo $k; ?>" name="booking[<?php echo $k; ?>]" maxlength="<?php echo $max; ?>" value="<?php echo $e($this->typed[$k] ?? $i->$k ?? ''); ?>"<?php echo \in_array($k, ['customer_name', 'customer_email'], true) || ($k === 'customer_phone' && $isPhone) ? ' required' : ''; ?><?php echo $p !== '' ? ' data-wgb-p="' . $p . '"' : ''; ?>></p>
         <?php endforeach; ?>
