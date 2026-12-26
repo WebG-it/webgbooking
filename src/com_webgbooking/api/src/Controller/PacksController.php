@@ -28,7 +28,7 @@ class PacksController extends ApiBase
     public function handle(): void
     {
         $this->allow('core.manage');
-        $method = $this->input->getMethod();
+        $method = $this->app->getInput()->getMethod();
         [$pack, $resource] = [$this->route('pack'), $this->route('resource')];
         // something new has no number in its address: one sent among the data would make a change pass for a creation
         [$part, $id] = $method === 'POST' ? ['', 0] : [$this->route('part'), (int) $this->route('id')];
@@ -51,7 +51,7 @@ class PacksController extends ApiBase
             }
             $body = $this->body() ?? []; // with nothing in it the package refuses, after its own permissions
         }
-        $filter = array_map(static fn($v): string => trim((string) $v), array_filter($this->input->get('filter', [], 'array'), 'is_scalar'));
+        $filter = array_map(static fn($v): string => trim((string) $v), array_filter($this->app->getInput()->get('filter', [], 'array'), 'is_scalar'));
         $a      = Events::apiPack(new PackApiEvent($pack, $resource, $action, $id, $part, $filter, $body, Licence::readOnly($pack), Capabilities::all(), $can, $access['scopes']))->getAnswer();
         if ($a === null) {
             $this->fail(404, Text::_('COM_WEBGBOOKING_PACK_NOTFOUND'));

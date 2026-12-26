@@ -156,6 +156,8 @@ return new class () implements InstallerScriptInterface {
                 'resource_event_id'     => 'VARCHAR(255) NULL',
                 'session_id'            => 'INT UNSIGNED NULL',
                 'seats'                 => 'SMALLINT NOT NULL DEFAULT 1',
+                // 0.38.0: why the customer cancelled, in their own words (optional)
+                'cancel_reason'         => 'VARCHAR(500) NULL',
             ];
             foreach ($newCols as $name => $def) {
                 try {

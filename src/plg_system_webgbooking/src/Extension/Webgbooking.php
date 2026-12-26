@@ -47,6 +47,7 @@ use WebG\Plugin\System\Webgbooking\Mail\EmailLayout;
 use WebG\Plugin\System\Webgbooking\Mail\EmailTemplates;
 use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
+use WebG\Plugin\System\Webgbooking\Service\ChangePolicy;
 use WebG\Plugin\System\Webgbooking\Service\SideMenu;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
@@ -154,6 +155,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return;
         }
 
+        // The appointment as a calendar file, for who holds the link of the booking.
+        if ($action === 'ics') {
+            $this->icsFile($input->getString('token', ''));
+            return;
+        }
+
         // Stripe Checkout: return and cancel pages (HTML). The return page re-reads the session from Stripe.
         if ($action === 'payreturn') {
             $this->payReturn($input->getString('token', ''), $input->getString('session_id', ''));
@@ -193,6 +200,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->monthSlots($input->getCmd('from', ''), $input->getCmd('to', ''), $ev);
         }
 
+        // The first opening of the service, for the button that says it.
+        if ($action === 'next') {
+            $this->nextFree($ev);
+        }
+
         // Single-day slots (widget fallback), computed server-side in the site timezone.
         if ($action === 'slots') {
             $this->availableSlots($input->getCmd('date', ''), $ev);
@@ -209,6 +221,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $this->handleBook($input);
     }
+
+    /** The question of the form whose answer is missing (set by collectCustomFields). */
+    private string $wrongAnswer = '';
 
     /** The operator the visitor chose (0 = "any operator"): read from the request once per call, checked by planCands() against the ones of the service. */
     private int $onlyOperator = 0;
@@ -240,9 +255,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->respond(['ok' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_OK')]);
         }
 
+        // the page says which answer is wrong, next to it
+        foreach (['name' => [$name === '', 'ERR_NAME'], 'email' => [!filter_var($email, FILTER_VALIDATE_EMAIL), $email === '' ? 'ERR_EMAIL' : 'ERR_EMAIL_BAD'], 'privacy' => [$privacy !== 1, 'ERR_PRIVACY']] as $field => [$wrong, $why]) {
+            if ($wrong) {
+                $this->respond(['ok' => false, 'field' => $field, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_' . $why)]);
+            }
+        }
         if (
-            $name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $privacy !== 1
-            || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)
+            !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time)
         ) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
         }
@@ -281,7 +301,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
         }
         if ($loc === 'phone' && !self::phoneOk($phone)) {
-            $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED')]);
+            $this->respond(['ok' => false, 'field' => 'phone', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED')]);
         }
 
         try {
@@ -303,7 +323,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     ->where($live)
             )->loadResult();
             if ($recent >= 3) {
-                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
+                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_TOO_MANY')]);
             }
 
             // Per IP (hashed with the site secret, the address itself is not stored): bookings per hour and open holds.
@@ -321,7 +341,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             $customData = $this->collectCustomFields($actions['fields'] ?? [], $input);
             if ($customData === false) {
-                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
+                $this->respond(['ok' => false, 'field' => $this->wrongAnswer, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_ERR_ANSWER')]);
             }
 
             $vtz   = new \DateTimeZone($this->siteTz());
@@ -601,7 +621,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             if ($taken || $row === null) {
-                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_SLOT_TAKEN')]);
+                $this->respond(['ok' => false, 'slot' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_SLOT_TAKEN')]);
             }
 
             if ($priced) {
@@ -648,6 +668,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'ok'      => true,
                 'pending' => !empty($actions['manual']),
                 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_OK' . (['phone' => '_PHONE', 'place' => '_PLACE'][$loc] ?? '') . (empty($actions['manual']) ? '_CONFIRMED' : '')),
+                'links'   => $this->afterLinks($this->bookingByTokenAny((string) $row->manage_token) ?: $row),
             ]);
         } catch (\Throwable $e) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
@@ -2390,7 +2411,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->getApplication()->redirect($url);
                 return;
             }
-            $this->htmlPage(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_TITLE'), '<h1 class="ok">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_TITLE')) . '</h1><p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_MSG')) . '</p>', $ga !== null ? $this->gaHead($ga) : '');
+            $this->htmlPage(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_TITLE'), '<h1 class="ok">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_TITLE')) . '</h1><p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_OK_MSG')) . '</p>' . $this->afterLinksHtml($row), $ga !== null ? $this->gaHead($ga) : '');
         }
         if (($row->payment_status ?? '') === 'paid') {
             if (\in_array((string) ($row->review_why ?? ''), ['slot', 'past'], true)) {
@@ -2453,20 +2474,60 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $this->htmlPage(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_CANCELLED_TITLE'), '<h1>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_CANCELLED_TITLE')) . '</h1><p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_PAY_CANCELLED_MSG')) . '</p>' . $back);
     }
 
-    /** True when a PAID booking is inside the no-cancel window (customer must contact us instead). */
-    private function paidLocked(object $row): bool
+    /** True when the booking is inside the no-change window (the customer must call instead). */
+    private function changeLocked(object $row): bool
     {
-        if (($row->payment_status ?? '') !== 'paid') {
-            return false;
-        }
-        try {
-            $hours = max(0, (int) $this->params->get('paid_cancel_hours', 24));
-            $start = (new \DateTime($row->booking_date . ' ' . $row->booking_time . ':00', new \DateTimeZone($this->siteTz())))->getTimestamp();
+        return ChangePolicy::locked($row, $this->siteTz());
+    }
 
-            return $start - time() < $hours * 3600;
-        } catch (\Throwable $e) {
-            return false;
+    /**
+     * What helps right after booking: the appointment in one's own calendar and the page to move it or cancel it. A
+     * request still to be confirmed has no calendar links: the time is not certain yet.
+     *
+     * @return array<string,string>
+     */
+    private function afterLinks(object $row, bool $manage = true): array
+    {
+        $out = [];
+        if ((string) $row->status === 'confirmed') {
+            $out['google'] = $this->mailCalendarUrl($row);
+            $out['ics']    = Uri::root() . 'index.php?option=com_ajax&group=system&plugin=webgbooking&format=raw&action=ics&token=' . rawurlencode((string) $row->manage_token);
         }
+        if ($manage && !$this->changeLocked($row)) {
+            $out['manage'] = $this->manageUrl($row, Uri::root());
+            $out['policy'] = ChangePolicy::text(($row->payment_status ?? '') === 'paid');
+        }
+
+        return array_filter($out, 'strlen');
+    }
+
+    /** The same links on the pages this plugin prints by itself (back from the payment). */
+    private function afterLinksHtml(object $row): string
+    {
+        $l   = $this->afterLinks($row);
+        $e   = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+        $btn = static fn(string $url, string $key, string $x = '') => ' <a class="btn btn-ghost" href="' . $e($url) . '"' . $x . '>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_' . $key)) . '</a>';
+
+        return (isset($l['google']) ? '<h2>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_AFTER_CAL')) . '</h2><p>' . $btn($l['google'], 'AFTER_GOOGLE', ' target="_blank" rel="noopener noreferrer"') . $btn($l['ics'], 'AFTER_ICS') . '</p>' : '')
+            . (isset($l['manage']) ? '<h2>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_AFTER_CHANGE')) . '</h2><p>' . $btn($l['manage'] . '#reschedule', 'AFTER_MOVE') . $btn($l['manage'] . '#cancel', 'AFTER_CANCEL') . '</p>' : '')
+            . (isset($l['policy']) ? '<p class="muted">' . $e($l['policy']) . '</p>' : '');
+    }
+
+    private function icsFile(string $token): void
+    {
+        $row = $this->bookingByToken($token);
+        $app = $this->getApplication();
+        $ics = $row && (string) $row->status === 'confirmed' ? $this->buildIcs($row) : '';
+        if ($ics === '') {
+            $this->managePage($ics === '' && $row ? $token : '');
+            return;
+        }
+        $app->setHeader('Content-Type', 'text/calendar; charset=utf-8', true);
+        $app->setHeader('Content-Disposition', 'attachment; filename="' . Text::_('PLG_SYSTEM_WEBGBOOKING_AFTER_FILE') . '.ics"', true);
+        $this->privacyHeaders($app);
+        $app->sendHeaders();
+        echo $ics;
+        $app->close();
     }
 
     /**
@@ -2892,6 +2953,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     private function collectCustomFields(array $defs, $input)
     {
+        $this->wrongAnswer = '';
         if (!$defs) {
             return '';
         }
@@ -2915,6 +2977,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if ($type === 'checkbox') {
                 $checked = \in_array(strtolower($val), ['1', 'on', 'true', 'yes'], true);
                 if ($req && !$checked) {
+                    $this->wrongAnswer = $name;
+
                     return false;
                 }
                 if ($checked) {
@@ -2929,6 +2993,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             if ($req && $val === '') {
+                $this->wrongAnswer = $name;
+
                 return false;
             }
             if ($val !== '') {
@@ -4515,6 +4581,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         if ($paid && \in_array($key, ['staff_cancelled', 'staff_cancelled_admin', 'staff_cancelled_quiet'], true)) {
             $notices[] = ['tone' => 'warn', 'text' => Text::sprintf($P . 'CANCEL_REFUND_STAFF', $amt, (string) ($orig->stripe_payment_intent ?? ''))];
+        }
+        if ($key === 'staff_cancelled' && trim((string) ($orig->cancel_reason ?? '')) !== '') {
+            $notices[] = ['tone' => 'info', 'text' => Text::sprintf($P . 'CANCEL_WHY_STAFF', (string) $orig->cancel_reason)];
         }
         $b['notices'] = ['type' => 'notices', 'notices' => $notices];
 
@@ -6384,6 +6453,26 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $this->respond(['days' => $days ?: (object) []]);
     }
 
+    /** The first free day and time from now on (site zone), looked for two months at a time and no further than about six months. */
+    private function nextFree(array $ev): void
+    {
+        $day = new \DateTime('today', new \DateTimeZone($this->siteTz()));
+        $end = (clone $day)->modify('+' . min(186, (int) $this->slotConfig($ev)['window']) . ' days');
+        while ($day <= $end) {
+            $to   = min((clone $day)->modify('+61 days'), $end);
+            $days = $this->freeDays($day->format('Y-m-d'), $to->format('Y-m-d'), $ev);
+            if ($days === null) {
+                break;
+            }
+            if ($days) {
+                $first = (string) array_key_first($days);
+                $this->respond(['ok' => true, 'date' => $first, 'time' => (string) $days[$first][0]]);
+            }
+            $day = (clone $to)->modify('+1 day');
+        }
+        $this->respond(['ok' => false]);
+    }
+
     /** The free times of every day of the range (at most 62 days): 'Y-m-d' => ['09:00', ...]. null = the calendars could not be read. */
     private function freeDays(string $from, string $to, array $ev): ?array
     {
@@ -6724,6 +6813,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'token'   => $row->manage_token,
             'ev'      => self::signEv($this->eventFromRow($row), (string) $this->getApplication()->get('secret')),
             'duration' => $this->rowDuration($row),
+            'openFirst' => (int) $this->params->get('open_first', 1) === 1,
+            'window'   => (int) $this->slotConfig($this->eventFromRow($row))['window'],
+            'phone'    => ChangePolicy::phone($row),
             'ajaxUrl' => Uri::root(true) . '/index.php?option=com_ajax&group=system&plugin=webgbooking&format=json',
             'siteTz'  => $this->siteTz(),
             // what the appointment is now (the customer's own zone): the confirmation shows it next to the new one
@@ -6743,32 +6835,47 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'rsConfirm' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_CONFIRM'),
                 'rsOk'      => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_OK'),
                 'bookErr'   => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR'),
-            ],
+            ] + WidgetConfig::extraLabels(),
         ];
         $cfgAttr = htmlspecialchars(json_encode($cfg, JSON_UNESCAPED_UNICODE), ENT_QUOTES, 'UTF-8');
 
         $cancelAction = Uri::root() . 'index.php?option=com_ajax&group=system&plugin=webgbooking&format=html&action=cancel';
 
-        $body = '<h1>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_TITLE')) . '</h1>'
-            . '<p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_INTRO')) . '</p>'
+        $locked = $this->changeLocked($row);
+        $rule   = $locked ? '' : ChangePolicy::text(($row->payment_status ?? '') === 'paid');
+        $body   = '<h1>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_TITLE')) . '</h1>'
+            . ($locked ? '' : '<p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_INTRO') . ($rule !== '' ? ' ' . $rule : '')) . '</p>')
             . '<table>'
             . '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_LABEL_DATE')) . '</td><td id="wgb-m-date">' . $e($dateFmt) . '</td></tr>'
             . '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_LABEL_TIME')) . '</td><td id="wgb-m-time">' . $e($timeTxt) . '</td></tr>'
             . '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_FIELD_NAME')) . '</td><td>' . $e($row->customer_name) . '</td></tr>'
             . $meet
             . '</table>'
-            . ($this->paidLocked($row)
-                ? '<hr><p class="muted">' . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_PAID_LOCKED', max(0, (int) $this->params->get('paid_cancel_hours', 24)))) . '</p>'
+            . ($locked
+                ? '<hr><p class="muted">' . $e(ChangePolicy::lockedText($row)) . '</p>' . $this->callButton($row)
                 : '<h2 id="reschedule">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_RESCHEDULE_TITLE')) . '</h2>'
                 . '<p class="muted">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_RS_STEPS')) . '</p>'
                 . '<div class="wgb-booking" data-wgb="' . $cfgAttr . '"></div>'
                 . '<hr>'
-                . '<form method="post" id="cancel" action="' . $e($cancelAction) . '">'
+                . '<details id="cancel"><summary class="btn btn-ghost">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_CANCEL_BTN')) . '</summary>'
+                . '<form method="post" action="' . $e($cancelAction) . '">'
+                . '<p><strong>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_CANCEL_SURE')) . '</strong></p>'
+                . '<label for="wgb-why">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_CANCEL_WHY')) . '</label><textarea id="wgb-why" name="reason" rows="3" maxlength="500"></textarea>'
                 . '<input type="hidden" name="token" value="' . $e($row->manage_token) . '">'
-                . '<button type="submit" class="btn btn-danger">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_CANCEL_BTN')) . '</button>'
-                . '</form>');
+                . '<button type="submit" class="btn btn-danger">' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_CANCEL_YES')) . '</button>'
+                . '</form></details>'
+                // the link "cancel" of the emails opens the question
+                . '<script>(function(){var d=document.getElementById("cancel");function o(){if(location.hash==="#cancel"){d.open=true;d.scrollIntoView();}}o();addEventListener("hashchange",o);})();</script>');
 
         $this->htmlPage(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_TITLE'), $body, $head);
+    }
+
+    private function callButton(object $row): string
+    {
+        $n = ChangePolicy::phone($row);
+        $e = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+
+        return $n !== '' ? '<p><a class="btn btn-ghost" href="tel:' . $e(preg_replace('/[^0-9+]/', '', $n)) . '">' . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_CHG_CALL_BTN', $n)) . '</a></p>' : '';
     }
 
     /** Cancel a booking (POST only): delete the calendar event, notify, confirm. */
@@ -6790,17 +6897,18 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             );
         }
 
-        if ($this->paidLocked($row)) {
+        if ($this->changeLocked($row)) {
             $this->htmlPage(
                 Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_TITLE'),
                 '<h1>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_TITLE')) . '</h1><p class="muted">'
-                . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_PAID_LOCKED', max(0, (int) $this->params->get('paid_cancel_hours', 24)))) . '</p>'
+                . $e(ChangePolicy::lockedText($row)) . '</p>' . $this->callButton($row)
             );
         }
 
         $paid = ($row->payment_status ?? '') === 'paid' && (int) ($row->amount_cents ?? 0) > 0;
         try {
-            $this->cancelRow($row, false);
+            // why, in the customer's own words, if they wrote it: for the staff only
+            $this->cancelRow($row, false, true, mb_substr(trim(strip_tags((string) $this->getApplication()->getInput()->post->getString('reason', ''))), 0, 500));
         } catch (\Throwable $ex) {
         }
 
@@ -6898,7 +7006,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** Shared cancellation: DB status, Google event, email. $byAdmin: done by the staff; $tell false: the customer is not written to. */
-    private function cancelRow(object $row, bool $byAdmin, bool $tell = true): array
+    private function cancelRow(object $row, bool $byAdmin, bool $tell = true, string $reason = ''): array
     {
         $db  = Factory::getContainer()->get(DatabaseInterface::class);
         $seq = (int) ($row->seq ?? 0) + 1;
@@ -6911,6 +7019,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'seq'         => $seq,
             'pending_ctx' => null,
         ];
+        if ($reason !== '' && Planner::hasColumn($db, 'cancel_reason')) {
+            $changes->cancel_reason = $row->cancel_reason = $reason;
+        }
         $db->updateObject('#__webgbooking_bookings', $changes, 'id', true); // true: pending_ctx NULL is written
         $row->prev_status = $row->status;
         $row->status      = 'cancelled';
@@ -7018,8 +7129,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_MANAGE_NOT_FOUND')]);
         }
 
-        if ($this->paidLocked($row)) {
-            $this->respond(['ok' => false, 'message' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_PAID_LOCKED', max(0, (int) $this->params->get('paid_cancel_hours', 24)))]);
+        if ($this->changeLocked($row)) {
+            $this->respond(['ok' => false, 'message' => ChangePolicy::lockedText($row)]);
         }
 
         if ($row->booking_date === $date && $row->booking_time === $time) {
@@ -7099,7 +7210,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             if (!$slotOk) {
-                $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')]);
+                $this->respond(['ok' => false, 'slot' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')]);
             }
 
             if (!empty($row->google_event_id)) {
@@ -7120,6 +7231,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 // the page header follows the move at once (it used to show the old date and time until a reload)
                 'date'    => $this->rowDateFmt($rv),
                 'time'    => !empty($rv->_tz) ? $this->mailTime($rv) : (string) $rv->booking_time,
+                'links'   => $this->afterLinks($row, false),
             ]);
         } catch (\Throwable $e) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
@@ -7557,6 +7669,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             . 'tr:first-child td{border-top:0}td:first-child{color:#6a6a6a;width:130px}'
             . '.btn{display:inline-block;border:0;border-radius:8px;padding:11px 22px;font-weight:600;font-size:14px;cursor:pointer;text-decoration:none}'
             . '.btn-danger{background:#c0392b;color:#fff}.btn-ghost{background:#eef1f4;color:#1f2937}.ok{color:#1d6b3f}a{color:#1f2937}'
+            . 'details[id=cancel]>summary{list-style:none}details[id=cancel]>summary::-webkit-details-marker{display:none}details[id=cancel] label{display:block;font-size:14px;margin:0 0 4px}'
+            . 'details[id=cancel] form{margin-top:18px}details[id=cancel] textarea{box-sizing:border-box;width:100%;border:1px solid #9aa5b1;border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;margin:0 0 12px}'
             . 'hr{border:0;border-top:1px solid #eef1f4;margin:22px 0}';
 
         if (!headers_sent()) {
@@ -7567,7 +7681,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             header('X-Content-Type-Options: nosniff');
         }
 
-        echo '<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
+        echo '<!DOCTYPE html><html lang="' . htmlspecialchars($this->getApplication()->getLanguage()->getTag(), ENT_QUOTES, 'UTF-8') . '"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
             . '<title>' . htmlspecialchars($title, ENT_QUOTES, 'UTF-8') . '</title><style>' . $css . '</style>' . $head . '</head>'
             . '<body><div class="wrap"><div class="card">' . $body . '</div></div></body></html>';
 

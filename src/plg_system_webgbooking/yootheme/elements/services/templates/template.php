@@ -1,0 +1,52 @@
+<?php
+
+/**
+ * @package     WebG Booking
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later; see LICENSE
+ */
+
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
+use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
+use WebG\Plugin\System\Webgbooking\Extension\Webgbooking;
+use WebG\Plugin\System\Webgbooking\Service\ElementKit;
+
+\defined('_JEXEC') or die;
+
+// The services as cards, each with the way to its own booking page. Chosen one by one, or all those of the public list.
+$only = array_filter(array_map('intval', (array) ($props['only'] ?? [])));
+$rows = $only ? array_filter(array_map(static fn(int $id) => EventTypes::get($id), array_values($only))) : EventTypes::listed();
+if (!$rows) {
+    return;
+}
+$e    = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+$tag  = ElementKit::headingTag($props);
+$lang = Factory::getApplication()->getLanguage()->getTag();
+$text = trim((string) ($props['button_text'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_BOOK');
+$el   = $this->el('div', ['class' => ['wgb-services']]);
+
+?>
+<?= $el($props, $attrs) ?>
+    <div class="<?= ElementKit::gridClass($props) ?>" uk-grid>
+        <?php foreach ($rows as $r) :
+            [$price] = WidgetConfig::priceCfg(EventTypes::props($r));
+            $min     = (int) ($r->duration ?? 0) ?: (int) WidgetConfig::pluginParams()->get('slot_duration', 30);
+            $meta    = ElementKit::meta([
+                !empty($props['show_duration']) ? $min . ' ' . Text::_('PLG_SYSTEM_WEBGBOOKING_MINUTES') : '',
+                !empty($props['show_price']) && !empty($price['amt']) ? Webgbooking::formatAmount((int) $price['amt'], (string) $price['cur'], $lang) : '',
+            ]);
+            $about   = trim((string) ($r->description ?? ''));
+            ?>
+            <div>
+                <div class="<?= ElementKit::cardClass($props) ?> uk-flex uk-flex-column">
+                    <<?= $tag ?> class="el-title uk-card-title uk-margin-remove-bottom"><?= $e($r->title) ?></<?= $tag ?>>
+                    <?php if ($meta !== '') : ?><div class="el-meta uk-text-meta uk-margin-small-top"><?= $meta ?></div><?php endif ?>
+                    <?php if (!empty($props['show_description']) && $about !== '') : ?><div class="el-content uk-margin-small-top"><?= nl2br($e(strip_tags($about))) ?></div><?php endif ?>
+                    <div class="uk-margin-top uk-margin-auto-top uk-padding-small uk-padding-remove-horizontal uk-padding-remove-bottom"><a class="el-link <?= $e(ElementKit::buttonClass($props)) ?>" href="<?= $e(ElementKit::url((string) $r->slug)) ?>" aria-label="<?= $e($text . ': ' . $r->title) ?>"><?= $e($text) ?></a></div>
+                </div>
+            </div>
+        <?php endforeach ?>
+    </div>
+</div>

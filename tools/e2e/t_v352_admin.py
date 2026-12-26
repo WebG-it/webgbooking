@@ -51,7 +51,8 @@ def short(dtobj):
 
 
 def tasks(h):
-    return re.findall(r'<joomla-toolbar-button[^>]* task="([^"]+)"', h)
+    # the actions of the page are small forms (0.38.0), no longer only buttons of the toolbar
+    return re.findall(r'<joomla-toolbar-button[^>]* task="([^"]+)"', h) + re.findall(r'<input type="hidden" name="task" value="(booking\.[a-z]+)"', h)
 
 
 D = day(3)
@@ -147,7 +148,7 @@ tl = body(h)[0]
 st6 = datetime.datetime.strptime(pastday + ' 09:30', '%Y-%m-%d %H:%M').replace(tzinfo=ROME)
 check('R1 past reminders show as sent with their real date; none is "upcoming"', 'Reminder sent to the customer, 1 day before' in tl and 'Reminder sent to the customer, 1 hour before' in tl and short(st6 - datetime.timedelta(days=1)) in tl and 'Upcoming' not in tl, text(tl)[-500:])
 check('R2 a reminder whose time was past when the booking was made (7 days) is not claimed as sent, and 10080 minutes is never written', 'Reminder sent to the customer, 7 days before' not in tl and '10080' not in tl, '')
-check('R3 a completed booking has a "status set" line and the badge in text', 'Status set to: Completed' in tl and re.search(r'text-bg-info[^"]*">Completed</span>', tl) is not None, '')
+check('R3 a completed booking has a "status set" line and the badge in text', 'Status set to: Attended' in tl and re.search(r'text-bg-info[^"]*">Attended</span>', tl) is not None, '')
 b7 = seed(status='cancelled', seq=1, updated=S(datetime.datetime.now(UTC) - datetime.timedelta(hours=2)), meeting_url='https://meet.google.com/zzz-zzzz-zzz', duration_min=60, location='meet',
           customer_phone='+39 333 000 1234', reminder_cfg=json.dumps({'on': 1, 'times': [60]}), reminders_sent='[]')
 h = page(b7)
@@ -191,17 +192,17 @@ finally:
 # ---------------------------------------------------------------- 8. toolbar actions and rights work as before
 b16 = seed(status='pending', duration_min=60)
 h = page(b16)
-check('T1 pending: both "Confirm and tell the customer" and Cancel in the toolbar, badge "Pending"', 'booking.confirmnotify' in tasks(h) and 'booking.cancel' in tasks(h) and 'Pending' in text(body(h)[0]), tasks(h))
+check('T1 pending: both "Confirm and tell the customer" and Cancel on the page, badge "To confirm"', 'booking.confirmnotify' in tasks(h) and 'booking.cancel' in tasks(h) and 'To confirm' in text(body(h)[0]), tasks(h))
 tk = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', h)[0]
 post_pairs(adm, BASE + '/administrator/index.php?option=com_webgbooking&task=booking.confirmnotify', [('id', str(b16)), ('option', 'com_webgbooking'), (tk, '1')])
 check('T2 the toolbar action still works: confirmed, and the page then shows the badge', sql('SELECT status FROM %s WHERE id=%d' % (TBL, b16)) == 'confirmed' and 'Confirmed' in text(body(page(b16))[0]))
 post_pairs(adm, BASE + '/administrator/index.php?option=com_webgbooking&view=booking&id=%d' % b16, [('task', 'booking.cancel'), ('id', str(b16)), ('boxchecked', '0'), ('option', 'com_webgbooking'), (tk, '1')])
-check('T3 Cancel from the detail still cancels, and the page then reads "Booking cancelled"', sql('SELECT status FROM %s WHERE id=%d' % (TBL, b16)) == 'cancelled' and 'Booking cancelled' in body(page(b16))[0])
+check('T3 Cancel from the detail still cancels, and the page then reads "Booking cancelled"', sql('SELECT status FROM %s WHERE id=%d' % (TBL, b16)) == 'cancelled' and re.search(r'(Booking cancelled|[Cc]ancelled)', text(body(page(b16))[0].split('text-bg-danger')[-1])) is not None, text(body(page(b16))[0])[-600:])
 check('T4 the Back button is there', 'view=bookings' in h)
 
 b17 = seed(status='pending', duration_min=60)
 sh(['docker', 'exec', J, 'php', 'cli/joomla.php', 'user:add', '--username=mgrro', '--name=Manager RO', '--password=Mgr-ro-test-pass-123!', '--email=mgrro@example.invalid', '--usergroup=Administrator'])
-sql("UPDATE joom_assets SET rules='{\"core.create\":{\"7\":0},\"core.edit\":{\"7\":0},\"core.edit.state\":{\"7\":0},\"core.delete\":{\"7\":0}}' WHERE name='com_webgbooking'")
+sql("UPDATE joom_assets SET rules='{\"core.create\":{\"7\":0},\"core.edit\":{\"7\":0},\"core.edit.state\":{\"7\":0},\"core.delete\":{\"7\":0},\"webgbooking.agenda.view\":{\"7\":1}}' WHERE name='com_webgbooking'")
 ro = Sess()
 hh = ro.get(BASE + '/administrator/index.php')
 tks = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', hh)

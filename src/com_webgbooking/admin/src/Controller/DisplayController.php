@@ -45,7 +45,7 @@ class DisplayController extends BaseController
     /** what = bookings | customers | operators, as = csv | xlsx | ods */
     public function export(): void
     {
-        $this->send($this->input->getCmd('what', ''), $this->input->getCmd('as', ''));
+        $this->send($this->app->getInput()->getCmd('what', ''), $this->app->getInput()->getCmd('as', ''));
     }
 
     private function send(string $what, string $as): void

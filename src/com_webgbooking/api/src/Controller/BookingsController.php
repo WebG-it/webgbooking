@@ -59,7 +59,7 @@ class BookingsController extends ApiBase
         $this->filter('status') === 'attention' ? $m->setState('filter.status', 'attention') : $m->setState('filter.statuses', $this->filters('status'));
         $m->setState('filter.origin', $this->filters('origin'));
         $m->setState('filter.payment', $this->filters('payment'));
-        $list = $this->input->get('list', [], 'array');
+        $list = $this->app->getInput()->get('list', [], 'array');
         $sort = \is_string($list['ordering'] ?? null) && $list['ordering'] !== '' ? $list['ordering'] : 'date';
         $by   = ['date' => 'booking_date', 'created' => 'created', 'id' => 'id', 'name' => 'customer_name', 'status' => 'status'][$sort] ?? null;
         $dir  = strtoupper(\is_string($list['direction'] ?? null) && $list['direction'] !== '' ? $list['direction'] : 'asc');
@@ -204,6 +204,11 @@ class BookingsController extends ApiBase
 
             return;
         }
+        if (isset($b['notify']) && !\is_bool($b['notify'])) {
+            $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_NOTIFY')); // "false" or 0 would be read as yes when cancelling
+
+            return;
+        }
         $notify = ($b['notify'] ?? false) === true;
         $meta   = [];
         if ($move) {
@@ -321,7 +326,7 @@ class BookingsController extends ApiBase
             'updated'        => (string) ($r->updated ?? '') ?: (string) $r->created,
             'attention'      => strtolower((string) (Attention::explain($r)['code'] ?? '')),
         ];
-        if ($this->input->getInt('personal', 1) === 0) {
+        if ($this->app->getInput()->getInt('personal', 1) === 0) {
             return $out;
         }
         $out += ['name' => (string) $r->customer_name, 'email' => (string) $r->customer_email, 'phone' => (string) $r->customer_phone];
@@ -332,7 +337,7 @@ class BookingsController extends ApiBase
                     $answers[] = ['question' => (string) $a['l'], 'answer' => (string) ($a['v'] ?? '')];
                 }
             }
-            $out += ['guest_email' => (string) ($r->guest_email ?? ''), 'notes' => (string) ($r->notes ?? ''), 'internal_notes' => (string) ($r->internal_notes ?? ''), 'answers' => $answers];
+            $out += ['guest_email' => (string) ($r->guest_email ?? ''), 'notes' => (string) ($r->notes ?? ''), 'internal_notes' => (string) ($r->internal_notes ?? ''), 'cancel_reason' => (string) ($r->cancel_reason ?? ''), 'answers' => $answers];
         }
 
         return $out;

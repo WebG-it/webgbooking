@@ -49,6 +49,7 @@ if part('bookings'):
     s0=[x for x in api('t_super','services')[1]['data'] if x['attributes']['slug']=='consulenza'][0]; w0=s0['attributes']['ways'][0]['way']
     fr=at(api('t_mgr','slots?filter[service]=%s&filter[from]=2027-01-11&filter[to]=2027-01-22&filter[way]=%s'%(s0['id'],w0))[1])[0]
     c,j=api('t_mgr','bookings','POST',{'service':int(s0['id']),'date':fr['date'],'time':fr['times'][0],'way':w0,'name':'Prova Api Due','email':'api.due@example.com'}); t('create',c==201,(c,str(j)[:300])); b=jid(j); B1='bookings/%d'%b
+    for v in ('false',0,1): code('notify only true or false',400,'t_mgr',B1,'PATCH',{'status':'confirmed','notify':v})
     c,j=api('t_mgr',B1,'PATCH',{'name':'Prova Api Tre','phone':'+39 011 000','notes':'porta <i>referto</i>','internal_notes':'interna'}); x=one_(j); t('data',c==200 and x['name']=='Prova Api Tre' and x['phone']=='+39 011 000' and x['notes']=='porta referto' and x['internal_notes']=='interna',(c,str(j)[:400]))
     code('wrong email',400,'t_mgr',B1,'PATCH',{'email':'no'}); code('a list is no name',400,'t_mgr',B1,'PATCH',{'name':['x']}); code('data and state together',400,'t_mgr',B1,'PATCH',{'name':'X','status':'completed'})
     c,j=api('t_mgr',B1,'PATCH',{'resend':True}); t('resend says if it went',c==200 and 'mail' in j.get('meta',{}),(c,str(j)[-300:]))
@@ -102,6 +103,15 @@ if part('studio'):
     lg=sql("select message_language_key,message from jp_action_logs where id>%d and extension='com_webgbooking.structure'"%L0); t('structure in the log, from the API',all(k in lg for k in('S_CREATED','S_CHANGED','S_DELETED')) and lg.count('LOG_VIA_API')==len(lg.splitlines()),lg[:500]); t('no contact in the log',not any(k in lg for k in('op@example.com','011 22')),lg[:500])
     for q in ('operators where id','schedules where operator_id','service_operator where operator_id'): sql("delete from jp_webgbooking_%s=%d"%(q,op))
 if part('off'):
+    import json as J
+    cf='wgb_probe.cfg'; keep=open(cf,encoding='utf-8').read(); k=J.loads(keep); now=sql('select count(*),coalesce(max(id),0) from jp_webgbooking_operators; select count(*) from jp_webgbooking_exceptions')
+    for st in ('expired','invalid',None):
+        k['licence']={'studio':{**k['licence']['studio'],'state':st}} if st else {}; open(cf,'w',encoding='utf-8').write(J.dumps(k))
+        try:
+            for p in (O,O+'/2/schedule',O+'/2/services',ST+'places',E1): code('licence %s: read'%st,200,'t_super',p)
+            for p,m,b in ((O,'POST',{'title':'X'}),(O+'/2','PATCH',{'title':'X'}),(O+'/2/schedule','PATCH',{'own':False}),(O+'/2/services','PATCH',{'services':[]}),(ST+'places','POST',{'title':'X'}),(ST+'places/1','PATCH',{'title':'X'}),(E1,'POST',e1),(E1+'/1','DELETE',None)): code('licence %s: no write'%st,403,'t_super',p,m,b)
+        finally: open(cf,'w',encoding='utf-8').write(keep)
+    t('licence off: nothing written',now==sql('select count(*),coalesce(max(id),0) from jp_webgbooking_operators; select count(*) from jp_webgbooking_exceptions')); code('licence back',200,'t_super',O)
     sql("update jp_extensions set enabled=0 where element='studio' and folder='webgbooking'"); code('Studio off',404,'t_super',O); code('Studio off',404,'t_super',E1,'POST',e1); code('the core goes on',200,'t_super','bookings?page[limit]=1'); sql("update jp_extensions set enabled=1 where element='studio' and folder='webgbooking'")
     sql("update jp_extensions set enabled=0 where element='webgbooking' and folder='system'"); c,j=api('t_super','status'); t('engine off',c in(200,503),(c,str(j)[:300])); c,j=api('t_super','status/retry','POST'); t('engine off: retry',c in(404,503),(c,str(j)[:300])); sql("update jp_extensions set enabled=1 where element='webgbooking' and folder='system'")
 print('API2',' '.join(PARTS) or 'all',n[1],'/',n[0])

@@ -25,7 +25,11 @@ final class ElementRegistry
     /** The elements of the core: type => path of its element.php. */
     public static function core(string $yoothemeDir): array
     {
-        return ['wgb_booking' => $yoothemeDir . '/elements/booking/element.php'];
+        return [
+            'wgb_booking'  => $yoothemeDir . '/elements/booking/element.php',
+            'wgb_first'    => $yoothemeDir . '/elements/first/element.php',
+            'wgb_services' => $yoothemeDir . '/elements/services/element.php',
+        ];
     }
 
     /**

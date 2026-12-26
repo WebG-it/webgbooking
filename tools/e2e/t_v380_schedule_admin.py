@@ -188,7 +188,7 @@ zdata = open(m.group(1).strip(), 'rb').read()
 zf = zipfile.ZipFile(io.BytesIO(zdata))
 names = zf.namelist()
 check('S1 the package carries the new screens and layouts, every PHP file has the _JEXEC guard and none unserializes',
-      all(n in names for n in ('tmpl/schedule/edit.php', 'tmpl/exceptions/list.php', 'tmpl/exceptions/edit.php', 'tmpl/services/edit.php', 'tmpl/common/picker.php',
+      all(n in names for n in ('tmpl/schedule/edit.php', 'tmpl/exceptions/list.php', 'tmpl/exceptions/edit.php', 'tmpl/services/edit.php', 'tmpl/common/provider.php',
                                'src/Admin/ScheduleScreen.php', 'src/Admin/ExceptionsScreen.php', 'src/Admin/ServicesScreen.php'))
       and all('_JEXEC' in zf.read(n).decode('utf-8') and 'unserialize' not in zf.read(n).decode('utf-8') for n in names if n.endswith('.php')))
 
@@ -322,7 +322,7 @@ sch_post(adm, tk, BOB, [dict(weekday='1', start='', end='')], use='1')
 check('B47 saving Bob never touches the stretches of Anna', sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % ANNA) == '3' and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % BOB) == '0')
 sn = snap()
 h = adm.get(V('schedule', '&operator=%d' % DEF))
-check('B48 the first operator (S1-13): the page says he follows the hours of the site until he has his own, and has the form to save', 'follows the hours of the site' in h and 'until you give him own hours' in h and 'value="schedule.save"' in h and 'id="wgb_use_own"' in h and ' disabled' not in h[h.find('wgb_use_site') - 80:h.find('wgb_use_site') + 400], h[h.find('wgb-studio-schedule'):][:300])
+check('B48 the first operator (S1-13): the page says he follows the hours of the site until he has his own, and has the form to save', 'follows the hours of their place until you give them their own' in h and 'value="schedule.save"' in h and 'id="wgb_use_own"' in h and ' disabled' not in h[h.find('wgb_use_site') - 80:h.find('wgb_use_site') + 400], h[h.find('wgb-studio-schedule'):][:300])
 resp = sch_post(adm, tk, DEF, rows, use='0')
 check('B49 a write for the first operator is accepted now: three stretches stored for him, own hours', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3' and sql('SELECT use_site_hours FROM joom_webgbooking_operators WHERE id=%d' % DEF) == '0' and 'Saved' in follow(adm, resp))
 sql('DELETE FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF)
@@ -345,7 +345,7 @@ check('C2 the public slots of that day are gone, the day after is untouched', sl
 exid = int(sql('SELECT MAX(id) FROM joom_webgbooking_exceptions'))
 h = adm.get(V('exceptions', '&layout=edit&id=%d' % exid))
 check('C3 read back in the form: dates, all day, closed, the note', 'value="%s"' % MON in h and 'name="jform[whole_day]" id="wgb_ex_whole" value="1" checked' in h and 'value="Ferragosto"' in h and 'id="wgb_kind_closed" value="closed" checked' in h, h[h.find('wgb_ex_from') - 80:h.find('wgb_ex_from') + 200])
-check('C4 the list shows it (to come) with the day, "All day", "Closed"', MON in adm.get(V('exceptions')) and 'All day' in adm.get(V('exceptions')) and 'Closed' in adm.get(V('exceptions')))
+check('C4 the list shows it (to come) with the day, "All day", "Closed"', datetime.date.fromisoformat(MON).strftime('%d %B %Y') in adm.get(V('exceptions')) and 'All day' in adm.get(V('exceptions')) and 'Closed' in adm.get(V('exceptions')))
 resp = ex_post(adm, tk, exid, {'scope': 'site', 'date_from': MON, 'date_to': MON, 'start': '13:00', 'end': '15:00', 'kind': 'closed', 'note': 'Lunch'})
 check('C5 edit: a closed stretch of two hours, no new row, the slots lose exactly those', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_exceptions') == '1' and slots(cfg, MON) == grid([(540, 780), (900, 1080)]), slots(cfg, MON))
 resp = ex_post(adm, tk, 0, {'scope': 'operator', 'operator_id': str(DEF), 'date_from': SAT, 'date_to': SAT, 'start': '10:00', 'end': '12:00', 'kind': 'open', 'note': 'Extra'})
@@ -556,50 +556,53 @@ mgr = login('wgbmgr', MGR_PW)
 for v in ('schedule', 'exceptions', 'services'):
     st, _, b = raw(mgr, 'GET', V(v))
     check('E7 a manager with no right on the component: the %s page is refused (403)' % v, st == 403, st)
-set_rules({'core.manage': {'6': 1}, 'core.create': {'6': 0}, 'core.edit': {'6': 0}, 'core.edit.state': {'6': 0}})
+ON, OFF = {'6': 1}, {'6': 0}
+CORE = {'core.manage': ON, 'core.create': ON, 'core.edit': ON, 'core.edit.state': ON, 'core.delete': ON}
+NOCORE = {'core.manage': ON, 'core.create': OFF, 'core.edit': OFF, 'core.edit.state': OFF, 'core.delete': OFF}
+# permissions of the product decide, not the rights of Joomla on the component: with every core right and none of ours nothing opens and nothing is written
+for label, rules_ in (('every right of Joomla but none on hours and structure', CORE), ('only the right to see the agenda', dict(CORE, **{'webgbooking.agenda.view': ON}))):
+    set_rules(rules_)
+    mgr = login('wgbmgr', MGR_PW)
+    for v in ('schedule', 'exceptions', 'services'):
+        st, _, h = raw(mgr, 'GET', V(v, '&operator=%d' % ANNA))
+        check('E8 %s: the %s page is refused (403), nothing of it shown' % (label, v), st == 403 and 'wgbScheduleTable' not in h and 'wgbServicesTable' not in h and 'wgbExceptionList' not in h, st)
+    mt = (tokens(mgr.get(BASE + P + '&view=bookings')) or [''])[0]
+    check('E8b (he has a valid token of his own)', len(mt) == 32)
+    for name, fn in WRITES:
+        st, hd, b = fn(mgr, mt)
+        check('E13 %s: %s refused (403) even with a valid token, nothing changes' % (label, name), st == 403 and snap() == sn, st)
+# the permission on the hours alone, with no right of Joomla to create or edit: hours and special days yes, services no
+set_rules(dict(NOCORE, **{'webgbooking.schedule.own': ON}))
 mgr = login('wgbmgr', MGR_PW)
 h = mgr.get(V('schedule', '&operator=%d' % ANNA))
-check('E8 manage only: the hours page opens read only (fields disabled, no Save)', 'wgbScheduleTable' in h and 'disabled' in h and 'Save</button>' not in h)
-h = mgr.get(V('services', '&operator=%d' % ANNA))
-check('E9 manage only: the services page opens read only', 'wgbServicesTable' in h and 'Save</button>' not in h)
-h = mgr.get(V('exceptions'))
-check('E10 manage only: the exceptions list shows no Add and "View" instead of "Edit"', 'wgbExceptionList' in h and 'Add special day' not in h and '>View<' in h)
-st, _, b = raw(mgr, 'GET', V('exceptions', '&layout=edit&id=0'))
-check('E11 manage only: the form for a new exception is not opened (back to the list)', st in (302, 303))
-h = mgr.get(V('exceptions', '&layout=edit&id=%d' % KEEP))
-check('E12 manage only: an exception opens read only, with no delete', 'disabled' in h and 'Save</button>' not in h and 'exception.delete' not in h)
-mt = (tokens(mgr.get(V('exceptions', '&layout=edit&id=%d' % KEEP))) or [tk])[0]
-for name, fn in WRITES:
-    st, hd, b = fn(mgr, mt)
-    check('E13 no write right: %s refused (403) even with a valid token, nothing changes' % name, st == 403 and snap() == sn, st)
-set_rules({'core.manage': {'6': 1}, 'core.create': {'6': 1}, 'core.edit': {'6': 0}, 'core.edit.state': {'6': 0}})
-mgr = login('wgbmgr', MGR_PW)
-mt = (tokens(mgr.get(V('exceptions', '&layout=edit&id=0'))) or [''])[0]
-check('E14 create right only: the form for a new exception has a Save and a token', bool(mt) and 'Save</button>' in mgr.get(V('exceptions', '&layout=edit&id=0')))
-st, _, b = G_EXC(mgr, mt)
-check('E15 create right only: an exception can be created', st == 303 and sql("SELECT COUNT(*) FROM joom_webgbooking_exceptions WHERE date_from='%s' AND note IS NULL" % TUE) == '1', st)
-sql("DELETE FROM joom_webgbooking_exceptions WHERE date_from='%s'" % TUE)
+mt = (tokens(h) or [''])[0]
+check('E14 permission on the hours: the hours page has the form to save', 'value="schedule.save"' in h and len(mt) == 32)
 sn = snap()
-for name, fn in (('hours', G_SCH), ('exception delete', G_EXD), ('services', G_SVC)):
-    st, hd, b = fn(mgr, mt)
-    check('E16 create right only: %s is refused (403)' % name, st == 403 and snap() == sn, st)
-set_rules({'core.manage': {'6': 1}, 'core.create': {'6': 0}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 0}})
-mgr = login('wgbmgr', MGR_PW)
-mt = (tokens(mgr.get(V('exceptions', '&layout=edit&id=%d' % KEEP))) or [''])[0]
-st, _, b = G_EXC(mgr, mt)
-check('E17 edit right only: creating an exception is refused (403)', st == 403 and snap() == sn, st)
-st, _, b = G_SCH(mgr, mt)
-check('E18 edit right only: the hours can be saved', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d AND weekday=4' % ANNA) == '1', st)
 st, _, b = G_SVC(mgr, mt)
-check('E19 edit right only: the services can be saved', st == 303 and sql('SELECT duration FROM joom_webgbooking_service_operator WHERE service_id=%d AND operator_id=%d' % (svc, ANNA)) == '50', st)
+check('E16 permission on the hours: the services (price and duration) are refused (403)', st == 403 and snap() == sn, st)
+st, _, b = G_EXC(mgr, mt)
+check('E15 permission on the hours: a special day can be created', st == 303 and sql("SELECT COUNT(*) FROM joom_webgbooking_exceptions WHERE date_from='%s' AND note IS NULL" % TUE) == '1', st)
+sql("DELETE FROM joom_webgbooking_exceptions WHERE date_from='%s'" % TUE)
+st, _, b = G_SCH(mgr, mt)
+check('E18 permission on the hours: the hours can be saved', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d AND weekday=4' % ANNA) == '1', st)
 st, _, b = G_EXD(mgr, mt)
-check('E20 edit right only: an exception can be deleted', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_exceptions WHERE id=%d' % KEEP) == '0', st)
+check('E20 permission on the hours: a special day can be deleted', st == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_exceptions WHERE id=%d' % KEEP) == '0', st)
+# the permission on the structure alone: the services yes, the hours of the people no
+set_rules(dict(NOCORE, **{'webgbooking.structure': ON}))
+mgr = login('wgbmgr', MGR_PW)
+mt = (tokens(mgr.get(V('operators', '&layout=edit&id=%d' % ANNA))) or [''])[0]
+sn = snap()
+for name, fn in (('hours', G_SCH), ('exception create', G_EXC)):
+    st, _, b = fn(mgr, mt)
+    check('E17 permission on the structure only: %s refused (403), nothing changes' % name, len(mt) == 32 and st == 403 and snap() == sn, st)
 set_rules(json.loads(rules0) if rules0.startswith('{') else {})
 sql("DELETE FROM joom_user_usergroup_map WHERE user_id IN (SELECT id FROM joom_users WHERE username='wgbmgr')")
 sql("DELETE FROM joom_users WHERE username='wgbmgr'")
 # the licence
+sql("DELETE FROM joom_webgbooking_exceptions WHERE note='keep'")
 sql("INSERT INTO joom_webgbooking_exceptions (scope,scope_id,date_from,date_to,kind,note) VALUES ('site',NULL,'%s','%s','closed','keep')" % (MON, MON))
 KEEP = int(sql("SELECT id FROM joom_webgbooking_exceptions WHERE note='keep'"))
+sv_post(adm, tk, ANNA, {str(svc): {'on': '1', 'duration': '50'}})      # her own duration, used by E26
 sch_post(adm, tk, ANNA, rows, use='0')
 sn = snap()
 G_EXD = lambda s, t: ex_post(s, t, KEEP, {}, action='exception.delete')
@@ -640,7 +643,7 @@ for label, page in (('hours', adm.get(V('schedule', '&operator=%d' % ANNA))), ('
     check('F1 %s: names, places, services and notes with markup are shown as text' % label, not bad, bad)
 check('F2 the warning with the name of a place that has markup is escaped too', '&lt;img src=x onerror=alert(3)&gt;' in adm.get(V('schedule', '&operator=%d' % ANNA)))
 h = adm.get(V('schedule', '&operator=%d' % ANNA))
-check('F3 the picker link of an operator carries only a number', re.findall(r'operator=([^"&]*)"', h) and all(x.isdigit() for x in re.findall(r'operator=([^"&]*)"', h)))
+check('F3 the picker link of an operator carries only a number', re.findall(r'href="[^"]*[?;]operator=([^"&]*)', h) and all(x.isdigit() for x in re.findall(r'href="[^"]*[?;]operator=([^"&]*)', h)))
 st_, _, h = raw(adm, 'GET', V('schedule', '&operator=%s' % urllib.parse.quote('"><script>alert(9)</script>', safe='')))
 check('F4 a hostile operator in the address (a script tag) is stopped by the .htaccess of Joomla (403) or read as a number: never a script in a page', st_ == 403 or ('<script>alert(9)' not in h and 'wgbScheduleTable' in h), (st_, re.sub(r'\s+', ' ', h[:200])))
 st_, _, h = raw(adm, 'GET', V('schedule', '&operator=' + urllib.parse.quote("%d OR 1=1" % ANNA, safe='')))
@@ -659,8 +662,8 @@ check('G0 the first operator alone, no rows, follows the site (as the 0.37.0): t
 # own hours with no stretch: the first operator keeps the site (the others would be closed); the page says so
 resp = sch_post(adm, tk, DEF, [dict(weekday='1', start='', end='')], use='0')
 page = follow(adm, resp)
-check('G1 own hours without a stretch for the first operator: saved, a warning that he follows the site, and the slots are the site grid', resp[0] == 303 and sql('SELECT use_site_hours FROM joom_webgbooking_operators WHERE id=%d' % DEF) == '0' and 'until you add one he follows the hours of the site' in page and slots(cfg, MON) == SITE, re.sub(r'\s+', ' ', page[page.find('Saved'):page.find('Saved') + 200]))
-check('G1b the same page, shown again, keeps the warning', 'until you add one he follows the hours of the site' in adm.get(V('schedule', '&operator=%d' % DEF)))
+check('G1 own hours without a stretch for the first operator: saved, a warning that he follows the site, and the slots are the site grid', resp[0] == 303 and sql('SELECT use_site_hours FROM joom_webgbooking_operators WHERE id=%d' % DEF) == '0' and 'until you add one they follow the hours of the place' in page and slots(cfg, MON) == SITE, re.sub(r'\s+', ' ', page[page.find('Saved'):page.find('Saved') + 200]))
+check('G1b the same page, shown again, keeps the warning', 'until you add one they follow the hours of the place' in adm.get(V('schedule', '&operator=%d' % DEF)))
 rowsF = [dict(weekday='1', start='10:00', end='12:00'), dict(weekday='1', start='15:00', end='16:30'), dict(weekday='6', start='09:00', end='11:00')]
 resp = sch_post(adm, tk, DEF, rowsF, use='0')
 check('G2 own hours with stretches: stored for the first operator only (Anna untouched)', resp[0] == 303 and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % DEF) == '3' and sql('SELECT COUNT(*) FROM joom_webgbooking_schedules WHERE operator_id=%d' % ANNA) == '0')

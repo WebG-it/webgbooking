@@ -78,7 +78,7 @@ abstract class ApiBase extends BaseController
 
     protected function filter(string $name): string
     {
-        $f = $this->input->get('filter', [], 'array');
+        $f = $this->app->getInput()->get('filter', [], 'array');
         $v = $f[$name] ?? '';
 
         return \is_scalar($v) ? trim((string) $v) : '';
@@ -93,13 +93,13 @@ abstract class ApiBase extends BaseController
     /** What is in the address (":id"): Joomla writes it among the data of the body when the request is a POST. */
     protected function route(string $name): string
     {
-        return (string) ($this->input->getMethod() === 'POST' ? $this->input->post : $this->input)->get($name, '', 'string');
+        return (string) ($this->app->getInput()->getMethod() === 'POST' ? $this->app->getInput()->post : $this->app->getInput())->get($name, '', 'string');
     }
 
     /** page[offset] and page[limit], as in the web services of Joomla. @return array{0:int,1:int} */
     protected function page(): array
     {
-        $page = $this->input->get('page', [], 'array');
+        $page = $this->app->getInput()->get('page', [], 'array');
         $int  = static fn(string $k, int $d): int => \is_scalar($page[$k] ?? null) ? (int) $page[$k] : $d;
 
         return [max(0, $int('offset', 0)), max(1, min(self::MAX, $int('limit', 50)))];
@@ -144,7 +144,7 @@ abstract class ApiBase extends BaseController
     /** What was sent in the body: a plain JSON object, or the "attributes" of a JSON:API one. null = not an object. */
     protected function body(): ?array
     {
-        $b = json_decode((string) $this->input->json->getRaw(), true);
+        $b = json_decode((string) $this->app->getInput()->json->getRaw(), true);
         if (\is_array($b) && \is_array($b['data']['attributes'] ?? null)) {
             $b = $b['data']['attributes'];
         }

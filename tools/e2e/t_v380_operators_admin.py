@@ -168,9 +168,9 @@ month0 = month('', D_M1, D_M2)
 # ------------------------------------------------------------------ A. the controller that delegates
 h = adm.get(LIST)
 check('A1 the operators page opens inside the component, with the entry in the navigation (the address escaped once, not twice)',
-      'id="wgbOperatorList"' in h and 'task=pack.display&amp;pack=studio&amp;view=operators">Operators</a>' in h and '&amp;amp;' not in h.split('wgb-studio-operators')[0].split('<main')[-1], h[:200])
+      'id="wgbOperatorList"' in h and re.search(r'task=pack\.display&amp;pack=studio&amp;view=operators"[^>]*>(?:\s|<[^>]+>)*Providers', h) is not None and '&amp;amp;' not in h.split('wgb-studio-operators')[0].split('<main')[-1], h[:200])
 check('A2 the first operator is listed as "Main" and Active, with no delete button anywhere', ('badge bg-info ms-1">Main<' in h) and 'Active</span>' in h and 'delete' not in h.lower().split('<table')[1].split('</table>')[0])
-check('A3 a licensed user who may create sees "Add Operator" (operators.multi is on)', 'Add Operator' in h)
+check('A3 a licensed user who may create sees "Add Provider" (operators.multi is on)', 'Add Provider' in h)
 for name, url in (('an unknown package', LIST.replace('pack=studio', 'pack=nope')), ('a package name with a path', LIST.replace('pack=studio', 'pack=..%2Fstudio')),
                   ('a name in capitals', LIST.replace('pack=studio', 'pack=Studio')), ('an unknown view', LIST.replace('view=operators', 'view=zzz')),
                   ('a view with a path', LIST.replace('view=operators', 'view=..%2Fx')), ('no package', BASE + P + '&task=pack.display')):
@@ -196,7 +196,8 @@ check('B3 the first operator is the one of the 0.37.0, still the default and unt
 nid = new['id']
 h = adm.get(EDIT + str(nid))
 check('B4 the form of an operator opens with the saved values', 'value="Dr. Anna Bianchi"' in h and 'value="anna@example.invalid"' in h and 'value="#1a73e8"' in h and 'Riceve il martedi' in h, h[h.find('jform_title') - 100:h.find('jform_title') + 300])
-check('B5 the form has the calendars of the connected Google account (mock) to choose from', 'name="jform[google_write]"' in h and 'altro@example.invalid' in h and 'name="jform[google_read][]"' in h)
+hc = adm.get(EDIT + str(nid) + '&part=calendar')
+check('B5 the calendar page of the card has the calendars of the connected Google account (mock) to read; the one to write is not asked (it is the one of the Google page)', 'name="jform[google_write]"' not in h + hc and 'altro@example.invalid' in hc and 'name="jform[google_read][]"' in hc)
 resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'email': 'anna@example.invalid', 'phone': '011 999 888', 'color': '#00aa55', 'bio': 'Nuova presentazione', 'state': '1'})
 rows = ops()
 cur = next(r for r in rows if r['id'] == nid)
@@ -230,28 +231,33 @@ rb = book('def', Dd, '09:00', email='pub-op@example.invalid')
 check('B14 a public booking still works and goes to the first operator', rb.get('ok') is True and sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='pub-op@example.invalid'") == '1', rb)
 
 # ------------------------------------------------------------------ C. Google calendars of the operator (mock)
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_write': 'altro@example.invalid'}, **{'jform[google_read][]': ['altro@example.invalid', 'primary']})
-cur = next(r for r in ops() if r['id'] == nid)
-check('C1 the write calendar and the read calendars chosen from the list are saved (JSON for the read ones)', cur['gw'] == 'altro@example.invalid' and json.loads(cur['gr']) == ['altro@example.invalid', 'primary'], cur)
-h = adm.get(EDIT + str(nid))
-check('C2 the form shows them chosen', re.search(r'value="altro@example.invalid" selected', h) is not None and h.count('checked') >= 2)
+GF = {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_form': '1'}      # what the calendar page of the card posts
+CAL = EDIT + str(nid) + '&part=calendar'
+gr = lambda: next(r for r in ops() if r['id'] == nid)['gr']
+resp = save(adm, tk, nid, GF, **{'jform[google_read][]': ['altro@example.invalid', 'primary']})
+check('C1 the read calendars chosen from the list are saved (JSON)', json.loads(gr() or '[]') == ['altro@example.invalid', 'primary'], gr())
+h = adm.get(CAL)
+check('C2 the form shows them chosen', re.search(r'value="altro@example.invalid" checked', h) is not None and re.search(r'value="primary" checked', h) is not None)
 snap = snapshot()
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_write': 'attacker@evil.invalid'}, **{'jform[google_read][]': ['primary']})
+resp = save(adm, tk, nid, GF, **{'jform[google_read][]': ['primary', 'attacker@evil.invalid']})
 check('C3 a calendar that is not one of the connected account is refused, nothing saved', 'not one of those' in follow(adm, resp) and snapshot() == snap)
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_write': ''}, **{'jform[google_read][]': ['primary', "x'; DROP TABLE joom_users;--"]})
+resp = save(adm, tk, nid, dict(GF, google_write='attacker@evil.invalid'), **{'jform[google_read][]': ['primary']})
+check('C3b nor as the calendar to write, a field the form does not have', 'not one of those' in follow(adm, resp) and snapshot() == snap)
+resp = save(adm, tk, nid, GF, **{'jform[google_read][]': ['primary', "x'; DROP TABLE joom_users;--"]})
 check('C4 a read calendar that is not on the list (an SQL string) is refused, nothing saved', snapshot() == snap)
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_write': ''})
+resp = save(adm, tk, nid, GF)
 cur = next(r for r in ops() if r['id'] == nid)
-check('C5 no calendar chosen = null (the calendar of the Google connection)', cur['gw'] is None and cur['gr'] is None, cur)
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi', 'state': '1', 'google_write': 'altro@example.invalid'})
+check('C5 no calendar chosen = null (the calendars of the Google connection)', cur['gw'] is None and cur['gr'] is None, cur)
+save(adm, tk, nid, GF, **{'jform[google_read][]': ['altro@example.invalid']})
+kept = gr()
 jx('echo calendarlist > /tmp/gmock/google_fail')
-h = adm.get(EDIT + str(nid))
-check('C6 Google not answering: the form says so, shows the stored calendar as text and offers no choice', 'cannot be read now' in h and 'name="jform[google_write]"' not in h and 'altro@example.invalid' in h)
+h = adm.get(CAL)
+check('C6 Google not answering: the form says so, shows the stored calendar as text and offers no choice', 'cannot be read now' in h and 'name="jform[google_read][]"' not in h and 'altro@example.invalid' in h)
 resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi 2', 'state': '1'})
 cur = next(r for r in ops() if r['id'] == nid)
-check('C7 saving without the choice of calendars keeps the stored ones (and changes the rest)', cur['title'] == 'Dr.ssa Anna Bianchi 2' and cur['gw'] == 'altro@example.invalid', cur)
-resp = save(adm, tk, nid, {'title': 'Dr.ssa Anna Bianchi 2', 'state': '1', 'google_write': 'primary'})
-check('C8 a calendar posted while the list is not available is NOT taken (it could not be checked)', next(r for r in ops() if r['id'] == nid)['gw'] == 'altro@example.invalid')
+check('C7 saving without the choice of calendars keeps the stored ones (and changes the rest)', kept is not None and cur['title'] == 'Dr.ssa Anna Bianchi 2' and cur['gr'] == kept, cur)
+resp = save(adm, tk, nid, dict(GF, title='Dr.ssa Anna Bianchi 2'), **{'jform[google_read][]': ['primary']})
+check('C8 a calendar posted while the list is not available is NOT taken (it could not be checked)', gr() == kept, gr())
 jx('rm -f /tmp/gmock/google_fail')
 check('C9 no Google call writes anything: the single Google row is the same (no token copied to the operators)', sql("SELECT COUNT(*) FROM joom_webgbooking_operators WHERE google_write_calendar LIKE 'g:%' OR google_read_calendars LIKE '%g:%'") == '0')
 
@@ -386,36 +392,33 @@ check('G7 a manager with no right to manage the component: the list is refused (
 tkm = ''
 st, hd, b = raw(mgr, 'POST', SUBMIT, {'action': 'operator.save', 'id': '0', 'jform[title]': 'Mgr1', 'jform[state]': '1'})
 check('G8 ... and a write from him is refused (403), nothing created', st == 403 and snapshot() == snap, st)
-set_rules({'core.manage': {'6': 1}, 'core.create': {'6': 0}, 'core.edit': {'6': 0}, 'core.edit.state': {'6': 0}})
+ON, OFF = {'6': 1}, {'6': 0}
+HANDS = (('create', {'action': 'operator.save', 'id': '0', 'jform[title]': 'Mgr2', 'jform[state]': '1'}), ('edit', {'action': 'operator.save', 'id': str(kid), 'jform[title]': 'Mgr3', 'jform[state]': '1'}),
+         ('deactivate', {'action': 'operator.state', 'id': str(kid), 'state': '0'}))
+# every right of Joomla on the component, the bookings and the hours of everybody, but not the structure: the operators stay closed
+set_rules({'core.manage': ON, 'core.create': ON, 'core.edit': ON, 'core.edit.state': ON, 'core.delete': ON, 'webgbooking.agenda.view': ON, 'webgbooking.booking.edit': ON, 'webgbooking.schedule.own': ON, 'webgbooking.structure': OFF})
+mgr = login('wgbmgr', MGR_PW)
+for name, u_ in (('list', LIST), ('form', EDIT + str(kid)), ('form for a new one', EDIT + '0')):
+    st, hd, b = raw(mgr, 'GET', u_)
+    check('G9 without the permission on the structure: the %s is refused (403), whatever the other rights' % name, st == 403 and 'wgbOperatorList' not in b and 'jform[title]' not in b, st)
+mt = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', mgr.get(BASE + P + '&view=bookings'))
+mtk = mt[0] if mt else ''
+check('G11 (he has a valid token of his own)', len(mtk) == 32)
+for name, d in HANDS:
+    st, hd, b = raw(mgr, 'POST', SUBMIT, dict(d, **{mtk: '1'}))
+    check('G13 without the permission on the structure: %s refused (403) even with a valid token, nothing changes' % name, st == 403 and snapshot() == snap, st)
+# the permission on the structure is enough by itself (PackController: no core.edit is asked, it would open the event types and the emails too)
+set_rules({'core.manage': ON, 'core.create': OFF, 'core.edit': OFF, 'core.edit.state': OFF, 'webgbooking.structure': ON})
 mgr = login('wgbmgr', MGR_PW)
 st, hd, b = raw(mgr, 'GET', LIST)
-check('G9 a manager who may manage but not write: sees the list, with no Add, Edit or Activate / Deactivate', st == 200 and 'wgbOperatorList' in b and 'Add Operator' not in b and '>Edit<' not in b and 'Deactivate' not in b and '>View<' in b, st)
-st, hd, b = raw(mgr, 'GET', EDIT + str(kid))
-check('G10 ... the form opens read only: fields disabled, no Save', st == 200 and 'disabled' in b and '>Save<' not in b and 'Save</button>' not in b)
-tkm = token(mgr)
-check('G11 ... (he has a token of his own)', tkm == '' or len(tkm) == 32)
-st, hd, b = raw(mgr, 'GET', LIST.replace('view=operators', 'view=operators&layout=edit&id=0'))
-check('G12 ... and the form for a new operator is not opened for him (back to the list)', st in (302, 303))
-mt = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', mgr.get(EDIT + str(kid)))
-mtk = mt[0] if mt else tk
-for name, d in (('create', {'action': 'operator.save', 'id': '0', 'jform[title]': 'Mgr2', 'jform[state]': '1'}), ('edit', {'action': 'operator.save', 'id': str(kid), 'jform[title]': 'Mgr3', 'jform[state]': '1'}),
-                ('deactivate', {'action': 'operator.state', 'id': str(kid), 'state': '0'})):
-    d[mtk] = '1'
-    st, hd, b = raw(mgr, 'POST', SUBMIT, d)
-    check('G13 no write right: %s refused (403) even with a valid token, nothing changes' % name, st == 403 and snapshot() == snap, st)
-set_rules({'core.manage': {'6': 1}, 'core.create': {'6': 0}, 'core.edit': {'6': 1}, 'core.edit.state': {'6': 0}})
-mgr = login('wgbmgr', MGR_PW)
+check('G14 with the permission on the structure: the list, with Add and Edit', st == 200 and 'wgbOperatorList' in b and 'Add Provider' in b and '>Edit<' in b, st)
 mt = re.findall(r'<input type="hidden" name="([0-9a-f]{32})" value="1"', mgr.get(EDIT + str(kid)))
 mtk = mt[0] if mt else ''
-check('G14 edit right only: the form has a Save and a token', bool(mtk) and 'Save</button>' in mgr.get(EDIT + str(kid)))
-st, hd, b = raw(mgr, 'POST', SUBMIT, {'action': 'operator.save', 'id': '0', 'jform[title]': 'Mgr4', 'jform[state]': '1', mtk: '1'})
-check('G15 edit right only: creating is refused (403)', st == 403 and snapshot() == snap, st)
 st, hd, b = raw(mgr, 'POST', SUBMIT, {'action': 'operator.save', 'id': str(kid), 'jform[title]': 'Keep (edited by the manager)', 'jform[state]': '1', mtk: '1'})
-check('G16 edit right only: editing works', st == 303 and sql("SELECT title FROM joom_webgbooking_operators WHERE id=%d" % kid) == 'Keep (edited by the manager)', st)
-st, hd, b = raw(mgr, 'POST', SUBMIT, {'action': 'operator.save', 'id': str(kid), 'jform[title]': 'Keep', 'jform[state]': '0', mtk: '1'})
-check('G17 edit right only: switching an operator off through the form is refused (403, no edit.state)', st == 403 and sql("SELECT state FROM joom_webgbooking_operators WHERE id=%d" % kid) == '1', st)
+check('G16 ... editing works', st == 303 and sql("SELECT title FROM joom_webgbooking_operators WHERE id=%d" % kid) == 'Keep (edited by the manager)', st)
 st, hd, b = raw(mgr, 'POST', SUBMIT, {'action': 'operator.state', 'id': str(kid), 'state': '0', mtk: '1'})
-check('G18 edit right only: Deactivate refused (403)', st == 403 and sql("SELECT state FROM joom_webgbooking_operators WHERE id=%d" % kid) == '1', st)
+check('G17 ... and so does switching off', st == 303 and sql("SELECT state FROM joom_webgbooking_operators WHERE id=%d" % kid) == '0', st)
+sql("UPDATE joom_webgbooking_operators SET state=1 WHERE id=%d" % kid)
 sql("UPDATE joom_webgbooking_operators SET title='Keep' WHERE id=%d" % kid)
 set_rules(json.loads(rules0) if rules0.startswith('{') else {})
 sql("DELETE FROM joom_user_usergroup_map WHERE user_id IN (SELECT id FROM joom_users WHERE username='wgbmgr')")
@@ -429,7 +432,7 @@ for label, cfg in (('expired', {'licence': {'studio': {'state': 'expired', 'pack
                    ('an answer for another package', {'licence': {'studio': {'state': 'valid', 'pack': 'clinica'}}})):
     cfg_set(cfg)
     h = adm.get(LIST)
-    check('H1 licence %s: the list opens in read only, with the notice, no Add, no Edit, no Activate / Deactivate' % label, 'wgbOperatorList' in h and 'licence of WebG Booking Advance: Studio is not valid' in h and 'Add Operator' not in h and '>Edit<' not in h
+    check('H1 licence %s: the list opens in read only, with the notice, no Add, no Edit, no Activate / Deactivate' % label, 'wgbOperatorList' in h and 'licence of WebG Booking Advance: Studio is not valid' in h and 'Add Provider' not in h and '>Edit<' not in h
           and 'Deactivate' not in h and 'Activate' not in h.split('<table')[1] and '>View<' in h)
     h = adm.get(EDIT + str(kid))
     check('H2 licence %s: the form opens read only (fields disabled, no Save)' % label, 'disabled' in h and 'Save</button>' not in h and 'licence of WebG Booking Advance: Studio is not valid' in h)
@@ -494,7 +497,7 @@ kid = next((r['id'] for r in ops() if r['title'] == 'Dr. Agenda'), 0)
 nid2 = next((r['id'] for r in ops() if r['title'] == 'Dr. Senzamail'), 0)
 comp_params({'agenda_enabled': '0', 'agenda_time': '20:00'})
 h = adm.get(EDIT + str(kid))
-check('K1 the agenda email is off by default: the form says so', 'id="wgb-agenda-note" data-state="off"' in h and 'switched off' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])
+check('K1 the agenda email is off by default: the form says so', 'id="wgb-agenda-note" data-state="off"' in h and 'off for everybody' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])
 comp_params({'agenda_enabled': '1', 'agenda_time': '19:30'})
 h = adm.get(EDIT + str(kid))
 check('K2 on, an operator with an email: the form says he gets it, with the hour', 'data-state="on"' in h and '19:30' in h, h[h.find('wgb-agenda') - 50:h.find('wgb-agenda') + 250])

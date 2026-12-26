@@ -13,7 +13,7 @@ Come per il pannello serve anche "Accesso all'interfaccia di amministrazione" di
 | Metodo | Indirizzo | Cosa fa | Permesso |
 |---|---|---|---|
 | GET | `bookings` | Elenco | Vedere le prenotazioni |
-| GET | `bookings/<id>` | Una prenotazione, con note e risposte | Vedere le prenotazioni |
+| GET | `bookings/<id>` | Una prenotazione, con note, risposte e motivo dell'annullo (`cancel_reason`) | Vedere le prenotazioni |
 | GET | `bookings/<id>/history` | Chi ha fatto cosa, dal registro delle azioni | Vedere le prenotazioni |
 | GET | `bookings/<id>/slots` | Dove si puo' spostare: `filter[from]` obbligatorio, `filter[days]` (31 al massimo), `filter[operator]` | Modificare le prenotazioni |
 | POST | `bookings` | Nuova: `service`, `operator`, `date`, `time`, `way`, `name`, `email`, `phone`, `notes`, `internal_notes`, `location`, `notify` | Modificare le prenotazioni e Creare |
@@ -30,7 +30,7 @@ Come per il pannello serve anche "Accesso all'interfaccia di amministrazione" di
 - cambiare stato: `status` fra `pending`, `confirmed`, `completed`, `no-show`, `cancelled`;
 - correggere: `name`, `email`, `phone`, `guest_email`, `notes`, `internal_notes`, e `resend: true` per mandare di nuovo la conferma.
 
-`notify: true` avvisa il cliente. **`cancelled` avvisa il cliente**, come nel pannello, salvo `notify: false`: allora non parte niente (nemmeno da Google Calendar) e il registro delle azioni riporta la scelta. Dopo un annullo `meta.refund` e' vero se c'e' un pagamento da restituire a mano. Con `personal=0` nome, email, telefono e note non vengono mandati. Non c'e' nessuna eliminazione di prenotazioni.
+`notify: true` avvisa il cliente; vale solo `true` o `false`, ogni altro valore (`"false"`, `0`) da' 400. **`cancelled` avvisa il cliente**, come nel pannello, salvo `notify: false`: allora non parte niente (nemmeno da Google Calendar) e il registro delle azioni riporta la scelta. Dopo un annullo `meta.refund` e' vero se c'e' un pagamento da restituire a mano. Con `personal=0` nome, email, telefono e note non vengono mandati. Non c'e' nessuna eliminazione di prenotazioni.
 
 ```
 curl -g -H "Authorization: Bearer $TOKEN" \
