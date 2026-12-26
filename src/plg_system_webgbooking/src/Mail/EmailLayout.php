@@ -518,7 +518,7 @@ final class EmailLayout
     {
         $content = '';
         $text    = [];
-        $tokens  = ['appointment_box', 'answers_block', 'meet_button', 'calendar_link', 'change_links', 'payment_block', 'notices', 'backend_button', 'rebook_button'];
+        $tokens  = ['appointment_box', 'answers_block', 'meet_button', 'calendar_link', 'change_links', 'payment_block', 'notices', 'decide_button', 'backend_button', 'rebook_button'];
         // a block token becomes an element the cleaner keeps; after cleaning it is cut out again
         $tpl = (string) preg_replace('/\{(' . implode('|', $tokens) . ')\}/', '<wgbblock data-n="$1"></wgbblock>', $tpl);
         $html = self::cleanHtml($tpl, $c);

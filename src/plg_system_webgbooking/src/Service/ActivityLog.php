@@ -31,6 +31,9 @@ final class ActivityLog
     /** Services, operators, places, hours: what is changed through the web services, which nobody sees being done. */
     public const STRUCTURE = 'com_webgbooking.structure';
 
+    /** The staff is deciding from the email, without signing in: the line says so and carries no name. */
+    public static bool $byMail = false;
+
     public static function on(): bool
     {
         return (int) ComponentHelper::getParams('com_webgbooking')->get('activity_log', 1) === 1 && ComponentHelper::isEnabled('com_actionlogs');
@@ -140,7 +143,8 @@ final class ActivityLog
                 return;
             }
             $app  = Factory::getApplication();
-            $user = $actor === 'AUTO' ? null : $app->getIdentity();
+            $actor = self::$byMail && $actor === 'STAFF' ? 'MAIL' : $actor;
+            $user = \in_array($actor, ['AUTO', 'MAIL'], true) ? null : $app->getIdentity();
             // a customer signed in to the site stays without a name; who works on the bookings keeps it wherever they act from
             if ($actor === 'CUSTOMER' && $user instanceof User && !$user->authorise('core.manage', 'com_webgbooking')) {
                 $user = null;
@@ -158,7 +162,8 @@ final class ActivityLog
             try {
                 self::send($user, 'COM_WEBGBOOKING_LOG_' . $action . '_' . $actor, self::CONTEXT, $msg);
             } finally {
-                if ((int) $user->id === 0) {
+                // a decision from the email has no name: the address stays, if the log keeps them, to tell who had the link
+                if ((int) $user->id === 0 && $actor !== 'MAIL') {
                     self::dropAddress((int) $row->id);
                 }
             }
@@ -180,6 +185,7 @@ final class ActivityLog
             ->where($db->quoteName('extension') . ' = :ext')
             ->where($db->quoteName('item_id') . ' = :id')
             ->where($db->quoteName('user_id') . ' = 0')
+            ->where($db->quoteName('message_language_key') . ' NOT LIKE ' . $db->quote('%_MAIL'))
             ->bind(':none', $none)
             ->bind(':ext', $context)
             ->bind(':id', $id, ParameterType::INTEGER);
