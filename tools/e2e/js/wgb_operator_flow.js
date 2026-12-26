@@ -71,8 +71,7 @@ async function run(name, c, steps) {
       // Back from the form goes to the time, then to the day, then to the person
       await c.click('[data-act="back"]');
       check('1.14 Back from the form: the times of the day', c.has('[data-time]'));
-      await c.click('[data-act="back"]');
-      check('1.15 Back again: the calendar', c.has('[data-date]:not([disabled])') && c.has('[data-act="backop"]'));
+      check('1.15 ... next to the calendar (0.39.0: one step), with the way back to the person', c.has('[data-date]:not([disabled])') && c.has('[data-act="backop"]') && !c.has('[data-act="back"]'));
       await c.click('[data-act="backop"]');
       check('1.16 Back once more: the person', c.has('[data-op]') && !c.has('[data-date]:not([disabled])'));
     }

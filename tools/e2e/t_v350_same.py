@@ -103,7 +103,6 @@ o_html, o_cfg = normalise(old_pages)
 n_html, n_cfg = normalise(new_pages)
 bad_markup = [n for n in o_html if o_html[n] != n_html.get(n)]
 check('S2 the markup around the widget is identical, element by element', not bad_markup, bad_markup[:5])
-bad_cfg = [n for n in o_cfg if o_cfg[n] != n_cfg.get(n)]
 def _cdiff(a, b, path=''):
     if isinstance(a, dict) and isinstance(b, dict):
         out = []
@@ -123,8 +122,12 @@ def _cdiff(a, b, path=''):
     return [] if a == b else [path]
 
 
-_detail = {n: sorted(set(d for x, y in zip(o_cfg[n], n_cfg.get(n, [])) for d in _cdiff(x, y))) for n in bad_cfg[:5]}
-check('S3 the widget configuration (labels, price text, duration, places, questions, availability token content) is identical', not bad_cfg, _detail)
+# 0.39.0: words and two switches ADDED for the new page (first free day, errors next to the field, end page, rule to cancel). Only added: what was there stays the same
+ADDED = {'/labels/%s (new)' % k for k in ('addCal', 'addIcs', 'callUs', 'changeMind', 'choose', 'doCancel', 'doMove', 'errAnswer', 'errEmail', 'errEmailBad', 'errGuest', 'errName', 'errPrivacy', 'errTick', 'firstFree', 'fixFields', 'noneFree')} | {'/openFirst (new)', '/phone (new)', '/policy (new)'}
+_all = {n: sorted(set(d for x, y in zip(o_cfg[n], n_cfg.get(n, [])) for d in _cdiff(x, y)) - ADDED) + ([] if len(o_cfg[n]) == len(n_cfg.get(n, [])) else ['another number of widgets']) for n in o_cfg}
+bad_cfg = [n for n in o_cfg if _all[n]]
+_detail = {n: _all[n] for n in bad_cfg[:5]}
+check('S3 the widget configuration (labels, price text, duration, places, questions, availability token content) is identical, but for what the 0.39.0 adds', not bad_cfg, _detail)
 diffs = []
 for i, (n, a) in old_tok.items():
     b = new_tok[i][1]

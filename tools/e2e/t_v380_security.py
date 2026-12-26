@@ -15,6 +15,7 @@ The package is built from a clone of the private repo (WGB_ADVANCE_DIR). Never t
 import sys, os, json, re, io, base64, subprocess, zipfile, html, threading, datetime, urllib.parse, urllib.request, urllib.error
 from t_admin_lib import *
 
+import chrome_js
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADV = os.environ.get('WGB_ADVANCE_DIR', os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', '..', 'webgbooking-advance'))
 P = '/administrator/index.php?option=com_webgbooking'
@@ -529,8 +530,15 @@ if NODE and os.path.isdir(os.path.join(JSD, 'node_modules', 'jsdom')):
         outs = None
     ok = outs is not None and all('"' not in o and "'" not in o and '<' not in o for o in outs) and outs[3] == 'a&amp;b'
     check('F1 esc() leaves no double quote, no apostrophe and no < in what it returns (a value in an attribute cannot get out)', ok, (outs, r.stderr[-300:]))
+elif chrome_js.available():
+    js = ("const src=require('fs').readFileSync('wgb.js','utf8');const m=src.match(/function esc\\(s\\)\\{[^\\n]*?\\}(?=\\r?\\n)/);const esc=eval('('+m[0].replace('function esc','function')+')');"
+          "const bad=['\" autofocus onfocus=alert(1) x=\"',\"' onmouseover='alert(1)\",'<img src=x onerror=alert(1)>','a&b'];console.log('JSON '+JSON.stringify(bad.map(esc)));")
+    out = chrome_js.run(js, {'wgb.js': open(WGB, encoding='utf-8').read()}, BASE)
+    outs = json.loads(out[5:]) if out.startswith('JSON ') else None
+    check('F1 esc() in Chrome leaves no double quote, no apostrophe and no < in what it returns (a value in an attribute cannot get out)',
+          outs is not None and all('"' not in o and "'" not in o and '<' not in o for o in outs) and outs[3] == 'a&amp;b', outs if outs is not None else out[-300:])
 else:
-    print('SKIP F: node or jsdom not available here')
+    print('SKIP F: neither node with jsdom nor playwright here')
 
 # ------------------------------------------------------------------ G. line breaks in the name
 print('--- G. a name with a line break')

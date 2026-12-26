@@ -22,6 +22,7 @@ if ($host === 'oauth2.googleapis.com' && $gfail === 'token') { http_response_cod
 if ($host === 'www.googleapis.com' && $gfail === 'freebusy' && $path === '/calendar/v3/freeBusy') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
 if ($host === 'www.googleapis.com' && $gfail === 'events' && strpos($path, '/events') !== false && $method !== 'DELETE') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
 
+if ($host === 'www.googleapis.com' && $gfail === 'delete' && $method === 'DELETE') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
 if ($host === 'oauth2.googleapis.com') {
     parse_str($body, $tf);
     if (($tf['grant_type'] ?? '') === 'authorization_code') {            // consent finished: hand out a refresh token

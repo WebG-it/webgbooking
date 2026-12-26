@@ -252,6 +252,7 @@ check('S3 a NEW booking has the "New Event" subject', len(st) == 1 and ('new eve
 
 # ============================================================================ 6. Brevo
 print('--- 6. Brevo')
+said = lambda r: {k: v for k, v in r.items() if k != 'links'}      # 0.39.0: the links to add the appointment to a calendar carry the name of the service, here 'Brevo sempre'
 setup()
 r = book('brevo1', day(D), '09:00', email='anna@example.invalid', name='Mario De Luca', phone='+39 333 777 0001', newsletter='0',
          extra={'custom[cf0]': 'Torino', 'custom[cf1]': 'WebG'})
@@ -264,7 +265,7 @@ check('B3 extra attributes come from the form answers (CITTA=Citta, progetto = p
 check('B4 without the newsletter tick the contact is saved WITHOUT any list (no subscription without consent)', c.get('listIds') == [], c.get('listIds'))
 check('B4b ...and the call carries no listIds and no updateEnabled (never overwrites an existing contact)', 'listIds' not in bc[0]['body'] and 'updateEnabled' not in bc[0]['body'], bc[0]['body'].keys())
 check('B5 the step is recorded and the booking is done', '"brevo":"ok"' in rowdb(b)['fx_steps'].replace(' ', '') and rowdb(b)['fx_state'] == 'done', rowdb(b))
-check('B6 the customer sees nothing about Brevo', 'revo' not in json.dumps(r), r)
+check('B6 the customer sees nothing about Brevo', 'revo' not in json.dumps(said(r)), r)
 
 # newsletter tick -> subscription only through double opt-in; an existing contact is never overwritten
 setup()
@@ -333,7 +334,7 @@ r = book('brevo1', day(D), '09:00', email='bad@example.invalid', name='Attributo
 b = last_id()
 lg = logtxt()
 al = [m for m in mails_to('staff@wgbtest.invalid') if m['subject'].startswith('WebG Booking') and 'Brevo' in m['subject']]
-check('B18 an attribute Brevo does not know (400): the booking works, nothing is shown to the customer', r.get('ok') is True and 'revo' not in json.dumps(r) and 'CITTA' not in json.dumps(r), r)
+check('B18 an attribute Brevo does not know (400): the booking works, nothing is shown to the customer', r.get('ok') is True and 'revo' not in json.dumps(said(r)) and 'CITTA' not in json.dumps(r), r)
 check('B19 ...the step ends as "error" (a retry could not fix it), the booking is done, no retry loop', '"brevo":"error"' in rowdb(b)['fx_steps'].replace(' ', '') and rowdb(b)['fx_state'] == 'done', rowdb(b))
 check('B20 ...the log explains it with Brevo\'s reason, without the customer email or any key', 'Brevo: contact of booking' in lg and 'CITTA' in lg and 'bad@example.invalid' not in lg and BKEY not in lg, lg[-300:])
 check('B21 ...and the staff gets one email about it, in the element recipient or the plugin address, without the key', len(al) == 1 and BKEY not in (al[0].get('html', '') + al[0].get('text', '')) and 'Attributo Mancante' in (al[0].get('html', '') + al[0].get('text', '')), [m['subject'] for m in al])

@@ -1,6 +1,7 @@
 <?php
 // events_unit.php <op> [json] : calls the services of the core 0.37.0 inside the Joomla CLI and prints one JSON line. Test kit only.
 const _JEXEC = 1;
+$_SERVER['HTTP_HOST'] = 'joomla.invalid'; $_SERVER['SCRIPT_NAME'] = $_SERVER['PHP_SELF'] = '/index.php';      // as the command line of Joomla does: without an address the action log cannot build its links
 define('JPATH_BASE', '/var/www/html');
 require_once JPATH_BASE . '/includes/defines.php';
 require_once JPATH_BASE . '/includes/framework.php';

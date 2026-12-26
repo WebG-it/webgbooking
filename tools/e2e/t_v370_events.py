@@ -81,7 +81,8 @@ check('A3 no package: no capability, no pack off, limits one operator / one loca
 u = unit('licence', 'studio')
 check('A4 no licence plugin: the state is unknown, the package is off, public booking continues', u.get('state') == 'unknown' and u.get('on') is False and u.get('readOnly') is True and u.get('public') is True, u)
 u = unit('elements')
-check('A5 no package: only the element of the core is registered, from its own file', isinstance(u, list) and [e.get('name') for e in u] == ['wgb_booking'] and u[0].get('active') is True and u[0].get('exists') is True, u)
+CORE_EL = ['wgb_booking', 'wgb_first', 'wgb_services']      # 0.39.0: the first free day and the list of services are of the core too
+check('A5 no package: only the elements of the core are registered, each from its own file', isinstance(u, list) and [e.get('name') for e in u] == CORE_EL and all(e.get('active') is True and e.get('exists') is True and e.get('pack') == '' for e in u), u)
 u = unit('menu')
 check('A6 no package: no menu entry and nothing drawn', u.get('items') == [] and u.get('html') == '', u)
 
@@ -267,13 +268,13 @@ pk = '/tmp/el_ops.php'
 jx("printf '%s' '<?php return [\"name\"=>\"wgb_operators\"];' > " + pk)
 cfg_set({'elements': {'studio': {'wgb_operators': pk, 'wgb_booking': '/etc/passwd'}}, 'licence': {'studio': V('studio')}})
 u = unit('elements')
-check('I1 a package with a valid licence registers its element from its own path; it cannot take the place of wgb_booking', [e.get('name') for e in u] == ['wgb_booking', 'wgb_operators'] and u[1]['path'] == pk and u[1]['active'] is True and u[0]['path'].endswith('elements/booking/element.php'), u)
+check('I1 a package with a valid licence registers its element from its own path; it cannot take the place of wgb_booking', [e.get('name') for e in u] == CORE_EL + ['wgb_operators'] and u[-1]['path'] == pk and u[-1]['active'] is True and u[0]['path'].endswith('elements/booking/element.php'), u)
 cfg_set({'elements': {'studio': {'wgb_operators': pk}}, 'licence': {'studio': {'state': 'expired', 'pack': 'studio'}}})
 u = unit('elements')
-ph = u[1] if len(u) > 1 else {}
-check('I2 licence off: a placeholder with the SAME type name takes its place (file in the Joomla cache), prints nothing, the core element stays', [e.get('name') for e in u] == ['wgb_booking', 'wgb_operators'] and ph.get('active') is False and ph.get('cfg_name') == 'wgb_operators' and ph.get('tpl_exists') is True and ph.get('render') == '' and '/webgbooking/placeholder_wgb_operators.php' in ph.get('path', ''), u)
+ph = u[-1] if len(u) > len(CORE_EL) else {}
+check('I2 licence off: a placeholder with the SAME type name takes its place (file in the Joomla cache), prints nothing, the core element stays', [e.get('name') for e in u] == CORE_EL + ['wgb_operators'] and ph.get('active') is False and ph.get('cfg_name') == 'wgb_operators' and ph.get('tpl_exists') is True and ph.get('render') == '' and '/webgbooking/placeholder_wgb_operators.php' in ph.get('path', ''), u)
 cfg_set({'elements': {'studio': {'wgb_operators': pk}}})
-check('I3 licence unknown (no answer): placeholder too', unit('elements')[1].get('active') is False)
+check('I3 licence unknown (no answer): placeholder too', unit('elements')[-1].get('active') is False)
 
 # ------------------------------------------------------------------ J. Labels
 cfg_set({})

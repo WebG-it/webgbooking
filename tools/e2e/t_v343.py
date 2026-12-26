@@ -212,7 +212,7 @@ pid2 = paid_booking('paidcustom', D + 12, 'plock@example.invalid')
 sql("UPDATE joom_webgbooking_bookings SET booking_date='%s', booking_time='23:59' WHERE id=%d" % (day(0), pid2))
 tok2 = sql("SELECT manage_token FROM joom_webgbooking_bookings WHERE id=%d" % pid2)
 out = Sess().post(CANCEL, {'token': tok2})
-check('C3 inside the 24 hour window the customer gets the message already in place (write to us), and the booking stays', 'online cancellation and rescheduling are possible up to' in txt(out) and tp.dbrow(pid2)['status'] == 'confirmed', txt(out)[:200])
+check('C3 inside the 24 hour window the customer gets the message already in place (write to us), and the booking stays', 'were possible up to 24 hours before the appointment' in txt(out) and tp.dbrow(pid2)['status'] == 'confirmed', txt(out)[:200])
 
 # ============================================================================ 6. the old default text saved by the builder is the same as empty
 print('--- 6. old default text')

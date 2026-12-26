@@ -82,8 +82,8 @@ try:
         # tall content: the details form open on a phone, 375x640
         r = run(PORT_, container, '/prenota/chiamata-60', 375, 640, dark, profile, 'event-form-%s-phone' % sc, steps=True)
         g2 = r.get('g2') or {}
-        check('P3 %s phone 375x640 with the form open: the page is taller than the window, starts at the top (top>=0, not centred), scrolls, no sideways scroll' % sc,
-              g2 and g2['scrollH'] > g2['vh'] and g2['top'] >= 0 and g2['top'] <= 30 and g2['scrollW'] <= g2['vw'], g2)
+        check('P3 %s phone 375x640 with the form open: the page is taller than the window, starts at the top (not centred; since 0.39.0 the page goes down to the form by itself), scrolls, no sideways scroll' % sc,
+              g2 and g2['scrollH'] > g2['vh'] and 0 <= g2['top'] + g2['sy'] <= 30 and g2['scrollW'] <= g2['vw'], g2)
         if sc == 'light':
             print('STEP HEIGHTS (card px) desktop? phone 375x640: calendar %s, times %s, form %s' % (r.get('g0', {}).get('card'), r.get('g1', {}).get('card'), r.get('g2', {}).get('card')))
             r = run(PORT_, container, '/prenota/chiamata-60', 1100, 900, dark, profile, 'event-steps-%s-desktop' % sc, steps=True)
@@ -91,8 +91,8 @@ try:
             tops = [(r.get(k) or {}).get('top') for k in ('g0', 'g1', 'g2')]
             print('STEP HEIGHTS (card px) desktop 1100x900: calendar %s, times %s, form %s; top of the card %s' % (hs[0], hs[1], hs[2], tops))
             res['steps'] = (hs, tops)
-            check('P5 the card does not shrink going from the calendar to the times, so it does not jump (same top, +-2 px); it may only grow for the form',
-                  all(hs) and hs[1] >= hs[0] and (hs[1] > hs[0] or abs(tops[0] - tops[1]) <= 2) and hs[2] >= hs[1], (hs, tops))
+            check('P5 from the calendar to the times to the form the card never gets smaller than at the start, and grows by one line at most (0.39.0: the name of the day may take two)',
+                  all(hs) and 0 <= hs[1] - hs[0] <= 24 and hs[2] >= hs[0], (hs, tops))
     # many event types: a long index on a phone
     for i in range(2, 14):
         ins('tipo-%d' % i, 'Tipo di evento numero %d' % i, 'Descrizione breve del tipo %d.' % i)

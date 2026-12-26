@@ -667,6 +667,7 @@ if not os.path.isfile(CHROME):
     print('SKIP G: no Chrome')
 else:
     import tempfile, shutil, html as H
+    sql("UPDATE joom_extensions SET enabled=0 WHERE type='plugin' AND folder='system' AND element='guidedtours'")      # the welcome tour of Joomla goes to the home page by itself, in the middle of the test
     adm = admin_login()
     DG = weekday_date(14)
     create(adm, SVC, ANNA, DG, slots_of('visita', DG, ANNA)[1], 'Cliente Browser', 'browser@example.invalid')

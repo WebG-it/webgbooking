@@ -9,6 +9,7 @@
 python t_v380_frontop.py <port> <prefix>"""
 import sys, os, re, json, html, time, subprocess, datetime, urllib.parse
 from wgbtest import *
+import chrome_js
 
 TBL = 'joom_webgbooking_eventtypes'
 SO = 'joom_webgbooking_service_operator'
@@ -184,8 +185,13 @@ if NODE and os.path.isdir(os.path.join(JSD, 'node_modules', 'jsdom')):
         m = re.search(r'RESULT pass=(\d+) fail=(\d+)', r.stdout)
         bad = [l for l in r.stdout.splitlines() if l.startswith('FAIL')]
         check('F the widget on the page of %s: %s checks, none failing' % (slug, m.group(1) if m else '?'), bool(m) and m.group(2) == '0', bad[:4] or r.stderr[-300:])
+elif chrome_js.available():
+    for slug in ('s16p', 's16e'):
+        out = chrome_js.run(open(os.path.join(HERE, 'js', 'wgb_operator_flow.js'), encoding='utf-8').read(), {'wgb.js': open(WGB, encoding='utf-8').read(), 'cfg.json': json.dumps(direct_cfg(slug))}, BASE)
+        m = re.search(r'RESULT pass=(\d+) fail=(\d+)', out)
+        check('F the widget on the page of %s, in Chrome: %s checks, none failing' % (slug, m.group(1) if m else '?'), bool(m) and m.group(2) == '0', [l for l in out.splitlines() if l.startswith('FAIL')][:6] or out[-300:])
 else:
-    print('SKIP F: node or jsdom not available here (npm i jsdom in WGB_JSDOM_DIR); run it where they are')
+    print('SKIP F: neither node with jsdom (npm i jsdom in WGB_JSDOM_DIR) nor playwright here; run it where they are')
 
 reset_struct()
 sql("UPDATE joom_extensions SET enabled=0 WHERE element='probe' AND folder='webgbooking'")
