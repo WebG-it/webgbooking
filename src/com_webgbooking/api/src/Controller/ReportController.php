@@ -11,9 +11,10 @@ namespace WebG\Component\Webgbooking\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use Joomla\Database\ParameterType;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
-/** The numbers of a period, by day, month, service, operator, place, state, origin or way of meeting. Never a name. */
+/** The numbers of a period, by day, weekday (0 = Sunday), hour, month, service, operator, place, state, origin or way of meeting. Never a name. */
 class ReportController extends ApiBase
 {
     public function display($cachable = false, $urlparams = [])
@@ -24,6 +25,8 @@ class ReportController extends ApiBase
         $by    = $this->filter('by') ?: 'month';
         $keys  = [
             'day'      => $n('booking_date'),
+            'weekday'  => 'DAYOFWEEK(' . $n('booking_date') . ') - 1',
+            'hour'     => 'LEFT(' . $n('booking_time') . ', 2)',
             'month'    => 'DATE_FORMAT(' . $n('booking_date') . ", '%Y-%m')",
             'service'  => 'COALESCE(' . $n('service_id') . ', 0)',
             'operator' => 'COALESCE(' . $n('operator_id') . ', 0)',
@@ -46,6 +49,16 @@ class ReportController extends ApiBase
             ->where($n('booking_date') . ' >= ' . $db->quote($from))->where($n('booking_date') . ' <= ' . $db->quote($to))
             ->where($n('status') . " NOT IN ('expired', 'awaiting_payment')")
             ->group(['k', $n('status'), 'cur'])->order('k');
+        foreach (['service' => 'service_id', 'operator' => 'operator_id', 'place' => 'location_id'] as $f => $col) {
+            if ($this->filter($f) !== '') {
+                $q->where($n($col) . ' = ' . (int) $this->filter($f));
+            }
+        }
+        foreach (['status' => 'status', 'origin' => 'origin'] as $f => $col) {
+            if ($values = $this->filters($f)) {
+                $q->whereIn($n($col), $values, ParameterType::STRING);
+            }
+        }
         $only = StaffScope::condition($scope, $n('operator_id'), $n('location_id'));
         if ($only !== null) {
             $q->where($only);
@@ -65,6 +78,12 @@ class ReportController extends ApiBase
             if ($r->cur !== '' && (int) $r->cents > 0) {
                 $out[$k]['paid'][$r->cur] = round(($out[$k]['paid'][$r->cur] ?? 0) + (int) $r->cents / 100, 2);
             }
+        }
+        foreach ($out as $k => $r) {
+            // absences on the appointments whose outcome is known, cancellations on all; null = nothing to divide by
+            $met                     = $r['completed'] + $r['no_show'];
+            $out[$k]['absence_rate'] = $met > 0 ? round($r['no_show'] / $met, 4) : null;
+            $out[$k]['cancel_rate']  = round($r['cancelled'] / $r['total'], 4);
         }
         $table = ['service' => '#__webgbooking_eventtypes', 'operator' => '#__webgbooking_operators', 'place' => '#__webgbooking_locations'][$by] ?? null;
         if ($table !== null && $out) {

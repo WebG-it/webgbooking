@@ -17,6 +17,10 @@ $base = ['operatorId' => 7, 'locationId' => 2, 'defaultLocationId' => 1, 'siteSt
 $f = static fn(string $day, array $x = []): array => W::forDay(['day' => $day] + $x + $GLOBALS['base']);
 [$mon, $tue, $wed, $sat] = ['2027-01-11', '2027-01-12', '2027-01-13', '2027-01-16'];
 
+$all  = W::parseLocationHours('{"0":[],"1":[[480,780]],"2":[],"3":[],"4":[],"5":[],"6":[[540,720]]}'); // as the panel writes it: every day is there
+t('a week with all its days', [$all[1], $all[6], $all[0]], [[[480, 780]], [[540, 720]], []]);
+t('a list is not a week', W::parseLocationHours('[[480,780]]'), null);
+
 t('inherits both stretches of the place', $f($mon), [[480, 780], [840, 1140]]);
 t('a day the place is open and the site is not', $f($sat), [[540, 720]]);
 t('a day the place is closed and the site is open', $f($wed), []);

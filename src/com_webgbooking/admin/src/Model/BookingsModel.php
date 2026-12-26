@@ -12,6 +12,7 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 
 use Joomla\CMS\Factory;
 use Joomla\CMS\MVC\Model\ListModel;
+use Joomla\Database\ParameterType;
 use WebG\Plugin\System\Webgbooking\Service\Attention;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
@@ -52,6 +53,9 @@ class BookingsModel extends ListModel
         $id .= ':' . $this->getState('filter.status');
         $id .= ':' . $this->getState('filter.date_from');
         $id .= ':' . $this->getState('filter.date_to');
+        foreach (['operator', 'service', 'place', 'statuses', 'origin', 'payment', 'updated'] as $f) {
+            $id .= ':' . implode(',', (array) $this->getState('filter.' . $f, ''));
+        }
 
         return parent::getStoreId($id);
     }
@@ -148,6 +152,21 @@ class BookingsModel extends ListModel
             $query->where($db->quoteName('booking_date') . ' <= ' . $db->quote($to));
         }
 
+        // asked by the web services only: the list of the panel has no field for them
+        foreach (['operator' => 'operator_id', 'service' => 'service_id', 'place' => 'location_id'] as $f => $col) {
+            if ((string) $this->getState('filter.' . $f, '') !== '') {
+                $query->where($db->quoteName($col) . ' = ' . (int) $this->getState('filter.' . $f));
+            }
+        }
+        foreach (['statuses' => 'status', 'origin' => 'origin', 'payment' => 'payment_status'] as $f => $col) {
+            if ($values = (array) $this->getState('filter.' . $f, [])) {
+                $query->whereIn($db->quoteName($col), $values, ParameterType::STRING);
+            }
+        }
+        if ((string) $this->getState('filter.updated', '') !== '') {
+            $query->where('COALESCE(' . $db->quoteName('updated') . ', ' . $db->quoteName('created') . ') >= ' . $db->quote((string) $this->getState('filter.updated')));
+        }
+
         $allowed  = ['id', 'created', 'booking_date', 'booking_time', 'customer_name', 'customer_email', 'customer_phone', 'status'];
         $ordering = $this->getState('list.ordering', 'booking_date');
         if (!\in_array($ordering, $allowed, true)) {
@@ -158,6 +177,9 @@ class BookingsModel extends ListModel
         $query->order($db->quoteName($ordering) . ' ' . $direction);
         if ($ordering === 'booking_date') {
             $query->order($db->quoteName('booking_time') . ' ' . $direction);
+        }
+        if ($ordering !== 'id') {
+            $query->order($db->quoteName('id') . ' ' . $direction); // two alike never change place from one page to the next
         }
 
         return $query;
