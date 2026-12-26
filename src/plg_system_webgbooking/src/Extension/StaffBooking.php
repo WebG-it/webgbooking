@@ -57,15 +57,19 @@ trait StaffBooking
         $sid   = (int) ($in['service'] ?? 0);
         $opId  = max(0, (int) ($in['operator'] ?? 0));
         $bad   = static fn(string $m = 'PLG_SYSTEM_WEBGBOOKING_BOOK_ERR'): array => ['status' => 'invalid', 'message' => Text::_($m)];
-        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || $sid <= 0
+        if ($name === '' || $sid <= 0
             || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^\d{2}:\d{2}$/', $time) || !checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) substr($date, 0, 4))) {
             return $bad();
+        }
+        // who has no email is booked with the phone: one way to reach him there must be
+        if ($email !== '' ? !filter_var($email, FILTER_VALIDATE_EMAIL) : !self::phoneOk($phone)) {
+            return $bad($email !== '' ? 'PLG_SYSTEM_WEBGBOOKING_EDIT_EMAIL' : 'PLG_SYSTEM_WEBGBOOKING_CONTACT_NEEDED');
         }
         $type = EventTypes::get($sid);
         if (!$type) {
             return $bad('PLG_SYSTEM_WEBGBOOKING_ETYPE_GONE');
         }
-        $notify = !empty($in['notify']);
+        $notify = !empty($in['notify']) && $email !== '';
         $p      = EventTypes::props($type);
         $actions = [
             'etype'    => $sid,
@@ -115,6 +119,11 @@ trait StaffBooking
                 return $bad($opId > 0 ? 'PLG_SYSTEM_WEBGBOOKING_BOOK_ERR' : 'PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE');
             }
             $cands   = $plan['ops'];
+            if ($opId === 0 && empty($in['scope']['all'])) {
+                // "whoever is free", for a role on some operators or places: among those
+                $at    = (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2);
+                $cands = array_values(array_filter($cands, static fn($c): bool => self::inScope($db, $in['scope'], (int) $c['id'], $date, $at)));
+            }
             $tryList = $cands;
             if (\count($cands) > 1) {
                 $tryList = \array_slice(array_values(array_filter($cands, fn($cand) => $this->candLooksFree($plan, $date, $time, $vtz, $vnow, $this->cfgFor($cfg, $cand), $cand))), 0, 3);
@@ -278,6 +287,85 @@ trait StaffBooking
         }
     }
 
+    /** Would a booking of this operator, at this day and minute, be inside the scope of the roles? */
+    private static function inScope(DatabaseInterface $db, array $scope, int $op, string $day, int $minute): bool
+    {
+        if (StaffScope::allowsOperator($scope, $op)) {
+            return true;
+        }
+        $at = empty($scope['locations']) ? 0 : Planner::locationFor($db, $op, null, $day, $minute);
+
+        return $at > 0 && StaffScope::allows($scope, $op, $at);
+    }
+
+    /**
+     * The free times for a new booking made by the staff: the ones adminCreateBooking would accept from this user, for $days days from $from (31 at most).
+     * $operator 0 = whoever is free among the ones he may book for.
+     *
+     * @param   array|null  $scope  the scope of the roles at level edit (StaffScope), never omitted
+     * @return array{status:string,message?:string,days?:array<string,list<string>>}  status: ok | invalid | forbidden | error
+     */
+    public function adminNewSlots(int $service, string $from, int $days, ?array $scope, int $operator = 0, string $way = ''): array
+    {
+        if ($scope === null || !StaffScope::any($scope)) {
+            return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
+        }
+        if ($service <= 0 || $operator < 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !checkdate((int) substr($from, 5, 2), (int) substr($from, 8, 2), (int) substr($from, 0, 4))) {
+            return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+        try {
+            $db    = Factory::getContainer()->get(DatabaseInterface::class);
+            $first = max($from, (new \DateTime('now', new \DateTimeZone($this->siteTz())))->format('Y-m-d'));
+            $to    = (new \DateTimeImmutable($from . ' 00:00:00', new \DateTimeZone('UTC')))->modify('+' . (max(1, min(31, $days)) - 1) . ' days')->format('Y-m-d');
+            $ops   = [$operator];
+            if ($operator === 0 && empty($scope['all'])) {
+                $ops = array_keys($this->operatorsFor((object) ['service_id' => $service]));
+                $ops = array_filter($ops, static fn(int $o): bool => StaffScope::allowsOperator($scope, $o) || !empty($scope['locations']));
+            }
+            $out = [];
+            foreach ($first <= $to ? $ops : [] as $op) {
+                $free = $this->adminFreeSlots($service, $first, $to, $op, $way);
+                if ($free === null) {
+                    return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')];
+                }
+                foreach ($free as $day => $times) {
+                    if (empty($scope['all'])) {
+                        $times = array_filter($times, static fn(string $t): bool => self::inScope($db, $scope, $op, (string) $day, (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2)));
+                    }
+                    if ($times) {
+                        $out[$day] = array_values(array_unique(array_merge($out[$day] ?? [], $times)));
+                        sort($out[$day]);
+                    }
+                }
+            }
+            ksort($out);
+
+            return ['status' => 'ok', 'days' => $out];
+        } catch (\Throwable $e) {
+            return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
+        }
+    }
+
+    /** Has who booked an email to write to? The staff can book who only has a phone. */
+    private static function hasMail(object $row): bool
+    {
+        return trim((string) ($row->customer_email ?? '')) !== '';
+    }
+
+    /** How to reach who booked, for the notices to the staff: the email, or the phone of who has none. */
+    private static function contactOf(object $row): string
+    {
+        return self::hasMail($row) ? (string) $row->customer_email : (string) ($row->customer_phone ?? '');
+    }
+
+    /** The emails that tell the staff what was done do not say "the customer was told" of who has no email. @return ?array<string,string> */
+    private static function noMailTexts(string $key, object $row): ?array
+    {
+        $k = ['staff_confirmed_admin' => 'CONFIRMED', 'staff_cancelled_quiet' => 'CANCELLED'][$key] ?? '';
+
+        return $k === '' || self::hasMail($row) ? null : ['text' => Text::_('PLG_SYSTEM_WEBGBOOKING_EM_NOMAIL_' . $k . '_TEXT')];
+    }
+
     /**
      * The staff moves a booking to another day or time. The same checks and locks as the customer's own move, without the debounce and the paid
      * window (the staff decides); the Google event, the Sheet and the webhook follow; the customer is told only if the staff says so.
@@ -308,6 +396,7 @@ trait StaffBooking
         if (!StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) > 0 ? (int) $row->location_id : null)) {
             return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
         }
+        $notify = $notify && self::hasMail($row);
         if (!\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
             return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
@@ -572,14 +661,22 @@ trait StaffBooking
         if (isset($changes['customer_name']) && $changes['customer_name'] === '') {
             return $bad('PLG_SYSTEM_WEBGBOOKING_EDIT_NAME');
         }
-        if ((isset($changes['customer_email']) && !filter_var($changes['customer_email'], FILTER_VALIDATE_EMAIL)) || (($changes['guest_email'] ?? '') !== '' && !filter_var($changes['guest_email'], FILTER_VALIDATE_EMAIL))) {
+        if ((($changes['customer_email'] ?? '') !== '' && !filter_var($changes['customer_email'], FILTER_VALIDATE_EMAIL)) || (($changes['guest_email'] ?? '') !== '' && !filter_var($changes['guest_email'], FILTER_VALIDATE_EMAIL))) {
             return $bad('PLG_SYSTEM_WEBGBOOKING_EDIT_EMAIL');
         }
         if (isset($changes['customer_phone']) && ($changes['customer_phone'] !== '' || $this->rowLocation($row) === 'phone') && !self::phoneOk($changes['customer_phone'])) {
             return $bad('PLG_SYSTEM_WEBGBOOKING_PHONE_REQUIRED');
         }
+        $mailTo = $changes['customer_email'] ?? trim((string) $row->customer_email);
+        if ($mailTo === '' && (isset($changes['customer_email']) || isset($changes['customer_phone']))
+            && ((string) $row->status === 'awaiting_payment' || !self::phoneOk($changes['customer_phone'] ?? (string) $row->customer_phone))) {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_CONTACT_NEEDED');
+        }
         $live   = \in_array((string) $row->status, ['pending', 'confirmed'], true);
         $resend = $resend && $live;
+        if ($resend && $mailTo === '') {
+            return $bad('PLG_SYSTEM_WEBGBOOKING_RESEND_NOMAIL');
+        }
         if (!$changes && !$resend) {
             return ['status' => 'same'];
         }
@@ -588,7 +685,7 @@ trait StaffBooking
                 // another address: the link to move or cancel, sent to the wrong one, stops working. Not while he is paying: nothing was
                 // sent yet, and the way back from the payment finds the booking by this very token
                 if (isset($changes['customer_email']) && (string) $row->status !== 'awaiting_payment' && mb_strtolower($changes['customer_email']) !== mb_strtolower(trim((string) $row->customer_email))) {
-                    $told                    = false;
+                    $told                    = $changes['customer_email'] === '' ? null : false;   // no address left: nobody to tell
                     $row->manage_token = bin2hex(random_bytes(16));
                     $changes['manage_token'] = $row->manage_token;
                 }

@@ -50,6 +50,8 @@ class BookingController extends BaseController
             $r = $id > 0 ? $this->getModel('Booking')->confirmAndNotify($id) : ['status' => 'missing', 'mail' => false];
             if (($r['status'] ?? '') === 'ok' && ($r['mail'] ?? null) === 'off') {
                 $this->setMessage(LabelHelper::text('COM_WEBGBOOKING_CONFIRMNOTIFY_OFF'), 'message');
+            } elseif (($r['status'] ?? '') === 'ok' && ($r['mail'] ?? null) === 'none') {
+                $this->setMessage(LabelHelper::text('COM_WEBGBOOKING_CONFIRMNOTIFY_NONE'), 'warning');
             } elseif (($r['status'] ?? '') === 'ok') {
                 $this->setMessage(LabelHelper::text(!empty($r['mail']) ? 'COM_WEBGBOOKING_CONFIRMNOTIFY_OK' : 'COM_WEBGBOOKING_CONFIRMNOTIFY_MAILFAIL'), !empty($r['mail']) ? 'message' : 'warning');
             } elseif (($r['status'] ?? '') === 'already' || ($r['status'] ?? '') === 'missing') {
@@ -93,13 +95,19 @@ class BookingController extends BaseController
         $this->answer($r, 'MOVED', $id);
     }
 
-    /** JSON: the free times to move a booking to. */
+    /** JSON: the free times to move a booking to, or (with "service" instead of "id") for a new one. */
     public function slots()
     {
         $this->checkToken();
         $this->requireEdit();
         $post = $this->app->getInput()->post;
-        $r    = $this->getModel('Booking')->ask('adminMoveSlots', static fn($e, $scope) => $e->adminMoveSlots($post->getInt('id', 0), $post->getString('from', ''), $post->getInt('days', 7), $scope, $post->getInt('operator', 0)));
+        if ($post->getInt('id', 0) === 0 && ($svc = $post->getString('service', '')) !== '') {
+            $this->requireRight('core.create');
+            [$svc, $way] = explode('|', mb_substr($svc, 0, 40), 2) + [1 => ''];   // "20" or "20|p:key of a place"
+            $r = $this->getModel('Booking')->ask('adminNewSlots', static fn($e, $scope) => $e->adminNewSlots((int) $svc, $post->getString('from', ''), $post->getInt('days', 7), $scope, max(0, $post->getInt('operator', 0)), $way));
+        } else {
+            $r = $this->getModel('Booking')->ask('adminMoveSlots', static fn($e, $scope) => $e->adminMoveSlots($post->getInt('id', 0), $post->getString('from', ''), $post->getInt('days', 7), $scope, $post->getInt('operator', 0)));
+        }
         $ok   = ($r['status'] ?? '') === 'ok';
         $this->json($ok ? ['ok' => true, 'days' => (object) $r['days']] : ['ok' => false, 'message' => ($r['message'] ?? '') ?: Text::_('COM_WEBGBOOKING_BK_ERR')]);
     }
@@ -211,6 +219,9 @@ class BookingController extends BaseController
         }
         if (($r['mail_ok'] ?? 0) > 0) {
             $app->enqueueMessage(Text::plural('COM_WEBGBOOKING_CANCEL_MAIL_SENT', (int) $r['mail_ok']), 'message');
+        }
+        if (($r['nomail'] ?? 0) > 0) {
+            $app->enqueueMessage(LabelHelper::text('COM_WEBGBOOKING_CANCEL_NOMAIL'), 'warning');
         }
         if (($r['quiet'] ?? 0) > 0) {
             $app->enqueueMessage(LabelHelper::text('COM_WEBGBOOKING_CANCEL_QUIET'), 'message');

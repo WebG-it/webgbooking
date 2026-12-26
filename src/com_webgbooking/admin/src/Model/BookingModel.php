@@ -75,7 +75,7 @@ class BookingModel extends BaseDatabaseModel
     public array $deleteReport = ['google_ok' => 0, 'google_fail' => 0, 'engine' => true, 'sheet' => ''];
 
     /** Outcome of the last cancelBookings() call, for the admin message. */
-    public array $cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'refund' => 0, 'engine' => true];
+    public array $cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'nomail' => 0, 'refund' => 0, 'engine' => true];
 
     /**
      * Cancel bookings the way the customer's own "cancel" does: the status changes, the Google Calendar event is
@@ -86,7 +86,7 @@ class BookingModel extends BaseDatabaseModel
     public function cancelBookings(array $ids, bool $tell = true): int
     {
         $ids = $this->editable($ids);
-        $this->cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'refund' => 0, 'engine' => true];
+        $this->cancelReport = ['done' => 0, 'already' => 0, 'google_ok' => 0, 'google_fail' => 0, 'mail_ok' => 0, 'mail_fail' => 0, 'quiet' => 0, 'nomail' => 0, 'refund' => 0, 'engine' => true];
 
         if (!$ids) {
             return 0;
@@ -128,7 +128,7 @@ class BookingModel extends BaseDatabaseModel
                 $this->cancelReport['refund']++;
             }
             // A booking that was never confirmed (unpaid hold) has no email and no Google event: nothing to report.
-            if (($r['google'] ?? null) === null && empty($r['mail']) && empty($r['refund']) && empty($r['quiet'])) {
+            if (($r['google'] ?? null) === null && empty($r['mail']) && empty($r['refund']) && empty($r['quiet']) && empty($r['nomail'])) {
                 continue;
             }
             if (($r['google'] ?? null) === true) {
@@ -136,7 +136,7 @@ class BookingModel extends BaseDatabaseModel
             } elseif (($r['google'] ?? null) === false) {
                 $this->cancelReport['google_fail']++;
             }
-            $this->cancelReport[!empty($r['quiet']) ? 'quiet' : (!empty($r['mail']) ? 'mail_ok' : 'mail_fail')]++;
+            $this->cancelReport[!empty($r['nomail']) ? 'nomail' : (!empty($r['quiet']) ? 'quiet' : (!empty($r['mail']) ? 'mail_ok' : 'mail_fail'))]++;
         }
 
         return $this->cancelReport['done'];

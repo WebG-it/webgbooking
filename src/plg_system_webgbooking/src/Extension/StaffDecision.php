@@ -170,7 +170,7 @@ trait StaffDecision
                 }
                 $this->closeLinks($id);
 
-                return $r['status'] === 'error' ? ['CHECK'] : ($r['mail'] === false ? ['MAIL'] : []);
+                return $r['status'] === 'error' ? ['CHECK'] : (\in_array($r['mail'], [false, 'none'], true) ? ['MAIL'] : []);
             }
             $db = Factory::getContainer()->get(DatabaseInterface::class);
             $db->setQuery(

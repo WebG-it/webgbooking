@@ -139,7 +139,7 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
                                 <?php if (!empty($i->notes)) : ?>
                                     <span class="icon-comment text-muted ms-1" title="<?php echo htmlspecialchars((string) $i->notes, ENT_QUOTES, 'UTF-8'); ?>" aria-hidden="true"></span>
                                 <?php endif; ?>
-                                <div class="small text-break"><a href="mailto:<?php echo $esc($i->customer_email); ?>"><?php echo $esc($i->customer_email); ?></a></div>
+                                <?php if ((string) $i->customer_email !== '') : ?><div class="small text-break"><a href="mailto:<?php echo $esc($i->customer_email); ?>"><?php echo $esc($i->customer_email); ?></a></div><?php endif; ?>
                                 <?php if ((string) ($i->customer_phone ?? '') !== '') : ?><div class="small text-nowrap"><?php echo $esc($i->customer_phone); ?></div><?php endif; ?>
                                 <?php if (\is_array($cd) && $cd) : ?>
                                     <?php foreach ($cd as $it) : ?>

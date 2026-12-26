@@ -16,7 +16,7 @@ Come per il pannello serve anche "Accesso all'interfaccia di amministrazione" di
 | GET | `bookings/<id>` | Una prenotazione, con note, risposte e motivo dell'annullo (`cancel_reason`) | Vedere le prenotazioni |
 | GET | `bookings/<id>/history` | Chi ha fatto cosa, dal registro delle azioni | Vedere le prenotazioni |
 | GET | `bookings/<id>/slots` | Dove si puo' spostare: `filter[from]` obbligatorio, `filter[days]` (31 al massimo), `filter[operator]` | Modificare le prenotazioni |
-| POST | `bookings` | Nuova: `service`, `operator`, `date`, `time`, `way`, `name`, `email`, `phone`, `notes`, `internal_notes`, `location`, `notify` | Modificare le prenotazioni e Creare |
+| POST | `bookings` | Nuova: `service`, `operator`, `date`, `time`, `way`, `name`, `email`, `phone`, `notes`, `internal_notes`, `location`, `notify`. `email` puo' mancare se `phone` e' valido: allora non si avvisa nessuno, qualunque sia `notify` | Modificare le prenotazioni e Creare |
 | PATCH | `bookings/<id>` | Una cosa alla volta, vedi sotto | Modificare le prenotazioni |
 | GET | `people` | Chi ha gia' prenotato, `filter[search]` (almeno due lettere) | Vedere le prenotazioni |
 | GET | `overview` | I contatori in cima all'elenco del pannello | Vedere le prenotazioni |

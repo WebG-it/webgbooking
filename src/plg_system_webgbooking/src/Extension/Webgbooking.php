@@ -1872,7 +1872,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->alertStaff(
                 'fx' . (int) $row->id,
                 Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_SUBJECT', $this->shortDate((string) $row->booking_date), $row->booking_time),
-                Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_BODY', (int) $row->id, $row->customer_name, $row->customer_email, implode(', ', $failed), $state === 'failed' ? Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_GAVEUP') : Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_WILLRETRY')),
+                Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_BODY', (int) $row->id, $row->customer_name, self::contactOf($row), implode(', ', $failed), $state === 'failed' ? Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_GAVEUP') : Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_FX_WILLRETRY')),
                 12,
                 $row
             );
@@ -1883,7 +1883,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function sendLinkMail(object $row): bool
     {
         try {
-            if (empty($row->meeting_url)) {
+            if (empty($row->meeting_url) || !self::hasMail($row)) {
                 return true; // nothing to send (Google gave no Meet link)
             }
             $this->useSiteLanguage();
@@ -2179,6 +2179,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      */
     private function notifyLatePayment(object $row, string $why): void
     {
+        if (!self::hasMail($row)) {
+            return;
+        }
         try {
             $this->useSiteLanguage();
             $P    = 'PLG_SYSTEM_WEBGBOOKING_';
@@ -2202,7 +2205,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->shortDate((string) $row->booking_date),
                 $row->booking_time,
                 $row->customer_name,
-                $row->customer_email,
+                self::contactOf($row),
                 self::formatAmount((int) $row->amount_cents, (string) $row->currency, $this->langTag()),
                 (string) ($row->stripe_payment_intent ?: $row->stripe_session_id),
                 (int) $row->id
@@ -3558,6 +3561,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (!$subscribe && !(($bv['when'] ?? 'newsletter') === 'always' || $newsletter)) {
                 return 'skip';
             }
+            if (!self::hasMail($row)) {
+                return 'skip';   // a contact of Brevo is an email
+            }
             $key = $this->stripeSecretOpt('brevo_key');
             if ($key === '') {
                 $this->brevoFail($row, Text::_('PLG_SYSTEM_WEBGBOOKING_WHY_BREVO_NOKEY'));
@@ -4234,6 +4240,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Customer email. */
     private function notifyCustomer(object $row, bool $reschedule, $mf, string $manageUrl, string $dateFmt): void
     {
+        if (!self::hasMail($row)) {
+            return;
+        }
         $ics      = $this->buildIcs($row, $reschedule ? 'REQUEST' : 'PUBLISH');
         $cv       = $this->custView($row);                 // date and time as the customer sees them (their zone)
         $dateFmt  = $this->rowDateFmt($cv);
@@ -4626,7 +4635,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $P    = 'PLG_SYSTEM_WEBGBOOKING_';
         $who  = EmailTemplates::group($key);
         $v    = $who === 'staff' ? $orig : $this->custView($orig);
-        $f    = $this->emailFields($key, $x['override'] ?? $this->decidedTexts($key));
+        $f    = $this->emailFields($key, $x['override'] ?? $this->decidedTexts($key) ?? self::noMailTexts($key, $orig));
+        if (!self::hasMail($orig)) {
+            $f = array_map(static fn($t) => \is_string($t) ? str_replace(' ({email})', '', $t) : $t, $f);
+        }
         $vars = $this->emailVars($key, $v, $orig, $x);
 
         $subject = isset($x['subject']) && trim((string) $x['subject']) !== '' ? (string) $x['subject'] : $this->fillEmail($f['subject'], $vars, false);
@@ -5006,7 +5018,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $P    = 'PLG_SYSTEM_WEBGBOOKING_';
         $rows = [[Text::_($P . 'MAIL_L_EVENT_TYPE'), $this->eventLabel($row)], [Text::_($P . 'MAIL_L_INVITEE'), (string) $row->customer_name]];
-        $rows[] = [Text::_($P . 'MAIL_L_INVITEE_EMAIL'), [(string) $row->customer_email, 'mailto:' . $row->customer_email]];
+        if (self::hasMail($row)) {
+            $rows[] = [Text::_($P . 'MAIL_L_INVITEE_EMAIL'), [(string) $row->customer_email, 'mailto:' . $row->customer_email]];
+        }
         if (!empty($row->guest_email)) {
             $rows[] = [Text::_($P . 'MAIL_L_EXTRA_GUESTS'), (string) $row->guest_email];
         }
@@ -5256,7 +5270,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** The data of the customer and the answers of the form, as sections of a staff email. */
     private function mailStaffSections(object $row): array
     {
-        $cust = [[Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_NAME'), (string) $row->customer_name], [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_EMAIL'), (string) $row->customer_email]];
+        $cust = [[Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_NAME'), (string) $row->customer_name]];
+        if (self::hasMail($row)) {
+            $cust[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_EMAIL'), (string) $row->customer_email];
+        }
         if (trim((string) $row->customer_phone) !== '') {
             $cust[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_PHONE'), (string) $row->customer_phone];
         }
@@ -5396,7 +5413,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         } elseif ($kind === 'cancelled') {
             $byAdmin = !empty($row->_byAdmin);
             $title   = Text::_($P . ($byAdmin ? 'MAIL_TITLE_STAFF_CANCELLED_ADMIN' : 'MAIL_TITLE_STAFF_CANCELLED'));
-            $lead    = [Text::sprintf($P . ($byAdmin ? 'CANCEL_ADMIN_BODY_BY_ADMIN' : 'CANCEL_ADMIN_BODY'), $this->shortDate((string) $row->booking_date), $row->booking_time, $row->customer_name, $row->customer_email)];
+            $lead    = [Text::sprintf($P . ($byAdmin ? 'CANCEL_ADMIN_BODY_BY_ADMIN' : 'CANCEL_ADMIN_BODY'), $this->shortDate((string) $row->booking_date), $row->booking_time, $row->customer_name, self::contactOf($row))];
             if ($paid) {
                 $notices[] = ['tone' => 'warn', 'text' => Text::sprintf($P . 'CANCEL_REFUND_STAFF', self::formatAmount((int) $row->amount_cents, (string) $row->currency, $this->langTag()), (string) ($row->stripe_payment_intent ?? ''))];
             }
@@ -5899,7 +5916,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     private static function gcalAttendees(object $row): array
     {
-        return array_merge([['email' => $row->customer_email]], empty($row->guest_email) ? [] : [['email' => $row->guest_email]]);
+        return array_merge(self::hasMail($row) ? [['email' => $row->customer_email]] : [], empty($row->guest_email) ? [] : [['email' => $row->guest_email]]);
     }
 
     /**
@@ -6993,7 +7010,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * "Confirm and tell the customer" (admin, manual-confirmation flow): pending -> confirmed, the confirmation email
      * (with the .ics) goes to the customer and the webhook hears booking.confirmed. Idempotent: a second click does nothing.
      * $seen: only if the booking is still on the day and hour of this row.
-     * Returns ['status' => ok|already|missing|error, 'mail' => bool].
+     * Returns ['status' => ok|already|missing|error, 'mail' => bool, or 'off' (the service does not write), or 'none' (who booked has no email)].
      */
     public function adminConfirmBooking(int $id, ?object $seen = null): array
     {
@@ -7022,7 +7039,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $row->_custOn         = !isset($cc['on']) || (bool) $cc['on'];
             $row->emailSubjectTpl = (string) ($cc['subject'] ?? '');
             $row->emailBodyTpl    = (string) ($cc['body'] ?? '');
-            $mail = $row->_custOn ? $this->notify($row, false, 'customer') : 'off';
+            $mail = !self::hasMail($row) ? 'none' : ($row->_custOn ? $this->notify($row, false, 'customer') : 'off');
             $this->sendStaffTrace($row, 'confirmed_admin');
             $this->fireHook($row, 'booking.confirmed', ['confirmed_by' => 'staff']);
             $this->sheetSync((int) $row->id);
@@ -7037,8 +7054,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Shared cancellation: DB status, Google event, email. $byAdmin: done by the staff; $tell false: the customer is not written to. */
     private function cancelRow(object $row, bool $byAdmin, bool $tell = true, string $reason = ''): array
     {
-        $db  = Factory::getContainer()->get(DatabaseInterface::class);
-        $seq = (int) ($row->seq ?? 0) + 1;
+        $db   = Factory::getContainer()->get(DatabaseInterface::class);
+        $seq  = (int) ($row->seq ?? 0) + 1;
+        $none = $tell && !self::hasMail($row);
+        $tell = $tell && !$none;
 
         // updateObject() takes the object BY REFERENCE: it must be a variable, not an inline (object) cast.
         $changes = (object) [
@@ -7055,7 +7074,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $row->prev_status = $row->status;
         $row->status      = 'cancelled';
         $row->seq         = $seq;
-        $row->_quiet      = !$tell;
+        $row->_quiet      = !$tell && !$none;   // the log says "chose not to tell" only of who chose it
         Events::afterCancel($row, (string) $row->prev_status, $byAdmin ? 'staff' : 'web');
 
         // A booking that never got paid was never confirmed to the customer: just release the hold.
@@ -7064,7 +7083,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->stripeExpireSession((string) $row->stripe_session_id, $this->stripeSecretOpt('stripe_sk'));
             }
 
-            return ['status' => 'ok', 'google' => null, 'mail' => false, 'refund' => false, 'quiet' => !$tell];
+            return ['status' => 'ok', 'google' => null, 'mail' => false, 'refund' => false, 'quiet' => !$tell && !$none];
         }
 
         $google = null;
@@ -7076,7 +7095,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $this->fireHook($row, 'booking.cancelled', ['cancelled_by' => $byAdmin ? 'staff' : 'customer'] + ($tell ? [] : ['customer_notified' => false]));
         $this->sheetSync((int) $row->id);
 
-        return ['status' => 'ok', 'google' => $google, 'mail' => $mail, 'refund' => ($row->payment_status ?? '') === 'paid', 'quiet' => !$tell];
+        return ['status' => 'ok', 'google' => $google, 'mail' => $mail, 'refund' => ($row->payment_status ?? '') === 'paid', 'quiet' => !$tell && !$none, 'nomail' => !self::hasMail($row)];
     }
 
     /** Delete the Google Calendar event on cancellation, telling its attendees unless $tell is false. True when it is gone. */
@@ -7483,6 +7502,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     continue; // already started or past
                 }
 
+                if (!self::hasMail($row)) {
+                    continue;   // not marked as sent: an email added later gets the ones still to come
+                }
                 $sent = json_decode((string) ($row->reminders_sent ?? ''), true);
                 $sent = \is_array($sent) ? array_map('intval', $sent) : [];
                 $due  = [];

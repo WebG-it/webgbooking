@@ -112,10 +112,14 @@ try:
     t('panel: confirmed and back on hold',q(i,'status')=='pending' and sql("select count(*) from jp_action_logs where extension='com_webgbooking.booking' and item_id="+i)>='2'); t('panel: the old link stays dead',GONE in post(key(u),'decline') and q(i,'status')=='pending')
     # the customer moves the request: new email with a new link, the old one is dead even back on the same hour
     i,u,st,cu,w=book(); d0,h0=q(i,'booking_date'),q(i,'booking_time')[:5]; t0=time.time_ns(); o=op(); r=''
-    for hh in('10:00','11:00','15:00'):
+    for hh in[x for x in('%02d:%s'%(a,b) for a in range(9,20) for b in('00','30')) if x!=h0]:   # the other bookings of this test are on the same day
         r=req(o,A+'&format=json&action=reschedule',{'action':'reschedule','token':q(i,'manage_token'),'date':d0,'time':hh})[1]
         if q(i,'booking_time')[:5]==hh: break
-    time.sleep(.6); m=[y for y in mails(t0) if 'staff@' in y[0]]; l=re.search(r'(https?://[^\s"<>]+?action=decide&key=[\w.-]+)',m[0][2] if m else ''); t('moved by the customer: a new link',bool(l),(r[:200],[y[:2] for y in m]))
+    for _ in range(24):
+        m=[y for y in mails(t0) if 'staff@' in y[0]]
+        if m: break
+        time.sleep(.25)
+    l=re.search(r'(https?://[^\s"<>]+?action=decide&key=[\w.-]+)',m[0][2] if m else ''); t('moved by the customer: a new link',bool(l),(r[:200],[y[:2] for y in m]))
     sql("update jp_webgbooking_bookings set booking_date='%s',booking_time='%s' where id=%s"%(d0,h0,i)); t('moved and back on the same hour: the first link is dead',GONE in post(key(u),'confirm')); sql("update jp_webgbooking_bookings set booking_time='%s' where id=%s"%(hh,i)); t('the new link decides','Appointment confirmed' in post(key(l[1]) if l else '','confirm') and q(i,'status')=='confirmed')
     # emails to the customer off: the page says so and confirming sends nothing
     i,u,st,cu,w=book(); sql("update jp_webgbooking_bookings set cust_cfg='{\"on\":false}' where id="+i); g=req(op(),u)[1]; t0=time.time_ns(); x=post(key(u),'confirm'); time.sleep(.5); t('customer emails off: said and done','are off for this service' in g and 'NOT sent' not in x and not [y for y in mails(t0) if w in y[0]],x[-300:])

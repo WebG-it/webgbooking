@@ -154,7 +154,7 @@ $okStep = static fn($k): bool => !empty($steps[$k]) && !\in_array($steps[$k], ['
 if ($okStep('google') && !empty($i->google_event_id)) {
     $add($fxAt, Text::_('COM_WEBGBOOKING_HIST_GOOGLE'));
 }
-if ($okStep('mail_customer')) {
+if ($okStep('mail_customer') && trim((string) $i->customer_email) !== '') {
     $add($fxAt, LabelHelper::text('COM_WEBGBOOKING_HIST_MAIL_CUSTOMER'));
 }
 if ($okStep('mail_guest')) {
@@ -170,7 +170,7 @@ if ($okStep('mail_staff')) {
 $rc = json_decode((string) ($i->reminder_cfg ?? ''), true);
 $rs = json_decode((string) ($i->reminders_sent ?? ''), true);
 $rs = \is_array($rs) ? array_map('intval', $rs) : [];
-if ($start && \is_array($rc) && !empty($rc['on']) && !empty($rc['times']) && \is_array($rc['times'])) {
+if ($start && trim((string) $i->customer_email) !== '' && \is_array($rc) && !empty($rc['on']) && !empty($rc['times']) && \is_array($rc['times'])) {
     $times = array_values(array_unique(array_filter(array_map('intval', $rc['times']), static fn($m) => $m > 0)));
     rsort($times);
     foreach ($times as $m) {
@@ -454,8 +454,9 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
         <input type="hidden" name="date"><input type="hidden" name="time"><?php echo $hidden('move'); ?>
         <footer>
             <p class="wgb-mv-to" role="status" data-empty="<?php echo $t('M_CHOOSE'); ?>" data-to="<?php echo $t('M_TO'); ?>"><?php echo $t('M_CHOOSE'); ?></p>
-            <button type="submit" class="btn btn-primary" name="notify" value="1" disabled><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_MOVE_TELL')); ?></button>
+            <?php if (trim((string) $i->customer_email) !== '') : ?><button type="submit" class="btn btn-primary" name="notify" value="1" disabled><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_MOVE_TELL')); ?></button>
             <button type="submit" class="btn btn-outline-secondary" name="notify" value="0" disabled><?php echo $t('MOVE_QUIET'); ?></button>
+            <?php else : ?><button type="submit" class="btn btn-primary" name="notify" value="0" disabled><?php echo $t('MOVE_TITLE'); ?></button><?php endif; ?>
         </footer>
     </form>
 </dialog>
@@ -472,7 +473,7 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
         <?php foreach ([['customer_name', LabelHelper::text('COM_WEBGBOOKING_DETAIL_SEC_CUSTOMER'), 'text', 190, 'name'], ['customer_email', Text::_('COM_WEBGBOOKING_COL_EMAIL'), 'email', 190, 'email'], ['customer_phone', Text::_('COM_WEBGBOOKING_COL_PHONE'), 'tel', 60, 'phone'], ['guest_email', Text::_('COM_WEBGBOOKING_BK_GUEST'), 'email', 190, '']] as [$k, $l, $type, $max, $p]) : ?>
             <?php if ($k === 'guest_email' && $noGuest) { continue; } ?>
             <p class="wgb-bk-field"><label for="wgbE_<?php echo $k; ?>"><?php echo $e($l); ?></label>
-                <input class="form-control" type="<?php echo $type; ?>" id="wgbE_<?php echo $k; ?>" name="booking[<?php echo $k; ?>]" maxlength="<?php echo $max; ?>" value="<?php echo $e($this->typed[$k] ?? $i->$k ?? ''); ?>"<?php echo \in_array($k, ['customer_name', 'customer_email'], true) || ($k === 'customer_phone' && $isPhone) ? ' required' : ''; ?><?php echo $p !== '' ? ' data-wgb-p="' . $p . '"' : ''; ?>></p>
+                <input class="form-control" type="<?php echo $type; ?>" id="wgbE_<?php echo $k; ?>" name="booking[<?php echo $k; ?>]" maxlength="<?php echo $max; ?>" value="<?php echo $e($this->typed[$k] ?? $i->$k ?? ''); ?>"<?php echo $k === 'customer_name' || ($k === 'customer_phone' && $isPhone) ? ' required' : ''; ?><?php echo $p !== '' ? ' data-wgb-p="' . $p . '"' : ''; ?>></p>
         <?php endforeach; ?>
         <p class="wgb-bk-field"><label for="wgbE_notes"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_NOTES')); ?></label><textarea class="form-control" id="wgbE_notes" name="booking[notes]" rows="3" maxlength="2000"><?php echo $e($this->typed['notes'] ?? $notes); ?></textarea></p>
         <?php if (\in_array($status, ['pending', 'confirmed'], true)) : ?>
@@ -489,10 +490,10 @@ $whenTx = $start ? $lcIt($start->format('l j F Y', true, true)) . ', ' . $start-
     <form action="<?php echo $post; ?>" method="post">
         <header><h2 id="wgbCancelH"><?php echo $t('CANCEL_TITLE'); ?></h2><button type="button" class="btn-close" data-wgb-close aria-label="<?php echo $t('CLOSE'); ?>"></button></header>
         <p><strong><?php echo $e($i->customer_name . ', ' . $whenTx); ?></strong></p>
-        <p><?php echo $e(LabelHelper::text($status === 'awaiting_payment' ? 'COM_WEBGBOOKING_BK_CANCEL_HELP_PAY' : 'COM_WEBGBOOKING_BK_CANCEL_HELP')); ?></p>
+        <p><?php echo $e(LabelHelper::text($status === 'awaiting_payment' ? 'COM_WEBGBOOKING_BK_CANCEL_HELP_PAY' : (trim((string) $i->customer_email) === '' ? 'COM_WEBGBOOKING_BK_CANCEL_HELP_NOMAIL' : 'COM_WEBGBOOKING_BK_CANCEL_HELP'))); ?></p>
         <?php if (($i->payment_status ?? '') === 'paid') : ?><p class="alert alert-warning"><?php echo $e(str_replace('{amount}', $amount, Text::_('COM_WEBGBOOKING_BK_CANCEL_PAID'))); ?></p><?php endif; ?>
         <?php echo $hidden('cancel'); ?>
-        <footer><?php if ($status === 'awaiting_payment') : ?><button type="submit" class="btn btn-danger"><?php echo $t('CANCEL'); ?></button><?php else : ?><button type="submit" class="btn btn-danger" name="tell" value="1"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_CANCEL_TELL')); ?></button> <button type="submit" class="btn btn-outline-danger" name="tell" value="0"><?php echo $t('CANCEL_QUIET'); ?></button><?php endif; ?> <button type="button" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('KEEP'); ?></button></footer>
+        <footer><?php if ($status === 'awaiting_payment' || trim((string) $i->customer_email) === '') : ?><button type="submit" class="btn btn-danger"><?php echo $t('CANCEL'); ?></button><?php else : ?><button type="submit" class="btn btn-danger" name="tell" value="1"><?php echo $e(LabelHelper::text('COM_WEBGBOOKING_BK_CANCEL_TELL')); ?></button> <button type="submit" class="btn btn-outline-danger" name="tell" value="0"><?php echo $t('CANCEL_QUIET'); ?></button><?php endif; ?> <button type="button" class="btn btn-outline-secondary" data-wgb-close><?php echo $t('KEEP'); ?></button></footer>
     </form>
 </dialog>
 <?php endif; ?>
