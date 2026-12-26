@@ -11,6 +11,7 @@ namespace WebG\Component\Webgbooking\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Language\Text;
+use WebG\Component\Webgbooking\Administrator\Helper\Access;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
 use WebG\Plugin\System\Webgbooking\Booking\WidgetConfig;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
@@ -22,7 +23,9 @@ class StructureController extends ApiBase
     public function services(): void
     {
         $this->viewScope();
-        $out = [];
+        $out  = [];
+        $user = $this->app->getIdentity();
+        $all  = (bool) array_filter(Access::STRUCTURE, static fn(string $a): bool => (bool) $user->authorise($a, 'com_webgbooking'));
         foreach ($this->rows('#__webgbooking_eventtypes') as $r) {
             $ev    = WidgetConfig::eventCfg(EventTypes::props($r));
             $names = array_column((array) ($ev['pl'] ?? []), null, 'k');
@@ -31,7 +34,9 @@ class StructureController extends ApiBase
 
                 return ['way' => $w, 'title' => (string) ($p['t'] ?? $w), 'address' => (string) ($p['a'] ?? '')];
             }, InPerson::ways((string) $ev['loc'], (array) ($ev['pl'] ?? [])));
-            $out[] = ['id' => (int) $r->id, 'title' => (string) $r->title, 'slug' => (string) $r->slug, 'enabled' => (int) $r->state === 1, 'listed' => (int) $r->listed === 1,
+            $out[] = ['id' => (int) $r->id, 'title' => (string) $r->title,
+                // the address of a service kept out of the list is its only protection: for who may open its page
+                'slug' => $all || (int) $r->listed === 1 ? (string) $r->slug : '', 'enabled' => (int) $r->state === 1, 'listed' => (int) $r->listed === 1,
                 'duration' => (int) $ev['dur'] ?: null, 'location' => (string) $r->location, 'ways' => $ways, 'price' => (string) $r->price_amount, 'currency' => (string) $r->price_currency];
         }
         $this->many('services', $out);

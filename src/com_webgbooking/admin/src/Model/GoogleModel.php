@@ -52,7 +52,8 @@ class GoogleModel extends BaseDatabaseModel
         return new Registry(\is_object($plugin) ? ($plugin->params ?? '') : '');
     }
 
-    public function getStatus(): object
+    /** @param bool $link make the address to connect with too: it starts a connection anew, so whoever only looks (the web services) does not ask for it */
+    public function getStatus(bool $link = true): object
     {
         $status = (object) [
             'connected'   => false,
@@ -92,7 +93,7 @@ class GoogleModel extends BaseDatabaseModel
             $status->sheetTab  = $row->sheet_tab ?? '';
 
             if (!$status->connected) {
-                if ($clientId !== '') {
+                if ($link && $clientId !== '') {
                     $status->connectUrl = $this->buildConnectUrl($db, $clientId, $status->redirect);
                 }
 
@@ -133,7 +134,7 @@ class GoogleModel extends BaseDatabaseModel
                     $status->expired   = true;
                     $status->calendars = [];
                     $status->tabs      = [];
-                    if ($clientId !== '') {
+                    if ($link && $clientId !== '') {
                         $status->connectUrl = $this->buildConnectUrl($db, $clientId, $status->redirect);
                     }
                 } else {

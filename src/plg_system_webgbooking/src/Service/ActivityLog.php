@@ -28,6 +28,9 @@ final class ActivityLog
 {
     public const CONTEXT = 'com_webgbooking.booking';
 
+    /** Services, operators, places, hours: what is changed through the web services, which nobody sees being done. */
+    public const STRUCTURE = 'com_webgbooking.structure';
+
     public static function on(): bool
     {
         return (int) ComponentHelper::getParams('com_webgbooking')->get('activity_log', 1) === 1 && ComponentHelper::isEnabled('com_actionlogs');
@@ -71,6 +74,34 @@ final class ActivityLog
     public static function deleted(object $row): void
     {
         self::write('DELETED', $row, 'STAFF');
+    }
+
+    /**
+     * Something of the structure written through the web services, or the queue sent again.
+     *
+     * @param   string  $action  CREATED | CHANGED | DELETED | RETRIED
+     * @param   string  $what    in words ("Service Cardiology"): never a note, never a contact
+     */
+    public static function structure(string $action, int $id, string $what): void
+    {
+        try {
+            $app = Factory::getApplication();
+            if (!self::on() || !$app->isClient('api')) {
+                return;
+            }
+            self::send($app->getIdentity(), 'COM_WEBGBOOKING_LOG_S_' . $action, self::STRUCTURE,
+                ['id' => $id, 'app' => 'COM_WEBGBOOKING_LOG_VIA_API', 'username' => (string) $app->getIdentity()->username, 'what' => mb_substr($what, 0, 300)]);
+        } catch (\Throwable $e) {
+            Events::log('activity log: ' . \get_class($e));
+        }
+    }
+
+    /** One line in the log of Joomla. The user is always said, so that an automatic change is never signed by whoever was browsing at that moment. */
+    private static function send(User $user, string $key, string $context, array $msg): void
+    {
+        $model = Factory::getApplication()->bootComponent('com_actionlogs')->getMVCFactory()->createModel('Actionlog', 'Administrator', ['ignore_request' => true]);
+        $model->setCurrentUser($user);
+        $model->addLog([$msg], $key, $context);
     }
 
     /**
@@ -124,11 +155,8 @@ final class ActivityLog
             if ($action !== 'DELETED') {
                 $msg['link'] = 'index.php?option=com_webgbooking&view=booking&id=' . (int) $row->id;
             }
-            $model = $app->bootComponent('com_actionlogs')->getMVCFactory()->createModel('Actionlog', 'Administrator', ['ignore_request' => true]);
-            // always said, so that an automatic change is never signed by whoever was browsing at that moment
-            $model->setCurrentUser($user);
             try {
-                $model->addLog([$msg], 'COM_WEBGBOOKING_LOG_' . $action . '_' . $actor, self::CONTEXT);
+                self::send($user, 'COM_WEBGBOOKING_LOG_' . $action . '_' . $actor, self::CONTEXT, $msg);
             } finally {
                 if ((int) $user->id === 0) {
                     self::dropAddress((int) $row->id);

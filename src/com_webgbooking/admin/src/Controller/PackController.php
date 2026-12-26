@@ -23,7 +23,7 @@ use WebG\Plugin\System\Webgbooking\Service\AdminMenu;
 use WebG\Plugin\System\Webgbooking\Service\Capabilities;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\Licence;
-use WebG\Plugin\System\Webgbooking\Service\StaffScope;
+use WebG\Plugin\System\Webgbooking\Service\PackAccess;
 
 /**
  * The controller that delegates (plan 5): the screens of the packages (Studio, Clinica ...) live in their plugins and are served
@@ -96,24 +96,7 @@ class PackController extends BaseController
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
-        // where this user may act, from the permissions of Joomla on the component and on each operator; a package limits its screens and its writes to it
-        $db     = \Joomla\CMS\Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
-        $scopes = [
-            'view'      => StaffScope::forView($db, $user),
-            'edit'      => StaffScope::forEdit($db, $user),
-            'schedule'  => StaffScope::forSchedule($db, $user),
-            'structure' => StaffScope::forStructure($db, $user),
-        ];
-
-        // who may change the bookings or the hours of one operator needs no core.edit on the component (that would open the event types and the emails
-        // too): his own permission is enough to write, and every screen of a package checks the scope of what is written
-        $books = StaffScope::any($scopes['edit']);
-        $works = $books || StaffScope::any($scopes['schedule']) || StaffScope::any($scopes['structure']);
-        $can   = [
-            'create' => $works || (bool) $user->authorise('core.create', 'com_webgbooking'),
-            'edit'   => $works || (bool) $user->authorise('core.edit', 'com_webgbooking'),
-            'state'  => $books || StaffScope::any($scopes['structure']) || (bool) $user->authorise('core.edit.state', 'com_webgbooking'),
-        ];
+        ['scopes' => $scopes, 'can' => $can] = PackAccess::of(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $user);
 
         if ($mode === PackAdminEvent::MODE_SUBMIT) {
             if (strtoupper($this->app->getInput()->getMethod()) !== 'POST') {

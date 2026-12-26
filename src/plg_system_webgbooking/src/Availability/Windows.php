@@ -111,7 +111,7 @@ final class Windows
             return null;
         }
         $a = json_decode($json, true);
-        if (!\is_array($a) || !$a || array_is_list($a)) {
+        if (!\is_array($a) || !$a || trim($json)[0] !== '{') { // not array_is_list(): a week written with all its days, from "0" to "6", is one too
             return null;
         }
         $week = [];

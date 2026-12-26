@@ -11,66 +11,77 @@ namespace WebG\Component\Webgbooking\Api\Controller;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Access\Exception\NotAllowed;
-use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
-use Joomla\Database\ParameterType;
 use WebG\Component\Webgbooking\Administrator\Model\BookingModel;
 use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
+use WebG\Plugin\System\Webgbooking\Service\Attention;
+use WebG\Plugin\System\Webgbooking\Service\People;
 use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /** The bookings: list, read, make, move, change of state. Nothing is ever deleted from here. */
 class BookingsController extends ApiBase
 {
-    private const T = '#__webgbooking_bookings';
+    /** The data of who booked and the notes: the names of the web services, the columns the engine corrects. */
+    private const DATA = ['name' => 'customer_name', 'email' => 'customer_email', 'phone' => 'customer_phone', 'guest_email' => 'guest_email', 'notes' => 'notes', 'internal_notes' => 'internal_notes'];
 
     /** The states a booking can be taken from and to; the ones of a payment under way belong to the engine. */
     private const LIVE = ['pending', 'confirmed', 'completed', 'no-show'];
 
     public function displayList(): void
     {
-        $scope = $this->viewScope();
-        $db    = $this->db();
-        $q     = $db->getQuery(true)->from($db->quoteName(self::T));
-        foreach (['from' => '>=', 'to' => '<='] as $f => $op) {
+        $this->viewScope();
+        // the list of the panel, with its permissions and its searches
+        $m = $this->app->bootComponent('com_webgbooking')->getMVCFactory()->createModel('Bookings', 'Administrator', ['ignore_request' => true]);
+        foreach (['from', 'to'] as $f) {
             $d = self::day($this->filter($f));
             if ($d === null) {
                 $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_DATE'));
 
                 return;
             }
-            if ($d !== '') {
-                $q->where($db->quoteName('booking_date') . ' ' . $op . ' ' . $db->quote($d));
+            $m->setState('filter.date_' . $f, $d);
+        }
+        $since = $this->filter('updated');
+        if ($since !== '') {
+            if (!preg_match('/^(\d{4}-\d{2}-\d{2})(?:T([01]\d|2[0-3]):([0-5]\d):([0-5]\d)Z)?$/', $since, $x) || !self::day($x[1])) {
+                $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_DATE'));
+
+                return;
             }
+            $m->setState('filter.updated', isset($x[2]) ? $x[1] . ' ' . $x[2] . ':' . $x[3] . ':' . $x[4] : $x[1] . ' 00:00:00');
         }
-        foreach (['operator' => 'operator_id', 'service' => 'service_id', 'place' => 'location_id'] as $f => $col) {
-            if ($this->filter($f) !== '') {
-                $q->where($db->quoteName($col) . ' = ' . (int) $this->filter($f));
-            }
+        foreach (['operator', 'service', 'place'] as $f) {
+            $m->setState('filter.' . $f, $this->filter($f));
         }
-        if ($this->filter('status') !== '') {
-            $q->whereIn($db->quoteName('status'), array_map('trim', explode(',', $this->filter('status'))), ParameterType::STRING);
+        $m->setState('filter.search', mb_substr($this->filter('search'), 0, 100));
+        // "attention" is the one of the panel: the bookings somebody has to look at
+        $this->filter('status') === 'attention' ? $m->setState('filter.status', 'attention') : $m->setState('filter.statuses', $this->filters('status'));
+        $m->setState('filter.origin', $this->filters('origin'));
+        $m->setState('filter.payment', $this->filters('payment'));
+        $list = $this->input->get('list', [], 'array');
+        $sort = \is_string($list['ordering'] ?? null) && $list['ordering'] !== '' ? $list['ordering'] : 'date';
+        $by   = ['date' => 'booking_date', 'created' => 'created', 'id' => 'id', 'name' => 'customer_name', 'status' => 'status'][$sort] ?? null;
+        $dir  = strtoupper(\is_string($list['direction'] ?? null) && $list['direction'] !== '' ? $list['direction'] : 'asc');
+        if ($by === null || !\in_array($dir, ['ASC', 'DESC'], true)) {
+            $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_ORDER'));
+
+            return;
         }
-        if ($this->filter('search') !== '') {
-            $like = $db->quote('%' . $db->escape(mb_substr($this->filter('search'), 0, 100), true) . '%', false);
-            $q->where('(' . implode(' OR ', array_map(static fn(string $c): string => $db->quoteName($c) . ' LIKE ' . $like, ['customer_name', 'customer_email', 'customer_phone'])) . ')');
-        }
-        $only = StaffScope::condition($scope, $db->quoteName('operator_id'), $db->quoteName('location_id'));
-        if ($only !== null) {
-            $q->where($only);
-        }
-        $page   = $this->input->get('page', [], 'array');
-        $limit  = max(1, min(self::MAX, (int) ($page['limit'] ?? 50)));
-        $offset = max(0, (int) ($page['offset'] ?? 0));
-        $total  = (int) $db->setQuery((clone $q)->select('COUNT(*)'))->loadResult();
-        $rows   = $db->setQuery($q->select('*')->order($db->quoteName('booking_date') . ', ' . $db->quoteName('booking_time') . ', ' . $db->quoteName('id')), $offset, $limit)->loadObjectList() ?: [];
-        $this->many('bookings', array_map(fn(object $r): array => $this->show($r), $rows), ['total' => $total, 'offset' => $offset, 'limit' => $limit]);
+        [$offset, $limit] = $this->page();
+        $m->setState('list.ordering', $by);
+        $m->setState('list.direction', $dir);
+        $m->setState('list.limit', $limit);
+        $m->setState('list.start', $offset);
+        $total = (int) $m->getTotal();
+        $rows  = $offset < $total ? ($m->getItems() ?: []) : []; // past the end there is nothing: the model would go back to the last page
+        $this->many('bookings', array_map(fn(object $r): array => $this->show($r), $rows), $this->paged($total, $offset, $limit));
     }
 
     public function displayItem(): void
     {
         $this->viewScope();
-        $row = $this->model()->getItem($this->input->getInt('id', 0));
+        $row = $this->model()->getItem((int) $this->route('id'));
         $row ? $this->one('bookings', $this->show($row, true)) : $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
     }
 
@@ -101,11 +112,79 @@ class BookingsController extends ApiBase
         $this->result((int) $r['id'], 201);
     }
 
-    /** One thing at a time: a new day and time, a new state, or the note of the staff. */
+    /** The times this booking can be moved to: filter[from], filter[days] (31 at most) and, if wanted, filter[operator]. */
+    public function slots(): void
+    {
+        $this->editScope();
+        $id   = (int) $this->route('id');
+        $from = self::day($this->filter('from'));
+        if (!$from) {
+            $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_DATE'));
+
+            return;
+        }
+        if (!$this->model()->getItem($id)) {
+            $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
+
+            return;
+        }
+        $this->engine();
+        $days = $this->filter('days') === '' ? 14 : (int) $this->filter('days');
+        $r    = $this->model()->ask('adminMoveSlots', fn(object $e, array $scope): array => $e->adminMoveSlots($id, $from, $days, $scope, max(0, (int) $this->filter('operator'))));
+        if (($r['status'] ?? '') !== 'ok') {
+            $this->refuse($r);
+
+            return;
+        }
+        $this->many('slots', array_map(static fn(string $d, array $t): array => ['id' => $d, 'date' => $d, 'times' => array_values($t)], array_keys($r['days']), array_values($r['days'])),
+            ['operator' => (int) $r['operator'], 'operators' => array_map(static fn(int $k, string $v): array => ['id' => $k, 'title' => $v], array_keys($r['operators']), array_values($r['operators']))]);
+    }
+
+    /** Who did what to this booking, from the log of the actions of Joomla. */
+    public function history(): void
+    {
+        $this->viewScope();
+        $id = (int) $this->route('id');
+        if (!$this->model()->getItem($id)) {
+            $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
+
+            return;
+        }
+        $out = [];
+        foreach (ActivityLog::history($id) as $i => $l) {
+            $out[] = ['id' => $i + 1, 'what' => strtolower($l['key']), 'date' => $l['date'], 'text' => html_entity_decode(strip_tags($l['html']), ENT_QUOTES, 'UTF-8')];
+        }
+        $this->many('history', $out);
+    }
+
+    /** Who already booked: filter[search]. The same people the panel suggests while a name is typed. */
+    public function people(): void
+    {
+        $scope = $this->viewScope();
+        $db    = $this->db();
+        $out   = [];
+        $only  = StaffScope::condition($scope, $db->quoteName('operator_id'), $db->quoteName('location_id'));
+        foreach (People::search($db, $only, mb_substr($this->filter('search'), 0, 100), ['id', 'booking_date', 'booking_time', 'customer_name', 'customer_email', 'customer_phone'], 20, true) as $p) {
+            $r     = $p['rows'][0];
+            $out[] = ['id' => (int) $r->id, 'name' => (string) $r->customer_name, 'email' => (string) $r->customer_email, 'phone' => (string) $r->customer_phone,
+                'bookings' => \count($p['rows']), 'last' => (string) $r->booking_date, 'similar' => (bool) $p['near']];
+        }
+        $this->many('people', $out);
+    }
+
+    /** The counters at the top of the list of the panel, on what the user may see. */
+    public function overview(): void
+    {
+        $this->viewScope();
+        $m = $this->app->bootComponent('com_webgbooking')->getMVCFactory()->createModel('Bookings', 'Administrator', ['ignore_request' => true]);
+        $this->one('overview', ['id' => 'now'] + (array) $m->getStats());
+    }
+
+    /** One thing at a time: a new day, time or operator; a new state; the data and the notes. */
     public function edit(): void
     {
         $scope = $this->editScope();
-        $id    = $this->input->getInt('id', 0);
+        $id    = (int) $this->route('id');
         $b     = $this->body();
         $row   = $this->model()->getItem($id);
         if (!$row) {
@@ -116,17 +195,19 @@ class BookingsController extends ApiBase
         if (!StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) ?: null)) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
-        $move  = isset($b['date']) || isset($b['time']);
+        $move  = isset($b['date']) || isset($b['time']) || isset($b['operator']);
         $state = isset($b['status']);
-        $note  = \is_array($b) && \array_key_exists('internal_notes', $b);
-        if ((int) $move + (int) $state + (int) $note !== 1) {
+        $data  = array_intersect_key($b ?? [], self::DATA);
+        $again = ($b['resend'] ?? false) === true;
+        if ((int) $move + (int) $state + (int) ($data || $again) !== 1) {
             $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_ONE'));
 
             return;
         }
         $notify = ($b['notify'] ?? false) === true;
+        $meta   = [];
         if ($move) {
-            if (!\is_string($b['date'] ?? '') || !\is_string($b['time'] ?? '')) {
+            if (!\is_string($b['date'] ?? '') || !\is_string($b['time'] ?? '') || !\is_int($b['operator'] ?? 0) || ($b['operator'] ?? 1) < 1) {
                 $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_DATE'));
 
                 return;
@@ -139,7 +220,7 @@ class BookingsController extends ApiBase
             }
             $date = $b['date'] ?? (string) $row->booking_date;
             $time = $b['time'] ?? (string) $row->booking_time;
-            $r    = $engine->adminRescheduleBooking($id, $date, $time, $notify, $scope);
+            $r    = $engine->adminRescheduleBooking($id, $date, $time, $notify, $scope, (int) ($b['operator'] ?? 0));
             if (!\in_array($r['status'] ?? '', ['ok', 'same'], true)) {
                 $this->refuse($r);
 
@@ -159,31 +240,47 @@ class BookingsController extends ApiBase
                     return;
                 }
                 $this->engine();
-                $done = $new === 'confirmed' && $notify && $row->status === 'pending'
-                    ? ($this->model()->confirmAndNotify($id)['status'] ?? '') === 'ok'
-                    : $this->model()->setStatus([$id], $new, ($b['notify'] ?? true) !== false) > 0;
+                $model = $this->model();
+                $done  = $new === 'confirmed' && $notify && $row->status === 'pending'
+                    ? ($model->confirmAndNotify($id)['status'] ?? '') === 'ok'
+                    : $model->setStatus([$id], $new, ($b['notify'] ?? true) !== false) > 0;
                 if (!$done) {
                     $this->fail(409, Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
 
                     return;
                 }
+                if ($new === 'cancelled') {
+                    // what the panel says after a cancellation: a paid one has to be given back by hand
+                    $meta = ['mail' => $model->cancelReport['mail_ok'] > 0, 'refund' => $model->cancelReport['refund'] > 0];
+                }
             }
         } else {
-            $db   = $this->db();
-            $text = \is_scalar($b['internal_notes']) ? mb_substr(trim(strip_tags((string) $b['internal_notes'])), 0, 2000) : '';
-            $db->setQuery($db->getQuery(true)->update($db->quoteName(self::T))->set($db->quoteName('internal_notes') . ' = :n')->set($db->quoteName('updated') . ' = ' . $db->quote(Factory::getDate()->toSql()))
-                ->where($db->quoteName('id') . ' = :id')->bind(':n', $text)->bind(':id', $id, ParameterType::INTEGER))->execute();
-            if ($text !== (string) ($row->internal_notes ?? '')) {
-                ActivityLog::noted($row);
+            $in = [];
+            foreach ($data as $k => $v) {
+                if ($v !== null && !\is_scalar($v)) {
+                    $this->fail(400, Text::_('COM_WEBGBOOKING_API_ERR_BODY'));
+
+                    return;
+                }
+                $in[self::DATA[$k]] = (string) $v;
             }
+            $this->engine();
+            $r = $this->model()->ask('adminEditBooking', static fn(object $e, array $scope): array => $e->adminEditBooking($id, $in, $scope, '', $again));
+            if (!\in_array($r['status'] ?? '', ['ok', 'same'], true)) {
+                $this->refuse($r);
+
+                return;
+            }
+            // mail: did the confirmation asked for go out; told false: the address is new and nothing was sent to it
+            $meta = array_intersect_key($r, ['mail' => 1, 'told' => 1]);
         }
-        $this->result($id, 200);
+        $this->result($id, 200, $meta);
     }
 
-    private function result(int $id, int $status): void
+    private function result(int $id, int $status, array $meta = []): void
     {
         $row = $this->model()->getItem($id);
-        $row ? $this->one('bookings', $this->show($row, true), $status) : $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
+        $row ? $this->one('bookings', $this->show($row, true), $status, $meta) : $this->fail(404, Text::_('COM_WEBGBOOKING_API_ERR_NOTFOUND'));
     }
 
     /** What the engine answered, as a status of HTTP. */
@@ -221,6 +318,8 @@ class BookingsController extends ApiBase
             'amount'         => ($r->amount_cents ?? null) !== null ? round((int) $r->amount_cents / 100, 2) : null,
             'currency'       => (string) ($r->currency ?? ''),
             'created'        => (string) $r->created,
+            'updated'        => (string) ($r->updated ?? '') ?: (string) $r->created,
+            'attention'      => strtolower((string) (Attention::explain($r)['code'] ?? '')),
         ];
         if ($this->input->getInt('personal', 1) === 0) {
             return $out;
@@ -233,7 +332,7 @@ class BookingsController extends ApiBase
                     $answers[] = ['question' => (string) $a['l'], 'answer' => (string) ($a['v'] ?? '')];
                 }
             }
-            $out += ['notes' => (string) ($r->notes ?? ''), 'internal_notes' => (string) ($r->internal_notes ?? ''), 'answers' => $answers];
+            $out += ['guest_email' => (string) ($r->guest_email ?? ''), 'notes' => (string) ($r->notes ?? ''), 'internal_notes' => (string) ($r->internal_notes ?? ''), 'answers' => $answers];
         }
 
         return $out;

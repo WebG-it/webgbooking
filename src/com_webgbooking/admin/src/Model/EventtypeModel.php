@@ -11,6 +11,7 @@ namespace WebG\Component\Webgbooking\Administrator\Model;
 \defined('_JEXEC') or die;
 
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Model\AdminModel;
 
 /** One saved event type: the edit form, save, publish and delete (rights checked against the component). */
@@ -35,12 +36,9 @@ class EventtypeModel extends AdminModel
             $data = $this->getItem();
             if (!(int) ($data->id ?? 0)) {
                 // a new one starts with the common choices already made
-                $data->state = 1;
-                $data->listed = 1;
-                // who works by appointment in a shop or a clinic receives in person; for everybody else nothing changes
-                $data->location = \in_array(\WebG\Plugin\System\Webgbooking\Service\Labels::sector(), ['clinic', 'barber', 'courses'], true) ? 'place' : 'meet';
-                $data->allow_guest = 1;
-                $data->price_currency = 'EUR';
+                foreach (self::defaults() as $k => $v) {
+                    $data->$k = $v;
+                }
             }
         }
         // the days are stored as a string ("1,2,3,4,5", empty = the plugin's days); the check boxes want a list
@@ -68,6 +66,19 @@ class EventtypeModel extends AdminModel
         return $data;
     }
 
+    /** The choices a new service starts with, in the form and in the web services. */
+    public static function defaults(): array
+    {
+        return [
+            'state'          => 1,
+            'listed'         => 1,
+            // who works by appointment in a shop or a clinic receives in person; for everybody else nothing changes
+            'location'       => \in_array(\WebG\Plugin\System\Webgbooking\Service\Labels::sector(), ['clinic', 'barber', 'courses'], true) ? 'place' : 'meet',
+            'allow_guest'    => 1,
+            'price_currency' => 'EUR',
+        ];
+    }
+
     // These tables have no asset and "state" is 0/1: the component's own rights decide (the base class would only delete trashed items with a "published" column).
     protected function canDelete($record)
     {
@@ -79,7 +90,33 @@ class EventtypeModel extends AdminModel
         return $this->getCurrentUser()->authorise('core.edit.state', 'com_webgbooking');
     }
 
+    /**
+     * Save for who has no form to send back: what is wrong is an exception with its reason in words. Returns the id.
+     *
+     * @throws  \UnexpectedValueException
+     */
+    public function store(array $data): int
+    {
+        $table = $this->getTable();
+        if ((int) ($data['id'] ?? 0) > 0) {
+            $table->load((int) $data['id']);
+        }
+        $table->bind($this->prepare($data));
+        $table->check();
+        if (!$this->save($data)) {
+            throw new \RuntimeException(Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'), 500);
+        }
+
+        return (int) $this->getState($this->getName() . '.id');
+    }
+
     public function save($data)
+    {
+        return parent::save($this->prepare($data));
+    }
+
+    /** What comes from the form, as the table keeps it. */
+    private function prepare(array $data): array
     {
         // a new one goes to the end of the list unless the administrator chose a position
         if (empty($data['id']) && (int) ($data['ordering'] ?? 0) === 0) {
@@ -102,6 +139,6 @@ class EventtypeModel extends AdminModel
             $data['inperson_places'] = \is_array($rows) ? (string) json_encode(array_values($rows), JSON_UNESCAPED_UNICODE) : (string) $rows;
         }
 
-        return parent::save($data);
+        return $data;
     }
 }

@@ -16,6 +16,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\MVC\Controller\BaseController;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\CMS\Serializer\JoomlaSerializer;
+use Joomla\CMS\Uri\Uri;
 use Joomla\Database\DatabaseInterface;
 use Tobscure\JsonApi\Collection;
 use Tobscure\JsonApi\Resource;
@@ -45,9 +46,19 @@ abstract class ApiBase extends BaseController
         return $this->need(StaffScope::forEdit($this->db(), $this->app->getIdentity()));
     }
 
+    /** One of these permissions on the component, or 403. The structure and the settings belong to who may enter the administration of the component. */
+    protected function allow(string ...$actions): void
+    {
+        $user = $this->app->getIdentity();
+        if (!$user->authorise('core.manage', 'com_webgbooking') || !array_filter($actions, static fn(string $a): bool => (bool) $user->authorise($a, 'com_webgbooking'))) {
+            throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
+        }
+    }
+
+    /** As in the panel: who may not enter the administration of the component sees nothing, whatever his operators are. */
     private function need(array $scope): array
     {
-        if (!StaffScope::any($scope)) {
+        if (!$this->app->getIdentity()->authorise('core.manage', 'com_webgbooking') || !StaffScope::any($scope)) {
             throw new NotAllowed(Text::_('JERROR_ALERTNOAUTHOR'), 403);
         }
 
@@ -71,6 +82,52 @@ abstract class ApiBase extends BaseController
         $v = $f[$name] ?? '';
 
         return \is_scalar($v) ? trim((string) $v) : '';
+    }
+
+    /** Several values separated by commas. @return list<string> */
+    protected function filters(string $name): array
+    {
+        return array_values(array_filter(array_map('trim', explode(',', $this->filter($name))), static fn(string $v): bool => $v !== ''));
+    }
+
+    /** What is in the address (":id"): Joomla writes it among the data of the body when the request is a POST. */
+    protected function route(string $name): string
+    {
+        return (string) ($this->input->getMethod() === 'POST' ? $this->input->post : $this->input)->get($name, '', 'string');
+    }
+
+    /** page[offset] and page[limit], as in the web services of Joomla. @return array{0:int,1:int} */
+    protected function page(): array
+    {
+        $page = $this->input->get('page', [], 'array');
+        $int  = static fn(string $k, int $d): int => \is_scalar($page[$k] ?? null) ? (int) $page[$k] : $d;
+
+        return [max(0, $int('offset', 0)), max(1, min(self::MAX, $int('limit', 50)))];
+    }
+
+    /** The numbers of the pages and the links to the others, as in the lists of Joomla. */
+    protected function paged(int $total, int $offset, int $limit): array
+    {
+        $doc  = $this->app->getDocument();
+        $url  = Uri::getInstance();
+        $last = max(0, (int) ceil($total / $limit) - 1) * $limit;
+        $link = static function (int $to) use ($url, $limit): string {
+            $u = clone $url;
+            $u->setVar('page', ['offset' => $to, 'limit' => $limit]);
+
+            return str_replace(['[', ']'], ['%5B', '%5D'], (string) $u);
+        };
+        $doc->addLink('self', $link($offset));
+        if ($offset > 0) {
+            $doc->addLink('first', $link(0));
+            $doc->addLink('previous', $link(max(0, $offset - $limit)));
+        }
+        if ($offset + $limit < $total) {
+            $doc->addLink('next', $link($offset + $limit));
+            $doc->addLink('last', $link($last));
+        }
+
+        return ['total' => $total, 'offset' => $offset, 'limit' => $limit, 'total-pages' => (int) ceil($total / $limit)];
     }
 
     /** A day of the calendar, '' when it was not given, null when it is not one. */
@@ -106,10 +163,21 @@ abstract class ApiBase extends BaseController
         $this->private();
     }
 
-    protected function one(string $type, array $row, int $status = 200): void
+    protected function one(string $type, array $row, int $status = 200, array $meta = []): void
     {
-        $this->app->getDocument()->setData(new Resource((object) $row, new JoomlaSerializer($type)));
+        $doc = $this->app->getDocument();
+        $doc->setData(new Resource((object) $row, new JoomlaSerializer($type)));
+        foreach ($meta as $k => $v) {
+            $doc->addMeta($k, $v);
+        }
         $this->app->setHeader('status', (string) $status, true);
+        $this->private();
+    }
+
+    /** Gone: nothing to show. */
+    protected function none(): void
+    {
+        $this->app->setHeader('status', '204', true);
         $this->private();
     }
 

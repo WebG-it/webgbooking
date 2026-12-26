@@ -20,10 +20,12 @@ use Joomla\CMS\Language\Text;
  */
 final class Access
 {
+    public const STRUCTURE = ['core.admin', 'core.create', 'core.edit', 'core.edit.state', 'core.delete', 'webgbooking.structure'];
+
     /** Event types and emails: whoever may change something in the component. */
     public static function structure(): void
     {
-        self::any(['core.admin', 'core.create', 'core.edit', 'core.edit.state', 'core.delete', 'webgbooking.structure']);
+        self::any(self::STRUCTURE);
     }
 
     /** The Google account every booking is written to: only who administers the component, as in GoogleController. */

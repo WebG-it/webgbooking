@@ -25,6 +25,8 @@ use Joomla\Input\Input;
  */
 final class PackAdminEvent extends BookingEvent
 {
+    use PackRights;
+
     public const NAME = 'onWebgbookingAdminPack';
 
     public const MODE_DISPLAY = 'display';
@@ -63,11 +65,6 @@ final class PackAdminEvent extends BookingEvent
         parent::__construct(self::NAME, []);
     }
 
-    public function getPack(): string
-    {
-        return $this->pack;
-    }
-
     public function getMode(): string
     {
         return $this->mode;
@@ -81,44 +78,6 @@ final class PackAdminEvent extends BookingEvent
     public function getInput(): Input
     {
         return $this->input;
-    }
-
-    public function isReadOnly(): bool
-    {
-        return $this->readOnly;
-    }
-
-    /** @return string[] */
-    public function getCapabilities(): array
-    {
-        return $this->capabilities;
-    }
-
-    public function hasCapability(string $capability): bool
-    {
-        return \in_array($capability, $this->capabilities, true);
-    }
-
-    /** @param string $right create | edit | state */
-    public function can(string $right): bool
-    {
-        return !empty($this->can[$right]);
-    }
-
-    /**
-     * Where may the user act? The scope of his roles for this kind of work (view | edit | schedule | structure), as StaffScope gives it:
-     * restricted, all, operators, locations. A user with no role, and a request that came without scopes, get no limit. A kind that is not
-     * one of the four gets nothing (never "all" by mistake).
-     *
-     * @return array{restricted:bool,all:bool,operators:int[],locations:int[]}
-     */
-    public function scope(string $kind): array
-    {
-        if ($this->scopes === null) {
-            return \WebG\Plugin\System\Webgbooking\Service\StaffScope::unrestricted();
-        }
-
-        return isset($this->scopes[$kind]) && \is_array($this->scopes[$kind]) ? $this->scopes[$kind] : \WebG\Plugin\System\Webgbooking\Service\StaffScope::denied();
     }
 
     /**

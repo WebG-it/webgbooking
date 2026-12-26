@@ -12,6 +12,7 @@ namespace WebG\Plugin\System\Webgbooking\Service;
 
 use Joomla\CMS\Event\AbstractEvent;
 use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
 use Joomla\CMS\Log\Log;
 use Joomla\CMS\Plugin\PluginHelper;
 use Joomla\Database\DatabaseInterface;
@@ -23,6 +24,7 @@ use WebG\Plugin\System\Webgbooking\Event\AfterStatusChangeEvent;
 use WebG\Plugin\System\Webgbooking\Event\BeforeBookEvent;
 use WebG\Plugin\System\Webgbooking\Event\CandidatesEvent;
 use WebG\Plugin\System\Webgbooking\Event\PackAdminEvent;
+use WebG\Plugin\System\Webgbooking\Event\PackApiEvent;
 use WebG\Plugin\System\Webgbooking\Event\SlotsFilterEvent;
 use WebG\Plugin\System\Webgbooking\Event\StepListEvent;
 
@@ -99,6 +101,24 @@ final class Events
             throw $e;
         } catch (\Throwable $e) {
             self::log($event->getName() . ': ' . \get_class($e));
+        }
+
+        return $event;
+    }
+
+    /** A request of the web services for a package: as above, but a failure is an error of the server, not an address that does not exist. */
+    public static function apiPack(PackApiEvent $event): PackApiEvent
+    {
+        if (!self::listening(PackApiEvent::NAME)) {
+            return $event;
+        }
+        try {
+            Factory::getApplication()->getDispatcher()->dispatch($event->getName(), $event);
+        } catch (\Joomla\CMS\Access\Exception\NotAllowed $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            self::log($event->getName() . ': ' . \get_class($e));
+            $event->refuse(500, Text::_('COM_WEBGBOOKING_API_ERR_NOTDONE'));
         }
 
         return $event;
