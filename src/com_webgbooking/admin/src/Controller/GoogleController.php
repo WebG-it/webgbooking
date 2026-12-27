@@ -86,7 +86,7 @@ class GoogleController extends BaseController
         $this->checkToken();
         $this->requireAdmin();
         try {
-            $code = $this->getModel('Google')->readFeed($this->input->post->getInt('id'));
+            $code = $this->getModel('Google')->readFeed(Factory::getApplication()->getInput()->post->getInt('id'));
             $code === '' ? $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_READ')) : $this->setMessage(self::feedError($code), 'error');
         } catch (\Throwable $e) {
             $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_DOWN'), 'error');
@@ -99,7 +99,7 @@ class GoogleController extends BaseController
         $this->checkToken();
         $this->requireAdmin();
         try {
-            $ok = $this->getModel('Google')->removeFeed($this->input->post->getInt('id'));
+            $ok = $this->getModel('Google')->removeFeed(Factory::getApplication()->getInput()->post->getInt('id'));
             $this->setMessage(Text::_($ok ? 'COM_WEBGBOOKING_ICAL_REMOVED' : 'COM_WEBGBOOKING_ICAL_ERR_GONE'), $ok ? 'message' : 'warning');
         } catch (\Throwable $e) {
             $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_SAVE'), 'error');
