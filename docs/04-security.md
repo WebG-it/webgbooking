@@ -33,6 +33,7 @@ Requisito di Marco: il form è un **veicolo di attacchi informatici**, va preven
 - **Refresh token** custoditi come i secret; revoca e rotazione gestite; logout = revoca.
 - In **Modello A** (credenziali del cliente) i secret restano sul suo sito; in **Modello B** (app WebG) il secret WebG **non** finisce mai in repo pubblici né in output.
 - **State/nonce** OAuth verificati al callback (anti-CSRF del flusso OAuth); redirect URI in allowlist.
+- **Calendari collegati con un link** (0.40.0, `Service/IcalFeeds.php`, `Service/IcalReader.php`): l'indirizzo segreto iCal e' una chiave. Si salva cifrato, non si rimostra, non va nei messaggi ne' nei registri (solo il numero del calendario e un codice). Si legge solo in https, con ogni indirizzo dell'host pubblico, connessione all'IP controllato, al massimo 3 redirect ricontrollati uno per uno, 10 MB, 8 secondi. Si salvano solo gli intervalli occupati. Lettura vecchia di oltre 6 ore = nessun orario proposto (fail closed). Aggiunta, lettura e rimozione: permesso di chi amministra il componente e token del modulo, solo POST.
 
 ## 6. Privacy / GDPR (è anche sicurezza)
 - **Consenso esplicito** registrato (timestamp + testo della privacy accettata).

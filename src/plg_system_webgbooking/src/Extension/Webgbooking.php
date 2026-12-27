@@ -51,6 +51,7 @@ use WebG\Plugin\System\Webgbooking\Service\ChangePolicy;
 use WebG\Plugin\System\Webgbooking\Service\SideMenu;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\GoogleCalendar;
+use WebG\Plugin\System\Webgbooking\Service\IcalFeeds;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
 use WebG\Plugin\System\Webgbooking\Service\Place;
@@ -1162,6 +1163,167 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * @return  array<string,array>|null
      */
     private function candBusy(array $cands, string $from, string $toExclusive, \DateTimeZone $tz, bool $cache): ?array
+    {
+        $by = $this->googleCandBusy($cands, $from, $toExclusive, $tz, $cache);
+        if ($by === null) {
+            return null;
+        }
+        // the calendars connected with a link (0.40.0): the ones of everybody and the ones of each operator, never of a resource
+        $ops = [];
+        foreach ($cands as $c) {
+            if (strncmp((string) $c['key'], 'res:', 4) !== 0) {
+                $ops[(string) $c['key']] = (int) $c['id'];
+            }
+        }
+        if (!$ops) {
+            return $by;
+        }
+        $late  = [];
+        $links = $this->icalFeeds()->busy(array_values(array_unique($ops)), $cache, $late);
+        $this->icalLate($late);
+        if (!array_filter($links, '\is_array')) {
+            return null;                                     // nobody whose calendar can be read
+        }
+        $a = (new \DateTime($from . ' 00:00:00', $tz))->getTimestamp() - 86400;
+        $b = (new \DateTime($toExclusive . ' 00:00:00', $tz))->getTimestamp() + 86400;
+        foreach ($ops as $key => $id) {
+            foreach ($links[$id] ?? [[0, PHP_INT_MAX]] as $x) {    // not readable for too long: always busy, the others go on
+                if ($x[1] > $a && $x[0] < $b) {
+                    $by[$key][] = [(int) $x[0], (int) $x[1]];
+                }
+            }
+        }
+
+        return $by;
+    }
+
+    private ?IcalFeeds $icalFeeds = null;
+
+    /** The calendars connected with a link. Public: the panel connects, reads and removes them through here. */
+    public function icalFeeds(): IcalFeeds
+    {
+        return $this->icalFeeds ??= new IcalFeeds(
+            Factory::getContainer()->get(DatabaseInterface::class),
+            fn(#[\SensitiveParameter] string $url): string => $this->icalFetch($url),
+            fn(string $stored): string => $this->dec($stored),
+            fn(): callable => $this->ownUid(),
+            new \DateTimeZone($this->siteTz())
+        );
+    }
+
+    /**
+     * Download a calendar. Same guard as the webhooks: every address of the host must be public, the connection goes to the address that was
+     * checked, and each redirect (three at most) is checked again from the start. Only https. Never the address in an error: it is a key.
+     */
+    private function icalFetch(#[\SensitiveParameter] string $url): string
+    {
+        $test = (string) $this->params->get('webhook_allow_private', '') === '1';      // test kit only
+        for ($hop = 0; $hop < 4; $hop++) {
+            if (!preg_match($test ? '~^https?://~i' : '~^https://~i', $url)) {
+                throw new \UnexpectedValueException('nothttps');
+            }
+            $pin = $this->safeTarget($url);
+            if ($pin === null) {
+                $host = trim((string) parse_url($url, PHP_URL_HOST), '[]');
+                throw new \UnexpectedValueException(!filter_var($host, FILTER_VALIDATE_IP) && @gethostbynamel($host) === false ? 'nohost' : 'blocked');
+            }
+            $big  = false;
+            $http = $this->pinnedHttp($pin, [
+                CURLOPT_NOPROGRESS       => false,
+                CURLOPT_PROGRESSFUNCTION => static function ($ch, $total, $now) use (&$big) {
+                    return ($big = $big || $total > IcalFeeds::MAX_BYTES || $now > IcalFeeds::MAX_BYTES) ? 1 : 0;
+                },
+            ]);
+            if ($http === null) {
+                throw new \UnexpectedValueException('nocurl');
+            }
+            try {
+                $r = $http->get($url, ['Accept' => 'text/calendar, */*;q=0.5'], 8);
+            } catch (\Throwable $e) {
+                throw new \UnexpectedValueException($big ? 'toobig' : 'down');
+            }
+            $code = (int) $r->getStatusCode();
+            if (\in_array($code, [301, 302, 303, 307, 308], true)) {
+                $to = trim((string) $r->getHeaderLine('Location'));
+                if ($to !== '' && $to[0] === '/' && strncmp($to, '//', 2) !== 0) {
+                    $to = preg_replace('~^(https?://[^/?#]+).*$~is', '$1', $url) . $to;
+                }
+                $url = $to;
+                continue;
+            }
+            if ($code === 200) {
+                return (string) $r->getBody();
+            }
+            throw new \UnexpectedValueException(\in_array($code, [401, 403, 404, 410], true) ? 'refused' : 'down');
+        }
+        throw new \UnexpectedValueException('down');
+    }
+
+    /**
+     * Is an appointment found in a connected calendar one of the bookings of this site (the .ics of the emails, or the Google event of the
+     * booking)? Those already block their time here; read back from the calendar they would keep blocking it after a cancellation.
+     * Only at the very time of the booking: one that was moved by hand in the calendar blocks the time where it is now.
+     */
+    private function ownUid(): callable
+    {
+        $db     = Factory::getContainer()->get(DatabaseInterface::class);
+        $secret = (string) $this->getApplication()->get('secret');
+        $tz     = new \DateTimeZone($this->siteTz());
+        $cols   = $db->quoteName(['id', 'booking_date', 'booking_time', 'duration_min', 'manage_token', 'google_event_id']);
+        $table  = $db->quoteName('#__webgbooking_bookings');
+        $same   = static function (?object $r, int $from, int $to) use ($tz): bool {
+            try {
+                $at = $r ? (new \DateTime($r->booking_date . ' ' . substr((string) $r->booking_time, 0, 5), $tz))->getTimestamp() : 0;
+            } catch (\Throwable $e) {
+                return false;
+            }
+
+            return $at === $from && $r !== null && $to <= $at + 60 * max(1, (int) $r->duration_min);
+        };
+        $google = $db->setQuery(
+            $db->getQuery(true)->select($cols)->from($table)->where($db->quoteName('google_event_id') . ' <> ' . $db->quote(''))
+                ->where($db->quoteName('booking_date') . ' >= ' . $db->quote(gmdate('Y-m-d', time() - 3 * 86400)))
+        )->loadObjectList('google_event_id') ?: [];
+
+        return static function (string $uid, int $from, int $to) use ($db, $secret, $google, $cols, $table, $same): bool {
+            if (preg_match('/^wgb-(\d{1,10})-([0-9A-Za-z]{16,128})@/', $uid, $m)) {
+                $r = $db->setQuery($db->getQuery(true)->select($cols)->from($table)->where($db->quoteName('id') . ' = ' . (int) $m[1]))->loadObject();
+
+                return $r && $same($r, $from, $to) && (hash_equals(substr(hash_hmac('sha256', 'uid|' . $m[1], $secret), 0, 20), $m[2])
+                    || ((string) $r->manage_token !== '' && hash_equals((string) $r->manage_token, $m[2])));        // a booking made before 0.33.0
+            }
+
+            return $same($google[(string) preg_replace('/@google\.com$/', '', $uid)] ?? null, $from, $to);
+        };
+    }
+
+    /** Calendars that did not answer: one line in the log, and one email to the staff when it lasts (at most one a day; every six hours when the bookings stop). */
+    private function icalLate(array $late): void
+    {
+        foreach ($late as $f) {
+            $why = (string) $f->error;
+            if (!IcalFeeds::usable($f)) {
+                $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_ICAL', (int) $f->id, $why));
+                $this->alertStaff('icalstop:' . (int) $f->id, Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_ICALSTOP_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_ICALSTOP_BODY', (string) $f->title), 6);
+            } elseif (time() - (int) $f->failing > 3600) {
+                $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_ICAL', (int) $f->id, $why));
+                $this->alertStaff('ical:' . (int) $f->id, Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_ICAL_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_ICAL_BODY', (string) $f->title), 24);
+            }
+        }
+    }
+
+    /** From the scheduled task: keep the readings of the connected calendars fresh. */
+    public function refreshIcal(): array
+    {
+        $late = [];
+        $r    = $this->icalFeeds()->refreshAll($late);
+        $this->icalLate($late);
+
+        return $r;
+    }
+
+    /** What the candidates have busy in the connected Google account (see candBusy). @return array<string,array>|null */
+    private function googleCandBusy(array $cands, string $from, string $toExclusive, \DateTimeZone $tz, bool $cache): ?array
     {
         $by = [];
         $g  = $this->googleConn();
@@ -3152,7 +3314,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return false;
         }
         foreach (['0.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '192.0.0.0/24', '192.0.2.0/24', '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/3',
-            '::/128', '::1/128', '64:ff9b::/96', '100::/64', '2001:db8::/32', 'fc00::/7', 'fe80::/10', 'ff00::/8'] as $cidr) {
+            '::/96', '64:ff9b::/96', '64:ff9b:1::/48', '2002::/16', 'fec0::/10', '100::/64', '2001:db8::/32', 'fc00::/7', 'fe80::/10', 'ff00::/8'] as $cidr) {
             if (self::ipInCidr($ip, $cidr)) {
                 return false;
             }
@@ -3234,7 +3396,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** An HTTP client that connects to the address safeTarget() approved, and never follows a redirect. */
-    private function pinnedHttp(array $pin)
+    private function pinnedHttp(array $pin, array $curl = [])
     {
         // The address pin (CURLOPT_RESOLVE) only exists in the curl transport: never fall back to the stream one.
         if (!function_exists('curl_init')) {
@@ -3249,7 +3411,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 CURLOPT_PROXY          => '',   // no proxy, not even the one of the environment: a proxy would resolve the name again and the pinned address would be ignored
                 CURLOPT_PROTOCOLS      => CURLPROTO_HTTP | CURLPROTO_HTTPS,
                 CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-            ],
+            ] + $curl,
         ], ['curl'], false);
     }
 

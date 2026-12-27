@@ -264,6 +264,28 @@ return new class () implements InstallerScriptInterface {
                 . ') DEFAULT CHARSET=utf8mb4'
             )->execute();
 
+            // 0.40.0: calendars connected with a link (encrypted address, and only the busy intervals of what is in them).
+            $db->setQuery(
+                'CREATE TABLE IF NOT EXISTS ' . $db->quoteName('#__webgbooking_icalfeeds') . ' ('
+                . $db->quoteName('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,'
+                . $db->quoteName('operator_id') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('title') . ' VARCHAR(190) NOT NULL DEFAULT ' . $db->quote('') . ','
+                . $db->quoteName('host') . ' VARCHAR(190) NOT NULL DEFAULT ' . $db->quote('') . ','
+                . $db->quoteName('url') . ' TEXT NOT NULL,'
+                . $db->quoteName('url_hash') . ' CHAR(64) NOT NULL,'
+                . $db->quoteName('busy') . ' MEDIUMTEXT NULL,'
+                . $db->quoteName('events') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('skipped') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('read_ok') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('tried') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('failing') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $db->quoteName('error') . ' VARCHAR(20) NOT NULL DEFAULT ' . $db->quote('') . ','
+                . $db->quoteName('created') . ' DATETIME NULL,'
+                . 'PRIMARY KEY (' . $db->quoteName('id') . '),'
+                . 'UNIQUE KEY ' . $db->quoteName('uq_feed') . ' (' . $db->quoteName('url_hash') . ',' . $db->quoteName('operator_id') . ')'
+                . ') DEFAULT CHARSET=utf8mb4'
+            )->execute();
+
             // Google connection store (single row): encrypted refresh token + account.
             $db->setQuery(
                 'CREATE TABLE IF NOT EXISTS ' . $db->quoteName('#__webgbooking_google') . ' ('

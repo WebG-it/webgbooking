@@ -161,6 +161,81 @@ class GoogleModel extends BaseDatabaseModel
         return $status;
     }
 
+    /** The engine of the bookings (the system plugin), or null when it is off. */
+    private function engine(): ?object
+    {
+        try {
+            $e = PluginHelper::isEnabled('system', 'webgbooking') ? Factory::getApplication()->bootPlugin('webgbooking', 'system') : null;
+
+            return $e !== null && method_exists($e, 'icalFeeds') ? $e : null;
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    /** The calendars connected with a link, ready to be shown (never their address). @return list<object> */
+    public function getFeeds(): array
+    {
+        $engine = $this->engine();
+        $out    = [];
+        $names  = $this->getOperatorNames();
+        $now    = time();
+        foreach ($engine ? $engine->icalFeeds()->all() : [] as $f) {
+            $next = 0;
+            foreach ((array) json_decode((string) $f->busy, true) as $b) {
+                $next += $b[1] > $now && $b[0] < $now + 30 * 86400 ? 1 : 0;
+            }
+            $op    = (int) $f->operator_id;
+            $out[] = (object) [
+                'id' => (int) $f->id, 'title' => (string) $f->title, 'host' => (string) $f->host, 'operator' => $op, 'who' => $names[$op] ?? '',
+                'next' => $next, 'skipped' => (int) $f->skipped, 'read' => (int) $f->read_ok, 'error' => (string) $f->error,
+                'stopped' => !$engine->icalFeeds()::usable($f),
+            ];
+        }
+
+        return $out;
+    }
+
+    /** Who a calendar can belong to: the operators in use. @return array<int,string> */
+    public function getOperatorNames(): array
+    {
+        try {
+            $db = $this->getDatabase();
+
+            return $db->setQuery(
+                $db->getQuery(true)->select($db->quoteName(['id', 'title']))->from($db->quoteName('#__webgbooking_operators'))
+                    ->where($db->quoteName('state') . ' = 1')->order($db->quoteName('title'))
+            )->loadAssocList('id', 'title') ?: [];
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** @return array{ok:bool,code:string,id:int,title:string,events:int} */
+    public function connectFeed(string $address, int $operator, string $title): array
+    {
+        $engine = $this->engine();
+        if ($engine === null) {
+            return ['ok' => false, 'code' => 'noengine', 'id' => 0, 'title' => '', 'events' => 0];
+        }
+        if ($operator !== 0 && !isset($this->getOperatorNames()[$operator])) {
+            $operator = 0;
+        }
+
+        return $engine->icalFeeds()->connect($address, $operator, $title);
+    }
+
+    /** '' = read, else the code of what went wrong. */
+    public function readFeed(int $id): string
+    {
+        return ($engine = $this->engine()) ? $engine->icalFeeds()->readNow($id) : 'noengine';
+    }
+
+    public function removeFeed(int $id): bool
+    {
+        return ($engine = $this->engine()) && $engine->icalFeeds()->remove($id);
+    }
+
     public function saveCalendars(array $read, string $write): void
     {
         $db = $this->getDatabase();

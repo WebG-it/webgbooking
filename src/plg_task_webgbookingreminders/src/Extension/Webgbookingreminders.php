@@ -82,6 +82,13 @@ final class Webgbookingreminders extends CMSPlugin implements SubscriberInterfac
             // Confirmed bookings whose effects (Google event, emails, Sheet, webhook) did not all go through (0.33.0).
             $retried = method_exists($system, 'retryEffects') ? (int) $system->retryEffects() : 0;
             $this->logTask(Text::sprintf('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_DONE', $r['checked'] ?? 0, $r['sent'] ?? 0, $r['failed'] ?? 0, $expired, $retried));
+            // Calendars connected with a link: read again here, so who opens the page does not wait for them (0.40.0).
+            if (method_exists($system, 'refreshIcal')) {
+                $c = $system->refreshIcal();
+                if (($c['failed'] ?? 0) > 0) {
+                    $this->logTask(Text::sprintf('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_ICAL', $c['read'] ?? 0, $c['failed'] ?? 0), 'warning');
+                }
+            }
             // The evening agenda of the operators (S1-10): it does its own check of the hour, the option and the register of the sends.
             if (method_exists($system, 'runOperatorAgenda')) {
                 $a = $system->runOperatorAgenda();

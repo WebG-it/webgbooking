@@ -1,5 +1,14 @@
 # Changelog
 
+## In lavorazione (0.40.0): il calendario si collega con un link
+
+1. **Collegare un calendario incollando un link.** In Componenti, WebG Booking, Google si incolla l'indirizzo segreto iCal del proprio calendario (Google, Outlook, Apple o qualunque indirizzo `.ics`) e gli orari occupati non vengono proposti a chi prenota. Non servono Google Cloud, chiavi o account da sviluppatore. Un calendario vale per tutti o per una sola persona; se ne possono collegare piu' di uno. Contano le ripetizioni con le loro eccezioni, gli impegni di tutto il giorno e i fusi orari; non contano quelli segnati come liberi, annullati o rifiutati, ne' le prenotazioni di questo stesso sito.
+2. **E' in sola lettura.** Il link non scrive le prenotazioni nel calendario e non crea il Meet: per quello resta il collegamento completo con l'account Google, che continua a funzionare come prima.
+3. **Se il calendario non risponde** vale l'ultima lettura riuscita per 6 ore, con un avviso allo staff dopo la prima; poi non si propongono orari per chi usa quel calendario, finche' non torna a rispondere.
+4. **Riservatezza.** L'indirizzo si salva cifrato, non viene piu' mostrato e non finisce nei registri; del calendario si salvano solo le fasce occupate, mai titoli o nomi.
+
+Chi aggiorna e non collega nessun link non vede cambiare niente.
+
 ## 0.39.0, 27-12-2026 (pacchetto, componente e plugin): agenda, permessi di Joomla, API, pagina di prenotazione nuova
 
 **Chi ha la 0.37.0 o la 0.38.0** aggiorna da "Trova aggiornamenti": prenotazioni, orari proposti, email, pagamenti e collegamento Google restano quelli di prima; incontro in sede, API, conferma dalla mail e regole di disdetta sono spenti di base. Cambiano da subito la pagina di prenotazione (si apre sul primo giorno libero, con calendario, sposta e annulla alla fine), l'annullo del cliente (chiede conferma e, se vuole, il motivo) e il registro delle azioni di Joomla, che si puo' spegnere. **Corregge due errori della 0.38.0**: l'elenco delle prenotazioni non si apriva se una pagata era stata annullata, e dalle email era sparito il riquadro con il numero di telefono da chiamare. **WebG Booking Studio 1.0 richiede questa versione.**
