@@ -327,7 +327,7 @@ final class EmailLayout
     .t-muted { color:#9ea1b3 !important; }
     .t-link, a.t-link { color:' . $linkDark . ' !important; }
     .box { background-color:' . $boxBgD . ' !important; border-color:#3a3e57 !important; border-left-color:' . $accent . ' !important; }
-    .note-box { background-color:' . $boxBgD . ' !important; border-color:#3a3e57 !important; }
+    .note-box { background-color:' . $boxBgD . ' !important; border-color:#3a3e57 !important; color:#f4f5f9 !important; }
     .note-ok { background-color:#16301f !important; border-color:#2f6b45 !important; color:#b9efcd !important; }
     .note-warn { background-color:#3a2a10 !important; border-color:#8a6420 !important; color:#ffdca3 !important; }
     .rule { border-color:#34374d !important; }
@@ -339,7 +339,7 @@ final class EmailLayout
     .logo-l { display:none !important; }
     .logo-d { display:block !important; max-height:none !important; overflow:visible !important; }
   }
-  [data-ogsc] .t-head { color:#f4f5f9 !important; }
+  [data-ogsc] .t-head, [data-ogsc] .note-box { color:#f4f5f9 !important; }
   [data-ogsc] .t-body { color:#d6d8e2 !important; }
   [data-ogsc] .t-muted { color:#9ea1b3 !important; }
   [data-ogsc] .t-link { color:' . $linkDark . ' !important; }

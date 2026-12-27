@@ -65,7 +65,12 @@ final class Engine
         for ($m = $startMin; $m + $in->durationMin <= $endMin; $m += $in->stepMin) {
             $hh = intdiv($m, 60);
             $mm = $m % 60;
-            $slotStart = (new \DateTime(sprintf('%s %02d:%02d:00', $in->day, $hh, $mm), $in->tz))->getTimestamp();
+            $slotDate = new \DateTime(sprintf('%s %02d:%02d:00', $in->day, $hh, $mm), $in->tz);
+            // The hour the clocks skip in spring does not exist: PHP reads 02:30 as 03:30, and the same moment would be sold twice.
+            if ($m < 1440 && $slotDate->format('H:i') !== sprintf('%02d:%02d', $hh, $mm)) {
+                continue;
+            }
+            $slotStart = $slotDate->getTimestamp();
             $slotEnd   = $slotStart + $in->durationMin * 60;
 
             if ($slotStart < $in->now + $in->noticeSec) {

@@ -160,6 +160,7 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                     <h3 class="h5 mt-4"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_CAL_HEADING'); ?></h3>
                     <p class="text-muted"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_CAL_INTRO'); ?></p>
                     <form action="<?php echo Route::_('index.php?option=com_webgbooking&task=google.savecalendars'); ?>" method="post">
+                        <div class="table-responsive">
                         <table class="table table-sm align-middle">
                             <thead>
                                 <tr>
@@ -181,6 +182,7 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                             <?php endforeach; ?>
                             </tbody>
                         </table>
+                        </div>
                         <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_CAL_SAVE'); ?></button>
                         <?php echo HTMLHelper::_('form.token'); ?>
                     </form>

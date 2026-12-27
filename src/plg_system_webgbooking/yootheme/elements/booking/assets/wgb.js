@@ -206,7 +206,7 @@
       if(nx<=lastDay()){st.view=nx;return;}
       st.auto=false;st.none=true;st.view=todayLabel();
     }
-    function dayShort(k){var d=new Date(k+'T00:00:00');try{return d.toLocaleDateString(loc,{weekday:'long',day:'numeric',month:'long'});}catch(e){return fmtFull(d,loc);}}
+    function dayShort(k,m){var d=new Date(k+'T00:00:00');try{return d.toLocaleDateString(loc,{weekday:'long',day:'numeric',month:m||'long'});}catch(e){return fmtFull(d,loc);}}
     function callUs(){if(!cfg.phone||!L.callUs)return '';var a='<a href="tel:'+esc(String(cfg.phone).replace(/[^\d+]/g,''))+'">'+esc(cfg.phone)+'</a>';return ' '+esc(L.callUs).replace('%s',function(){return a;});}
     function timeLine(){return esc(L.stepTime)+(durTxt()?' · '+durTxt()+' '+esc(L.minShort||'min'):'')+(cfg.location&&(st.way||cfg.location!=='choice')?' · '+esc(locLabel()):'')+(payTxt()?' · '+esc(payTxt()):'');}
     function slotGrid(){
@@ -304,6 +304,8 @@
         h.push('<div class="uk-alert uk-alert-success" uk-alert>'+esc(L.done)+'</div>');
       }
       mount.innerHTML=h.join('');
+      // a long day in the narrow column would take a second line and move the times below it: the month in short
+      var dl=mount.querySelector('.wgb-two .wgb-day');if(dl&&dl.offsetHeight>30)dl.textContent=dayShort(isoDate(st.date),'short');
       focusAfter();
     }
     function focusAfter(){

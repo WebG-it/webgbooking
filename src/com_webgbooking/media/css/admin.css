@@ -1,0 +1,15 @@
+/* WebG Booking: every screen of the component in the administration. Only what the template leaves out when a name is long or the screen is narrow. */
+.container-main { min-width: 0; }
+.header .header-inside .page-title { white-space: normal; overflow-wrap: anywhere; }
+.pagination { flex-wrap: wrap; }
+/* the hidden labels inside a table that scrolls stay inside it, else they widen the page */
+.table-responsive { position: relative; }
+/* dark colours: the template leaves these as dark as the background */
+:root[data-bs-theme=dark] .container-main .btn-outline-primary:not(:hover):not(:active):not(.active):not(.show) { color: #8fc7f2; border-color: #4f86b3; }
+:root[data-bs-theme=dark] .container-main .btn-outline-danger:not(:hover):not(:active):not(.active):not(.show) { color: #f2a19c; border-color: #c05a55; }
+:root[data-bs-theme=dark] .container-main .btn-outline-success:not(:hover):not(:active):not(.active):not(.show) { color: #8fd19a; border-color: #4f9a5c; }
+/* the chosen one of a group of buttons, almost the same grey as the others */
+:root[data-bs-theme=dark] .container-main .btn-outline-secondary.active { background: #286fa9; border-color: #8fc7f2; color: #fff; }
+:root[data-bs-theme=dark] .container-main code { color: #f19fc4; }
+/* the grey of the explanations: the template fades it twice, and it falls under the contrast needed to read it */
+.container-main .text-muted, .wgb-dialog .text-muted { opacity: 1; }

@@ -54,6 +54,8 @@
 .wgb-booking .wgb-mount [data-act="book"]:focus{outline:2px solid rgba(0,0,0,.35);outline-offset:2px}
 /* 0.38.0: the first free day with its times next to the month (under it where there is no room), labels always visible, the error next to its field */
 .wgb-booking .wgb-first{white-space:normal;line-height:1.35;padding-top:10px;padding-bottom:10px;margin-bottom:12px;text-transform:none}
+/* a long name on two lines: the height of a line of UIkit is the one of the button */
+.wgb-booking .wgb-mount [data-op]{line-height:1.35;padding-top:10px;padding-bottom:10px}
 .wgb-booking .wgb-two{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start}
 .wgb-booking .wgb-two-cal{flex:3 1 240px;min-width:0}
 .wgb-booking .wgb-two-slots{flex:2 1 150px;min-width:0}
@@ -75,3 +77,7 @@
 .uk-offcanvas-bar .wgb-booking .wgb-mount .uk-input:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-textarea:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-select{background-color:#fff;color:#1f2937;border-color:#ccd3da}
 .uk-offcanvas-bar .wgb-booking .wgb-mount .uk-button-primary{background:var(--wgb-accent,#2b2b2b);color:var(--wgb-accent-fg,#fff)}
 .uk-offcanvas-bar .wgb-booking .wgb-mount .uk-button-default:not(.wgb-slot){background:#fff;color:#1f2937;border:1px solid #ccd3da}
+/* the name of a long time zone must not run under the arrow */
+.wgb-booking .wgb-mount select.wgb-tz-sel{padding-right:28px;text-overflow:ellipsis}
+/* the question about how to meet starts where the other labels do */
+.wgb-booking .wgb-mount legend{padding-left:0;padding-right:0}

@@ -5,9 +5,10 @@
  *
  * refComputeDay() below is the ORIGINAL computeDay() of 0.36.4 (origin/main before the extraction), copied verbatim.
  * 10,000 random days are given to it and to the engine through the same adapter computeDay() now uses; the outputs
- * must be identical. Then 20 hand-made cases with capacity 2.
+ * must be identical, but for the hour the clocks skip in spring: the original offered it, the engine does not.
+ * Then 20 hand-made cases with capacity 2.
  *
- * Run:  php tools/tests/engine_parity.php        (prints "PARITY OK 10000/10000" and "CAPACITY OK 20/20")
+ * Run:  php tools/tests/engine_parity.php        (prints "PARITY OK 10000/10000" and "CAPACITY OK 24/24")
  */
 
 \define('_JEXEC', 1);
@@ -133,6 +134,7 @@ for ($i = 0; $i < $total; $i++) {
     }
 
     $a = refComputeDay($dayStr, $tz, $busy, $now, $c, $local);
+    $a = array_values(array_filter($a, static fn(string $t): bool => (new \DateTime("$dayStr $t:00", $tz))->format('H:i') === $t));
     $b = newComputeDay($dayStr, $tz, $busy, $now, $c, $local);
     if ($a) {
         $nonEmpty++;
@@ -179,5 +181,11 @@ foreach ([[30, 30], [30, 15], [60, 30], [45, 15], [20, 20]] as [$dur, $iv]) {
     $check(!\in_array('10:00', $mk(1, $one, $dur, $iv), true), "cap1 one booking fills 10:00 ($dur/$iv)");
     $check($mk(2, $one, $dur, $iv) === $mk(2, [], $dur, $iv), "cap2 one booking changes nothing ($dur/$iv)");
 }
+// ---- the days the clocks change: 02:00-03:00 is not there in spring, and is there once in autumn ----
+$night = static fn(string $d, string $zone = 'Europe/Rome', int $from = 60, int $to = 240, int $iv = 30): array => Engine::slots(new DayInput($d, new \DateTimeZone($zone), 0, 30, $iv, 0, 0, 0, 3650, [0, 1, 2, 3, 4, 5, 6], ['x' => new Candidate([[0, 0, $from, $to]], [], [], 1)]))['x'];
+$check($night('2026-03-29') === ['01:00', '01:30', '03:00', '03:30'], 'spring: the skipped hour is not offered');
+$check($night('2026-10-25') === ['01:00', '01:30', '02:00', '02:30', '03:00', '03:30'], 'autumn: every hour once');
+$check($night('2027-10-03', 'Australia/Lord_Howe', 90, 210, 15) === ['01:30', '01:45', '02:30', '02:45', '03:00'], 'Lord Howe: only half an hour is skipped');
+$check($night('2027-03-28', 'Asia/Beirut', 0, 120, 15) === ['01:00', '01:15', '01:30'], 'Beirut: the hour skipped is the first of the day');
 echo ($capOk === $capTot ? 'CAPACITY OK ' : 'CAPACITY FAIL ') . "$capOk/$capTot\n";
 exit($bad === 0 && $capOk === $capTot ? 0 : 1);
