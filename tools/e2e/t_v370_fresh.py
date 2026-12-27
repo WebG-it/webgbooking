@@ -18,7 +18,7 @@ def cols(t):
 
 
 check('F1 the ten tables of the new schema exist on a new install, `sessions` does not', all(has(t) for t in NEW_TABLES) and not has('sessions'), [t for t in NEW_TABLES if not has(t)])
-check('F2 the bookings and the event types carry the new columns', {'operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats', 'gcal_etag'} <= set(cols('bookings')) and {'kind', 'grid_step', 'any_mode', 'category'} <= set(cols('eventtypes')), '')
+check('F2 the bookings and the event types carry the new columns', {'operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats', 'gcal_etag', 'gcal_calendar'} <= set(cols('bookings')) and {'kind', 'grid_step', 'any_mode', 'category'} <= set(cols('eventtypes')), '')
 loc = sql('SELECT title, timezone, IFNULL(hours,"NULL"), is_default FROM joom_webgbooking_locations').split('\n')
 opr = sql('SELECT title, use_site_hours, google_write_calendar IS NULL, is_default FROM joom_webgbooking_operators').split('\n')
 check('F3 one default location (site name, hours NULL, zone NULL = the site, read live (0.38.0)) and one default operator (site name: no host option on a new site, follows the site hours)', loc == ['wgbtest\tNULL\tNULL\t1'] and opr == ['wgbtest\t1\t1\t1'], (loc, opr))

@@ -162,6 +162,8 @@ return new class () implements InstallerScriptInterface {
                 'resends'               => 'VARCHAR(40) NULL',
                 // Studio 1.1: the version of the Google event after OUR last write (its etag), to tell our own changes from the ones made in the calendar
                 'gcal_etag'             => 'VARCHAR(190) NULL',
+                // and the calendar the event is in (NULL = the one of the Google connection, as for every booking of before): the operator may change calendar later
+                'gcal_calendar'         => 'VARCHAR(190) NULL',
             ];
             foreach ($newCols as $name => $def) {
                 try {

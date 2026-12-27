@@ -33,7 +33,7 @@ _z = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgbooking-*.zip')), key=
 NEWZ = os.environ.get('WGB_E2E_NEWZIP') or _z[-1]
 
 NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource']
-NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats', 'gcal_etag']
+NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats', 'gcal_etag', 'gcal_calendar']
 NEW_SERVICE_COLS = ['kind', 'grid_step', 'any_mode', 'category']
 NEW_INDEXES = ['idx_operator_start', 'idx_resource_start', 'idx_location_start', 'idx_session']
 

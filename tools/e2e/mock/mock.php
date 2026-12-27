@@ -23,6 +23,11 @@ if ($host === 'www.googleapis.com' && $gfail === 'freebusy' && $path === '/calen
 if ($host === 'www.googleapis.com' && $gfail === 'events' && strpos($path, '/events') !== false && $method !== 'DELETE') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
 
 if ($host === 'www.googleapis.com' && $gfail === 'delete' && $method === 'DELETE') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
+// Studio 1.1 G2: too many calls while looking for one event (quota)
+if ($host === 'www.googleapis.com' && $gfail === 'quota' && $method === 'GET' && preg_match('#/events/[^/]+$#', $path)) { http_response_code(403); echo json_encode(['error' => ['code' => 403, 'errors' => [['domain' => 'usageLimits', 'reason' => 'rateLimitExceeded']]]]); exit; }
+// Studio 1.1 G2: events.move refused (move), or done with the answer lost on the way (move_lost)
+if ($host === 'www.googleapis.com' && $gfail === 'move' && substr($path, -5) === '/move') { http_response_code(500); echo json_encode(['error' => ['message' => 'backend error']]); exit; }
+if ($host === 'www.googleapis.com' && $gfail === 'move_lost' && substr($path, -5) === '/move') { ob_start(static function ($b) { http_response_code(504); return ''; }); }
 if ($host === 'oauth2.googleapis.com') {
     parse_str($body, $tf);
     if (($tf['grant_type'] ?? '') === 'authorization_code') {            // consent finished: hand out a refresh token
@@ -138,7 +143,9 @@ if ($host === 'www.googleapis.com' && strpos($path, '/drive/') === 0) {
 }
 if ($host === 'www.googleapis.com' && $path === '/calendar/v3/users/me/calendarList') {
     if ($gfail === 'calendarlist') { http_response_code(403); echo json_encode(['error' => ['message' => 'Google Calendar API has not been used in project 100455972354 before or it is disabled.']]); exit; }
-    echo json_encode(['items' => [['id' => 'primary', 'summary' => 'Marco', 'primary' => true], ['id' => 'altro@example.invalid', 'summary' => 'Altro']]]);
+    // calendars.json: the list a test wants (with accessRole)
+    $cl = file_exists("$dir/calendars.json") ? json_decode(file_get_contents("$dir/calendars.json"), true) : null;
+    echo json_encode(['items' => is_array($cl) ? $cl : [['id' => 'primary', 'summary' => 'Marco', 'primary' => true], ['id' => 'altro@example.invalid', 'summary' => 'Altro']]]);
     exit;
 }
 if ($host === 'www.googleapis.com' && $path === '/hook') {                // a customer's webhook receiver (test)
@@ -282,6 +289,11 @@ if ($path === '/calendar/v3/freeBusy') {
 }
 if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, $m)) {
     $id = $m[2] ?? '';
+    // strict_cal (a file): an event answers only in the calendar it is in, as Google does; without the file every calendar answers, as the older tests expect
+    if ($id !== '' && file_exists("$dir/strict_cal") && function_exists('gcs_with')) {
+        $in = gcs_with(function (&$st) use ($id) { return $st['meta'][(string) $id]['cal'] ?? null; });
+        if ($in !== null && $in !== rawurldecode($m[1])) { http_response_code(404); echo '{"error":{"code":404,"message":"Not Found","errors":[{"reason":"notFound"}]}}'; exit; }
+    }
     if ($method === 'GET' && $id !== '') {
         if (!isset($events[$id])) { http_response_code(404); echo '{"error":"notFound"}'; exit; }
         if (function_exists('gcs_decorate')) {

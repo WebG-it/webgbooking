@@ -526,7 +526,15 @@ trait StaffBooking
             return null;
         }
         $reads = $cand['cal'] ?? null;
-        if ($reads !== ($was['cal'] ?? null) && \is_array($reads)) {
+        $in    = trim((string) ($row->gcal_calendar ?? ''));
+        $conn  = $in !== '' ? $this->googleConn() : null;
+        if ($conn !== null) {
+            // it is known where the event is: it counts only if that calendar is one of those read
+            $read = array_map(static fn($c): string => self::calendarKey((string) $c, $conn), \is_array($reads) ? $reads : $this->googleReads($conn));
+            if (!\in_array(self::calendarKey($in, $conn), $read, true)) {
+                return null;
+            }
+        } elseif ($reads !== ($was['cal'] ?? null) && \is_array($reads)) {
             // the main calendar has two names: "primary" and the address of the account
             $conn = $this->googleConn();
             $main = (string) ($conn->account_email ?? '');

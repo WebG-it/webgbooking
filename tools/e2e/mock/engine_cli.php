@@ -17,7 +17,7 @@ foreach (\array_slice($argv, 1) as $a) {
     $r = match ($what) {
         'slots'   => $e->adminNewSlots((int) $in['service'], $in['from'], 14, $g, (int) ($in['op'] ?? 0)),
         'create'  => $e->adminCreateBooking($in + ['scope' => $g]),
-        'move'    => $e->adminRescheduleBooking((int) $in['id'], $in['date'], $in['time'], (bool) ($in['notify'] ?? false), $g),
+        'move'    => $e->adminRescheduleBooking((int) $in['id'], $in['date'], $in['time'], (bool) ($in['notify'] ?? false), $g, (int) ($in['operator'] ?? 0)),
         'edit'    => $e->adminEditBooking((int) $in['id'], $in['in'], $g, '', (bool) ($in['resend'] ?? false)),
         'confirm' => $e->adminConfirmBooking((int) $in['id']),
         'cancel'  => $e->adminCancelBooking((int) $in['id'], $g, (bool) ($in['notify'] ?? true)),

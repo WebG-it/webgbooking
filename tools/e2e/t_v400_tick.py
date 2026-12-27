@@ -64,7 +64,7 @@ dup = sql("INSERT INTO %s (calendar_id,owner_id,channel_id,token_hash) VALUES ('
 check('A3 the same channel id twice is refused by the database', 'Duplicate' in dup and sql('SELECT COUNT(*) FROM %s' % t) == '1', dup)
 sql('DELETE FROM %s' % t)
 r = book('hour', day(3), '10:00', email='etag@example.invalid', name='Prova Etag')
-check('A4 a booking works and gcal_etag stays empty (the step that writes it comes later)', r.get('ok') is True and sql("SELECT gcal_etag IS NULL AND google_event_id<>'' FROM joom_webgbooking_bookings WHERE customer_email='etag@example.invalid'") == '1', r)
+check('A4 a booking works and the version of its Google event is on it (step G2)', r.get('ok') is True and sql("SELECT gcal_etag IS NOT NULL AND google_event_id<>'' FROM joom_webgbooking_bookings WHERE customer_email='etag@example.invalid'") == '1', r)
 
 # ------------------------------------------------------------------ B. without a package
 sh(['docker', 'exec', '-i', J, 'sh', '-c', 'cat > /tmp/probe.zip'], inp=build_probe())

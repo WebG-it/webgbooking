@@ -18,6 +18,7 @@ namespace WebG\Plugin\System\Webgbooking\Service;
  * event of a given calendar, read the busy times of several calendars with ONE freeBusy call (cached 90 s), open and close a push
  * channel (watch / channels.stop) and list the changes of a calendar (syncToken or timeMin, page by page).
  *
+ * It also says which calendars of the account can be written (cached ten minutes).
  * It does not choose a calendar, does not read the database and does not know a booking: the caller passes the calendar, the access token and the
  * event. The HTTP client is the one of the plugin (Joomla framework client: user agent of Joomla, certificate bundle of Joomla, proxy of
  * the Global Configuration), handed in as a closure; so are the key-value store of the plugin (for the freeBusy cache) and the log.
@@ -33,6 +34,9 @@ final class GoogleCalendar
 
     /** Seconds a freeBusy answer is reused (spares the Google quota). */
     public const BUSY_TTL = 90;
+
+    /** Seconds the list of the calendars of the account is reused. */
+    public const LIST_TTL = 600;
 
     private \Closure $http;
     private \Closure $decrypt;
@@ -250,6 +254,48 @@ final class GoogleCalendar
     public function purgeBusyCache(): void
     {
         ($this->kvDelete)('fb:', true);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Calendars of the account
+    // ------------------------------------------------------------------------------------------------
+
+    /**
+     * The calendars of the connected account this site may write to (owner or writer). null = Google did not say: nothing is known, the caller
+     * must not take it for "none". Cached per connection; $cache = false asks Google again.
+     *
+     * @return  string[]|null
+     */
+    public function writableCalendars(string $token, string $connection, bool $cache = true): ?array
+    {
+        $ckey = 'gcals:' . md5($connection);
+        if ($cache) {
+            $hit = json_decode((string) ($this->kvGet)($ckey), true);
+            if (\is_array($hit) && isset($hit['t'], $hit['ids']) && time() - (int) $hit['t'] < self::LIST_TTL) {
+                return array_map('strval', (array) $hit['ids']);
+            }
+        }
+
+        $ids  = [];
+        $page = '';
+        for ($i = 0; $i < 8; $i++) {
+            $r = $this->call('calendars', 'get', self::API . '/users/me/calendarList' . $this->qs(['maxResults' => 250] + ($page !== '' ? ['pageToken' => $page] : [])), $token);
+            if (!$r['ok'] || !\is_array($r['data']['items'] ?? null)) {
+                return null;
+            }
+            foreach ($r['data']['items'] as $c) {
+                if (!empty($c['id']) && \in_array($c['accessRole'] ?? 'owner', ['owner', 'writer'], true)) {
+                    $ids[] = (string) $c['id'];
+                }
+            }
+            $page = (string) ($r['data']['nextPageToken'] ?? '');
+            if ($page === '') {
+                break;
+            }
+        }
+        ($this->kvSet)($ckey, (string) json_encode(['t' => time(), 'ids' => $ids]));
+
+        return $ids;
     }
 
     // ------------------------------------------------------------------------------------------------

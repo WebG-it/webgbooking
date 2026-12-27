@@ -2563,7 +2563,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return $r;
             }
             if (!empty($row->google_event_id) && $row->status !== 'cancelled') {
-                $r['google'] = $this->deleteGoogleEvent((string) $row->google_event_id);
+                $r['google'] = $this->deleteGoogleEvent($row);
             }
             if ($row->status === 'awaiting_payment' && !empty($row->stripe_session_id)) {
                 $r['stripe'] = $this->stripeExpireSession((string) $row->stripe_session_id, $this->stripeSecretOpt('stripe_sk'));
@@ -5959,7 +5959,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return '';
             }
 
-            $cal   = $g->calendar_id ?: 'primary';
+            $cal = $this->writeCalendar($g, $token, $row);
+            if ($cal === null) {
+                return ''; // Google did not say which calendars there are: no event for now, the retry of the task makes it
+            }
             $tz    = $this->siteTz();
             $dur   = $this->rowDuration($row);
             $video = $this->rowLocation($row) === 'meet';   // only a video call asks Google for a Meet room
@@ -5976,6 +5979,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 // said out loud instead of trusting the defaults: the appointment is confirmed and blocks the time (free/busy)
                 'transparency' => 'opaque',
                 'status'       => 'confirmed',
+                // for the site only (nobody sees them in the calendar): which booking of which site this event is
+                'extendedProperties' => ['private' => ['wgb_id' => (string) $row->id, 'wgb_site' => $this->googleSiteMark()]],
             ];
 
             if ($video) {
@@ -5993,7 +5998,28 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             // sendUpdates=all => Google emails the calendar invite to the customer and the guest (only on the real insert).
             $q    = ($video ? ['conferenceDataVersion' => 1] : []) + ['sendUpdates' => 'all'];
-            $r    = $gc->insertEvent($token, $cal, $payload, $q);
+            // An earlier attempt went to another calendar and its answer never came back: the event may be there. Made again here it would be a second
+            // one, with a second invitation (the id is unique in one calendar only): look for it first, and bring it along.
+            $tried = trim((string) ($row->gcal_calendar ?? ''));
+            $r     = null;
+            $moved = false;
+            if ($tried !== '' && self::calendarKey($tried, $g) !== self::calendarKey($cal, $g)) {
+                $r = $gc->getEvent($token, $tried, $gid);
+                if ($r['ok'] && ($r['data']['status'] ?? '') !== 'cancelled') {
+                    $row->google_event_id = $gid;
+                    $cal                  = $this->followOperator($g, $token, $row);
+                    $moved                = $cal !== $tried;
+                } elseif ($r['ok'] || \in_array($r['code'], [404, 410], true)
+                    || ($r['code'] === 403 && !preg_match('/limit|quota/i', (string) ($r['data']['error']['errors'][0]['reason'] ?? '')))) {
+                    $r = null; // not there, or no longer ours to look at (a 403 for too many calls says nothing: below)
+                } else {
+                    return ''; // not known: the next attempt asks again
+                }
+            }
+            if ($r === null) {
+                $this->keepGoogleCalendar($row, $cal);
+                $r = $gc->insertEvent($token, $cal, $payload, $q);
+            }
             $code = $r['code'];
 
             if ($code === 409) {
@@ -6006,6 +6032,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             if ($code >= 200 && $code < 300 && !empty($data['id']) && ($data['status'] ?? '') !== 'cancelled') {
                 $row->google_event_id = (string) $data['id'];
+                if (!$moved) {   // moved: followOperator() has just written down the calendar and the version
+                    $this->keepGoogleState($row, $cal, $r);
+                }
             } else {
                 return '';
             }
@@ -6029,7 +6058,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if ($meetUrl !== '') {
                 // Google makes the Meet link, so it is only known now: add it to the description and to the place. sendUpdates=none:
                 // the invite already went out with the Meet block, a second email for a text change would only confuse.
-                $gc->patchEvent($token, $cal, (string) $row->google_event_id, ['description' => $this->gcalDescription($row, $meetUrl), 'location' => $this->gcalLocation($row, $meetUrl)], 'none');
+                $this->keepGoogleState($row, $cal, $gc->patchEvent($token, $cal, (string) $row->google_event_id, ['description' => $this->gcalDescription($row, $meetUrl), 'location' => $this->gcalLocation($row, $meetUrl)], 'none'));
             }
 
             return $meetUrl;
@@ -6698,6 +6727,120 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
     }
 
+    /** The mark of this site on its Google events: a keyed hash of the secret of the site, never the secret. Public: the sync of a package compares it. */
+    public function googleSiteMark(): string
+    {
+        return substr(hash_hmac('sha256', 'gsite', (string) $this->getApplication()->get('secret')), 0, 16);
+    }
+
+    /** One name for one calendar: the main one is "primary" and also the address of the account. */
+    private static function calendarKey(string $cal, object $g): string
+    {
+        return $cal === 'primary' || strcasecmp($cal, trim((string) ($g->account_email ?? ''))) === 0 ? 'primary' : $cal;
+    }
+
+    /** The calendar the event of a booking is in: the one it was written to, or the one of the connection for a booking of before. */
+    private function eventCalendar(object $g, object $row): string
+    {
+        return trim((string) ($row->gcal_calendar ?? '')) ?: ($g->calendar_id ?: 'primary');
+    }
+
+    /**
+     * The calendar a new event goes to: the one of the operator if the connected account may write to it, else the one of the connection (and the
+     * staff is told, once a day). null = Google did not say which calendars there are. An operator without a calendar of his own asks nothing to Google.
+     */
+    private function writeCalendar(object $g, string $token, object $row): ?string
+    {
+        $main = $g->calendar_id ?: 'primary';
+        $db   = Factory::getContainer()->get(DatabaseInterface::class);
+        $op   = Planner::operatorById($db, Planner::operatorOfRow($db, $row));
+        $want = trim((string) ($op->google_write_calendar ?? ''));
+        if ($want === '' || self::calendarKey($want, $g) === self::calendarKey($main, $g)) {
+            return $main;
+        }
+        if (self::calendarKey($want, $g) === 'primary') {
+            return $want;
+        }
+        $gc   = $this->googleCalendar();
+        $list = $gc->writableCalendars($token, (string) $g->refresh_token);
+        if ($list !== null && !\in_array($want, $list, true)) {
+            $list = $gc->writableCalendars($token, (string) $g->refresh_token, false); // perhaps shared a minute ago
+        }
+        if ($list === null) {
+            return null;
+        }
+        if (\in_array($want, $list, true)) {
+            return $want;
+        }
+        $this->wlog('Google: the calendar of operator ' . (int) $op->id . ' is not one the connected account can write to, the calendar of the connection is used');
+        $this->alertStaff('gcal:' . (int) $op->id, Text::_('PLG_SYSTEM_WEBGBOOKING_GCAL_REFUSED_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_REFUSED_BODY', (string) $op->title), 24);
+
+        return $main;
+    }
+
+    /** The event is not in the calendar it was thought to be in: the one of its operator, if it is another (the answer to a move may have been lost). */
+    private function otherCalendar(object $g, string $token, object $row, string $cal): ?string
+    {
+        $to = $this->writeCalendar($g, $token, $row);
+
+        return $to !== null && self::calendarKey($to, $g) !== self::calendarKey($cal, $g) ? $to : null;
+    }
+
+    /**
+     * The event goes where its operator writes now: when the booking passes to another operator, when he has changed calendar, or when an earlier move did
+     * not go through. It is MOVED, never deleted and made again (the customer would get a second invitation). Returns the calendar the event is
+     * in now; when Google does not move it, it stays where it was and the next change tries again. Nothing is asked to Google when it is already there.
+     */
+    private function followOperator(object $g, string $token, object $row): string
+    {
+        $from = $this->eventCalendar($g, $row);
+        $to   = $this->writeCalendar($g, $token, $row);
+        if ($to === null || self::calendarKey($to, $g) === self::calendarKey($from, $g)) {
+            return $from;
+        }
+        $gc = $this->googleCalendar();
+        $id = (string) $row->google_event_id;
+        $r  = $gc->moveEvent($token, $from, $id, $to, 'none');
+        if (!$r['ok']) {
+            // the answer may have been lost after the move was done: look for it there
+            $r = $gc->getEvent($token, $to, $id);
+            if (!$r['ok'] || ($r['data']['status'] ?? '') === 'cancelled') {
+                $this->wlog('Google: the event of booking ' . (int) $row->id . ' could not be moved to the calendar in use now, it stays where it is');
+
+                return $from;
+            }
+        }
+        $this->keepGoogleState($row, $to, $r);
+
+        return $to;
+    }
+
+    /** Where the event is about to be made, written BEFORE asking Google: if the answer is lost, the next attempt knows where to look. */
+    private function keepGoogleCalendar(object $row, string $cal): void
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        if ((string) ($row->gcal_calendar ?? '') !== $cal && (int) ($row->id ?? 0) > 0 && Planner::hasColumn($db, 'gcal_calendar')) {
+            $upd = (object) ['id' => (int) $row->id, 'gcal_calendar' => $cal];
+            $db->updateObject('#__webgbooking_bookings', $upd, 'id');
+        }
+        $row->gcal_calendar = $cal;
+    }
+
+    /** After a write of ours that went through: in which calendar the event is and its version (etag), on the row and in the table. */
+    private function keepGoogleState(object $row, string $cal, array $answer): void
+    {
+        if (!$answer['ok']) {
+            return;
+        }
+        $row->gcal_calendar = $cal;
+        $row->gcal_etag     = mb_substr((string) ($answer['data']['etag'] ?? ''), 0, 190) ?: null;
+        $db                 = Factory::getContainer()->get(DatabaseInterface::class);
+        if ((int) ($row->id ?? 0) > 0 && Planner::hasColumn($db, 'gcal_calendar') && Planner::hasColumn($db, 'gcal_etag')) {
+            $upd = (object) ['id' => (int) $row->id, 'gcal_calendar' => $row->gcal_calendar, 'gcal_etag' => $row->gcal_etag];
+            $db->updateObject('#__webgbooking_bookings', $upd, 'id', true);
+        }
+    }
+
     /** The calendars read for busy times by the Google row (all the operators who have none of their own read these). */
     private function googleReads(object $g): array
     {
@@ -7058,7 +7201,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $google = null;
         if (!empty($row->google_event_id)) {
-            $google = $this->deleteGoogleEvent((string) $row->google_event_id, $tell);
+            $google = $this->deleteGoogleEvent($row, $tell);
         }
 
         $mail = $this->notifyCancellation($row, $byAdmin, $tell);
@@ -7069,9 +7212,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** Delete the Google Calendar event on cancellation, telling its attendees unless $tell is false. True when it is gone. */
-    private function deleteGoogleEvent(string $eventId, bool $tell = true): bool
+    private function deleteGoogleEvent(object $row, bool $tell = true): bool
     {
         try {
+            $eventId = (string) $row->google_event_id;
             if ($eventId === '') {
                 return false;
             }
@@ -7090,10 +7234,15 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return false;
             }
 
-            $cal = $g->calendar_id ?: 'primary';
+            $cal = $this->eventCalendar($g, $row);
 
             // 204/200 = deleted, 404/410 = already gone: both mean the calendar no longer holds it.
-            return $this->googleCalendar()->deleteEvent($token, $cal, $eventId, $tell ? 'all' : 'none')['ok'];
+            $r = $this->googleCalendar()->deleteEvent($token, $cal, $eventId, $tell ? 'all' : 'none');
+            if (\in_array($r['code'], [404, 410], true) && ($other = $this->otherCalendar($g, $token, $row, $cal)) !== null) {
+                $r = $this->googleCalendar()->deleteEvent($token, $other, $eventId, $tell ? 'all' : 'none');
+            }
+
+            return $r['ok'];
         } catch (\Throwable $e) {
             return false;
         }
@@ -7168,12 +7317,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $ev   = $this->eventFromRow($row);
 
             // The booking's own existing event must not block its new slot.
-            $own = null;
-            if (!empty($row->google_event_id)) {
-                $oldStart = (new \DateTime($row->booking_date . ' ' . $row->booking_time . ':00', $tz))->getTimestamp();
-                $own      = [$oldStart, $oldStart + $this->rowDuration($row) * 60];
-            }
-            $rb = $this->rowBusy($row, $date, $next, $tz, $own);
+            $rb = $this->rowBusy($row, $date, $next, $tz, $this->ownBusy($row, $cand, $cand, $tz));
             if ($rb === null) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
@@ -7294,18 +7438,24 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return;
             }
 
-            $cal   = $g->calendar_id ?: 'primary';
+            $cal   = $this->followOperator($g, $token, $row);
             $tz    = $this->siteTz();
             $dur   = $this->rowDuration($row);
             $start = $row->booking_date . 'T' . $row->booking_time . ':00';
             $end   = (new \DateTime($start))->modify('+' . $dur . ' minutes')->format('Y-m-d\TH:i:s');
 
-            $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $more + [
+            $body  = $more + [
                 'start'       => ['dateTime' => $start, 'timeZone' => $tz],
                 'end'         => ['dateTime' => $end, 'timeZone' => $tz],
                 'description' => $this->gcalDescription($row),
                 'location'    => $this->gcalLocation($row),
-            ], $updates);
+            ];
+            $r = $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $body, $updates);
+            if ($r['code'] === 404 && ($other = $this->otherCalendar($g, $token, $row, $cal)) !== null) {
+                $cal = $other;
+                $r   = $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $body, $updates);
+            }
+            $this->keepGoogleState($row, $cal, $r);
         } catch (\Throwable $e) {
         }
     }

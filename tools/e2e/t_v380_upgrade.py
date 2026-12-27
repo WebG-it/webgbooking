@@ -168,7 +168,7 @@ snap['task_runs'] = task_runs()
 # Studio 1.0.0 refuses an older core (it declares 0.38.0 as the minimum): nothing is written
 ADV = os.environ.get('WGB_ADVANCE_DIR', '')
 STUDIOZ = (glob.glob(os.path.join(ADV, 'dist', 'plg_webgbooking_studio-1.0.0.zip')) or [''])[0]
-if STUDIOZ:
+if STUDIOZ and OLDN < [0, 39, 0]:      # from the 0.39.0 on the core is new enough
     sql("DELETE FROM joom_extensions WHERE element='studio' AND folder='webgbooking'")      # the kit may hold a Studio from a previous run
     out = install(STUDIOZ)
     check('V1 Studio 1.0.0 does NOT install on the old core %s (minimum 0.38.0): refused, no row written' % OLDV,
@@ -197,7 +197,7 @@ kv_now = sql("SELECT k FROM joom_webgbooking_kv WHERE k NOT LIKE 'alert:%' AND k
 check('U11 the kv store lost no key', set(snap['kv'].split()) <= set(kv_now), set(snap['kv'].split()) - set(kv_now))
 check('U12 the scheduled task of the reminders is where it was (type, title, state, rules)', tasks() == snap['tasks'], (tasks()[:120], snap['tasks'][:120]))
 check('U12b ... with its last and next execution and its counters, and no task of the every-minute routine was created', task_runs() == snap['task_runs'] and '\t77\t' in task_runs() and sql("SELECT COUNT(*) FROM joom_scheduler_tasks WHERE type='plg_task_webgbooking_tick'") == '0', (task_runs(), snap['task_runs']))
-check('U12c the column gcal_etag is there and empty on every booking, the table of the channels is empty', 'gcal_etag' in cols_of('bookings') and sql('SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE gcal_etag IS NOT NULL') == '0' and sql('SELECT COUNT(*) FROM joom_webgbooking_gcal_channels') == '0', '')
+check('U12c the columns gcal_etag and gcal_calendar are there and empty on every booking, the table of the channels is empty', {'gcal_etag', 'gcal_calendar'} <= set(cols_of('bookings')) and sql('SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE gcal_etag IS NOT NULL OR gcal_calendar IS NOT NULL') == '0' and sql('SELECT COUNT(*) FROM joom_webgbooking_gcal_channels') == '0', '')
 check('U13 the update site of the package, component and plugins is the same (address, enabled)', update_sites() == snap['sites'], (update_sites(), snap['sites']))
 if HAS37:
     check('U14 the columns the 0.37.0 filled on the bookings made through the page (operator, location, UTC ...) are untouched', sql('SELECT id,%s FROM joom_webgbooking_bookings WHERE id IN (%s) ORDER BY id' % (','.join(NEW37), ','.join(str(v) for v in PAGE_IDS) or '0')) == snap['new37'], '')
