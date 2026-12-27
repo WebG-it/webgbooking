@@ -42,6 +42,20 @@ class GoogleController extends BaseController
         $this->setRedirect('index.php?option=com_webgbooking&view=google');
     }
 
+    /** "This is the real site", said on what looked like a copy of it. */
+    public function thissite()
+    {
+        $this->checkToken();
+        $this->requireAdmin();
+        try {
+            $this->getModel('Google')->confirmSite();
+            $this->setMessage(Text::_('COM_WEBGBOOKING_GOOGLE_COPY_DONE'));
+        } catch (\Throwable $e) {
+            $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_SAVE'), 'error');
+        }
+        $this->setRedirect('index.php?option=com_webgbooking&view=google');
+    }
+
     /** The words for what went wrong with a calendar link. */
     public static function feedError(string $code): string
     {

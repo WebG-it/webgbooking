@@ -13,6 +13,7 @@ use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
 use WebG\Component\Webgbooking\Administrator\Controller\GoogleController;
 use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
+use WebG\Plugin\System\Webgbooking\Service\Capabilities;
 
 $s = $this->status;
 $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -23,11 +24,24 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <div class="alert alert-danger"><strong><?php echo Text::_('COM_WEBGBOOKING_ERROR'); ?></strong> <?php echo $e($s->error); ?></div>
     <?php endif; ?>
 
+    <?php if ($s->copy) : ?>
+        <div class="alert alert-warning" id="wgb-copy">
+            <h2 class="h4 alert-heading"><span class="icon-warning" aria-hidden="true"></span> <?php echo Text::_('COM_WEBGBOOKING_GOOGLE_COPY_TITLE'); ?></h2>
+            <p><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_COPY_TEXT'); ?></p>
+            <p><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_COPY_HOW'); ?></p>
+            <form action="<?php echo Route::_('index.php?option=com_webgbooking&task=google.thissite'); ?>" method="post">
+                <button type="submit" class="btn btn-warning"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_COPY_BTN'); ?></button>
+                <?php echo HTMLHelper::_('form.token'); ?>
+            </form>
+        </div>
+    <?php endif; ?>
+
     <?php ob_start(); // the simple way: a link. It comes first, unless a Google account is already connected ?>
     <div class="card mb-4" id="wgb-ical">
         <div class="card-body">
             <h2 class="card-title h4"><?php echo Text::_('COM_WEBGBOOKING_ICAL_HEADING'); ?></h2>
             <p class="text-muted"><?php echo Text::_('COM_WEBGBOOKING_ICAL_WHAT'); ?></p>
+            <p class="small text-muted"><?php echo Text::_('COM_WEBGBOOKING_ICAL_SLOW'); ?></p>
 
             <?php if ($this->feeds) : ?>
                 <ul class="list-group mb-4">
@@ -47,7 +61,7 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
                                 <div class="small text-success mt-1"><span class="icon-check" aria-hidden="true"></span> <?php echo Text::sprintf('COM_WEBGBOOKING_ICAL_STATE', $when, $f->next); ?></div>
                             <?php endif; ?>
                             <?php if ($f->skipped > 0) : ?>
-                                <div class="small text-warning-emphasis mt-1"><?php echo Text::sprintf('COM_WEBGBOOKING_ICAL_SKIPPED', $f->skipped); ?></div>
+                                <div class="alert alert-warning py-2 px-3 mt-2 mb-0"><span class="icon-warning" aria-hidden="true"></span> <?php echo Text::sprintf('COM_WEBGBOOKING_ICAL_SKIPPED', $f->skipped); ?></div>
                             <?php endif; ?>
                         </div>
                         <div class="d-flex gap-2">
@@ -226,4 +240,7 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         </div>
     </div>
     <?php echo $s->connected ? $linkCard : ''; ?>
+    <?php if (!Capabilities::has('operators.multi')) : ?>
+        <p class="small text-muted"><a href="<?php echo Route::_('index.php?option=com_webgbooking&view=packs'); ?>"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_PACKS'); ?></a></p>
+    <?php endif; ?>
 </div>

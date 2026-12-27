@@ -28,7 +28,10 @@ async ([script, files]) => {
 def run(script, files, base):
     from playwright.sync_api import sync_playwright
     with sync_playwright() as p:
-        b = p.chromium.launch(channel='chrome', headless=True)
+        try:
+            b = p.chromium.launch(channel='chrome', headless=True)
+        except Exception:
+            b = p.chromium.launch(headless=True)   # no Chrome here: the Chromium of playwright
         try:
             pg = b.new_page()
             pg.goto(base + '/wgbtest/thanks.html')

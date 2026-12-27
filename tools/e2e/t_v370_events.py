@@ -210,6 +210,8 @@ check('E9 a hold that lapses: StatusChange awaiting_payment -> expired', dbrow(b
 
 # a package that throws never breaks the booking
 reset_env()
+# a log left by a CLI run (root) is not writable by the web user: start from none, as on a clean site
+jx('rm -f /var/www/html/administrator/logs/webgbooking.php')
 cfg_set({'throw_after': True})
 r = book('def', D, '16:00', email='throws@example.invalid')
 check('E10 a package that throws in an After event: the booking still works and is stored', r.get('ok') is True and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='throws@example.invalid'") == '1', r)

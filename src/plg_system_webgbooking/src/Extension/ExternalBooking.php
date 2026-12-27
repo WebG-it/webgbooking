@@ -254,6 +254,17 @@ trait ExternalBooking
 
     private function externalCancel(object $row): string
     {
+        // taken first, on the version that was looked at: a cancellation or a move done on the site at the same moment is not repeated or lost
+        $db  = Factory::getContainer()->get(DatabaseInterface::class);
+        $n   = $db->quoteName(...);
+        $id  = (int) $row->id;
+        $seq = (int) ($row->seq ?? 0);
+        $db->setQuery($db->getQuery(true)->update($n('#__webgbooking_bookings'))->set($n('status') . " = 'cancelled'")
+            ->where($n('id') . ' = :id')->where($n('status') . " IN ('pending', 'confirmed')")->where('COALESCE(' . $n('seq') . ', 0) = :seq')
+            ->bind(':id', $id, ParameterType::INTEGER)->bind(':seq', $seq, ParameterType::INTEGER))->execute();
+        if ($db->getAffectedRows() < 1) {
+            return 'retry';
+        }
         $this->cancelRow($row, true, true, '', 'google');
         $paid = ($row->payment_status ?? '') === 'paid';
         $this->alertStaff('gcancel:' . (int) $row->id . ':' . (int) $row->seq, Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_CANCELLED_SUBJECT', (int) $row->id),
@@ -287,6 +298,14 @@ trait ExternalBooking
         }
 
         return $out;
+    }
+
+    /** Many appointments deleted together in a calendar: the customers are not written to, and the staff gets one email for all of them. */
+    public function tellMany(string $calendar, int $count): void
+    {
+        $lang = $this->keepLanguage();
+        $this->useSiteLanguage();
+        $this->alertStaff('gmany:' . md5($calendar), Text::_('PLG_SYSTEM_WEBGBOOKING_GCAL_MANY_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_MANY_BODY', $count, $calendar), 6);
     }
 
     /** One email to the staff for each thing to look at. */

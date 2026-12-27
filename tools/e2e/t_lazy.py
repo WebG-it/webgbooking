@@ -10,6 +10,8 @@ bid = last_id()
 d, t = rome(50)
 sql("UPDATE joom_webgbooking_bookings SET booking_date='%s', booking_time='%s', reminders_sent='[1440]' WHERE id=%d" % (d, t, bid))
 sql("UPDATE joom_scheduler_tasks SET next_execution=DATE_SUB(NOW(), INTERVAL 1 MINUTE), locked=NULL WHERE id=4")
+# one request of the lazy scheduler runs one task, the one that has waited longest: the others are put off
+sql("UPDATE joom_scheduler_tasks SET next_execution=DATE_ADD(NOW(), INTERVAL 1 DAY) WHERE id<>4")
 since = len(mails())
 s = Sess()
 out = s.get(BASE + '/index.php?option=com_ajax&plugin=RunSchedulerLazy&group=system&format=json')

@@ -1302,11 +1302,15 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         foreach ($late as $f) {
             $why = (string) $f->error;
-            if (!IcalFeeds::usable($f)) {
+            $log = 'alert:icallog:' . (int) $f->id;
+            $say = time() - (int) $this->kvGet($log) > 3600;   // one line an hour, not one for each visitor
+            if ($say && (!IcalFeeds::usable($f) || time() - (int) $f->failing > 3600)) {
+                $this->kvSet($log, (string) time());
                 $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_ICAL', (int) $f->id, $why));
+            }
+            if (!IcalFeeds::usable($f)) {
                 $this->alertStaff('icalstop:' . (int) $f->id, Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_ICALSTOP_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_ICALSTOP_BODY', (string) $f->title), 6);
             } elseif (time() - (int) $f->failing > 3600) {
-                $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_ICAL', (int) $f->id, $why));
                 $this->alertStaff('ical:' . (int) $f->id, Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_ICAL_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_ICAL_BODY', (string) $f->title), 24);
             }
         }
@@ -1355,9 +1359,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
             $by[$key] = [];
             foreach ($r as $id) {
-                if (!empty($map[$id])) {
-                    $by[$key] = array_merge($by[$key], $map[$id]);
+                $mail = trim((string) ($g->account_email ?? ''));   // the main calendar has two names
+                $busy = $map[$id] ?? (self::calendarKey((string) $id, $g) === 'primary' ? ($map['primary'] ?? $map[$mail] ?? null) : null);
+                if ($busy === null) {
+                    return $this->googleBusyFailed('calendar');   // asked for and not in the answer: not known, so not free
                 }
+                $by[$key] = array_merge($by[$key], $busy);
             }
         }
 
@@ -1895,11 +1902,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $row->_staffBody      = (string) ($staff['body'] ?? '');
 
         $connected = $this->googleConnected();
+        $copy      = $connected && $this->googleCopy();
 
         // 1. Google event (+ Meet link unless it is a phone call)
         if (empty($steps['google'])) {
             try {
-                if (!$connected) {
+                if ($copy) {
+                    $steps['google'] = 'copy';   // not written: googleConfirmSite() takes it up again
+                } elseif (!$connected) {
                     $steps['google'] = true;
                 } else {
                     $meet = $this->createGoogleEvent($row);
@@ -1920,7 +1930,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
         }
 
-        $row->_meetPending = $connected && $this->rowLocation($row) === 'meet' && empty($steps['google']);
+        $row->_meetPending = $connected && $this->rowLocation($row) === 'meet' && \in_array($steps['google'] ?? '', ['', 'copy'], true);
 
         // 2. customer (+ guest) email
         if (empty($steps['mail_customer'])) {
@@ -1988,7 +1998,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         // 6. Google Sheet row
         if (empty($steps['sheet'])) {
-            if ($this->appendToSheet($row)) {
+            if ($copy) {
+                $steps['sheet'] = 'copy';
+            } elseif ($this->appendToSheet($row)) {
                 $steps['sheet'] = true;
             } else {
                 $failed[] = 'sheet';
@@ -1996,7 +2008,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
 
         // 7. the promised video link, once the event exists
-        if (($steps['linkmail'] ?? '') === 'needed' && !empty($steps['google'])) {
+        if (($steps['linkmail'] ?? '') === 'needed' && !empty($steps['google']) && $steps['google'] !== 'copy') {
             if ($this->sendLinkMail($row)) {
                 $steps['linkmail'] = 'sent';
             } else {
@@ -2072,6 +2084,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     public function retryEffects(int $limit = 30): int
     {
         $n = 0;
+        $this->googleCopy();   // the installation is written down soon after the update, not at the first booking
         try {
             $db   = Factory::getContainer()->get(DatabaseInterface::class);
             $cut  = Factory::getDate('-2 minutes')->toSql();
@@ -3914,6 +3927,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (empty($g->refresh_token)) {
             // a Sheet is set but Google is disconnected: a removal must not be forgotten (it waits, then the staff is told), a rewrite has nobody to write to
             return $mode === 'delete' ? $this->sheetFail(0, '') : 'skip';
+        }
+        if ($this->googleCopy()) {
+            return 'skip';
         }
 
         $row = null;
@@ -5931,6 +5947,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'updated'       => Factory::getDate()->toSql(),
             ];
             $db->updateObject('#__webgbooking_google', $upd, 'id');
+            // another account is a choice made here; the same one again does not say which of two sites is the real one
+            if (strcasecmp((string) ($row->account_email ?? ''), (string) $email) !== 0) {
+                $this->googleConfirmSite();
+            }
 
             $app->redirect($admin . '&wgbconnected=1');
         } catch (\Throwable $e) {
@@ -6112,7 +6132,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_google'))
             )->loadObject();
 
-            if (!$g || empty($g->refresh_token)) {
+            if (!$g || empty($g->refresh_token) || $this->googleCopy()) {
                 return '';
             }
 
@@ -6896,6 +6916,100 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return substr(hash_hmac('sha256', 'gsite', (string) $this->getApplication()->get('secret')), 0, 16);
     }
 
+    /** Is this installation a copy (staging, a restored backup) of the one that was connected to Google? null = not looked at yet in this request. */
+    private ?bool $isCopy = null;
+
+    /** Where this installation lives: its database and, when a browser asks (the command line may see another path), its folder. */
+    private function installation(): array
+    {
+        $app  = $this->getApplication();
+        $host = strtolower((string) $app->get('host'));
+        $host = \in_array($host, ['127.0.0.1', '::1'], true) ? 'localhost' : $host;
+
+        return [
+            'db'   => hash('sha256', $host . '|' . $app->get('db') . '|' . Factory::getContainer()->get(DatabaseInterface::class)->getPrefix()),
+            'path' => $app->isClient('cli') ? '' : hash('sha256', JPATH_ROOT),
+        ];
+    }
+
+    /**
+     * A copy of the site has the same Google access and the same bookings as the real one: whatever it wrote there would fall on the real appointments.
+     * So a copy goes on reading the busy times and writes nothing, until somebody says in the panel that it is the real site (googleConfirmSite).
+     * Public: the sync of a package stops too. A site where nothing was written down yet (an update) is taken for the real one.
+     */
+    public function googleCopy(): bool
+    {
+        if ($this->isCopy !== null) {
+            return $this->isCopy;
+        }
+        if ($this->googleConn() === null) {
+            return false;
+        }
+        try {
+            $db   = Factory::getContainer()->get(DatabaseInterface::class);
+            $n    = $db->quoteName(...);
+            $rows = $db->setQuery($db->getQuery(true)->select($n(['k', 'v']))->from($n('#__webgbooking_kv'))->whereIn($n('k'), ['ginst', 'ginst:copy'], \Joomla\Database\ParameterType::STRING))->loadAssocList('k', 'v');
+            $here = $this->installation();
+            $was  = json_decode((string) ($rows['ginst'] ?? ''), true);
+            if (!\is_array($was) || !isset($was['db'])) {
+                $this->kvSet('ginst', (string) json_encode($here));
+
+                return $this->isCopy = false;
+            }
+            $path = (string) ($was['path'] ?? '');
+            $copy = !hash_equals((string) $was['db'], $here['db']) || ($here['path'] !== '' && $path !== '' && !hash_equals($path, $here['path']));
+            if (!$copy && $here['path'] === '') {
+                $copy = isset($rows['ginst:copy']);   // seen from a browser: the command line cannot tell
+            } elseif (!$copy) {
+                if ($path === '') {
+                    $this->kvSet('ginst', (string) json_encode($here));
+                }
+                if (isset($rows['ginst:copy'])) {
+                    $this->kvDelete('ginst:copy');
+                }
+            }
+            $this->isCopy = $copy;
+            if ($copy && !isset($rows['ginst:copy'])) {
+                $this->kvSet('ginst:copy', '1');
+                $lang = $this->keepLanguage();
+                $this->useSiteLanguage();
+                $this->alertStaff('gcopy', Text::_('PLG_SYSTEM_WEBGBOOKING_ALERT_GCOPY_SUBJECT'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_ALERT_GCOPY_BODY', $this->siteRoot()), 1);
+            }
+
+            return $copy;
+        } catch (\Throwable $e) {
+            return $this->isCopy ?? true;   // not known: better one write late than one on the appointments of another site
+        }
+    }
+
+    /** "This is the real site": from here on it writes to Google, beginning with what it had left behind. */
+    public function googleConfirmSite(): void
+    {
+        $this->kvSet('ginst', (string) json_encode($this->installation()));
+        $this->kvDelete('ginst:copy');
+        $was          = $this->isCopy;
+        $this->isCopy = null;
+        if ($was === false || $this->googleCopy()) {
+            return;
+        }
+        $db   = Factory::getContainer()->get(DatabaseInterface::class);
+        $n    = $db->quoteName(...);
+        $rows = $db->setQuery($db->getQuery(true)->select($n(['id', 'fx_steps', 'gcal_etag']))->from($n('#__webgbooking_bookings'))
+            ->where($n('booking_date') . ' >= ' . $db->quote(gmdate('Y-m-d', time() - 86400)))->where($n('status') . " IN ('pending', 'confirmed')")
+            ->where('(' . $n('fx_steps') . " LIKE '%\"copy\"%' OR " . $n('gcal_etag') . ' = ' . $db->quote(self::GCAL_BEHIND) . ')')->order($n('booking_date') . ', ' . $n('id')))->loadObjectList() ?: [];
+        $time = time();
+        foreach ($rows as $r) {
+            $steps = json_decode((string) $r->fx_steps, true) ?: [];
+            if (\in_array('copy', $steps, true)) {
+                // the retry of the task does the steps that were left out, and only those
+                $upd = (object) ['id' => (int) $r->id, 'fx_steps' => (string) json_encode(array_filter($steps, static fn($s): bool => $s !== 'copy')), 'fx_state' => 'retry', 'fx_tries' => 0, 'fx_last' => null];
+                $db->updateObject('#__webgbooking_bookings', $upd, 'id', true);
+            } elseif (time() - $time < 15) {
+                $this->syncGoogleEvent((int) $r->id);
+            }
+        }
+    }
+
     /** One name for one calendar: the main one is "primary" and also the address of the account. */
     private static function calendarKey(string $cal, object $g): string
     {
@@ -7388,7 +7502,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_google'))
             )->loadObject();
 
-            if (!$g || empty($g->refresh_token)) {
+            if (!$g || empty($g->refresh_token) || $this->googleCopy()) {
                 return false;
             }
 
@@ -7596,7 +7710,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 return;
             }
 
-            $token = $this->googleAccessToken((string) $g->refresh_token);
+            $token = $this->googleCopy() ? '' : $this->googleAccessToken((string) $g->refresh_token);
             if ($token === '') {
                 $this->googleBehind($row);
                 return;

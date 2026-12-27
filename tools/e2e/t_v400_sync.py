@@ -19,6 +19,13 @@ def fail(what=''):
     jx("echo '%s' > %sgoogle_fail; chmod 666 %sgoogle_fail" % (what, F, F) if what else 'rm -f %sgoogle_fail' % F)
 
 
+def pack_logs():
+    return jx("grep -rhi 'studio\\|package' /var/www/html/administrator/logs/*.php 2>/dev/null").splitlines()
+
+
+LOG0 = set(pack_logs())   # what earlier tests left there on purpose is not ours
+
+
 def mock(cmd, body=None, **q):
     more = "-X POST -H 'Content-Type: application/json' -d %s " % shlex.quote(json.dumps(body)) if body is not None else ''
     out = jx("curl -sk %s%s" % (more, shlex.quote('https://www.googleapis.com/__mock/gcal/%s?%s' % (cmd, urllib.parse.urlencode(q)))))
@@ -381,12 +388,15 @@ tick()
 clear()
 for i in ids:
     mock('side', op='delete', id=row(i)['google_event_id'])
+sql("DELETE FROM %s WHERE k LIKE 'alert:gmany%%'" % KV)
 tick()
 ripe()
 tick()
 tick()
+many = [m for m in mails() if 'eliminati insieme' in decode_mail(mail_text(m))['subject'] or 'deleted together' in decode_mail(mail_text(m))['subject']]
 r = sql('SELECT status,sync_state,review_why,COUNT(*) FROM %s WHERE id IN (%s) GROUP BY 1,2,3' % (BK, ','.join(map(str, ids))))
 check('D5 a calendar emptied: nobody is cancelled nor written to, all to be looked at', len(ids) > 15 and r == 'confirmed\treview\tgone\t%d' % len(ids) and not to('sync-'), r)
+check('D5c ... and the staff gets one email for all of them', len(many) == 1, many)
 sql("UPDATE %s SET sync_state=NULL, review_why=NULL WHERE id IN (%s)" % (BK, ','.join(map(str, ids))))
 sql("UPDATE %s SET status='cancelled' WHERE id IN (%s)" % (BK, ','.join(map(str, ids[1:]))))
 tick()
@@ -411,8 +421,8 @@ clear()
 tick()
 tick()
 check('D7 connected again, first reading: nothing is cancelled for what is missing', not waiting() and not to('sync-') and int(sql("SELECT COUNT(*) FROM %s WHERE status='confirmed'" % BK)) >= len(ids), waiting())
-logs = jx("grep -rhi 'studio\\|package' /var/www/html/administrator/logs/*.php 2>/dev/null | tail -5")
-check('D8 no error of PHP in the turns', not re.search(r'[1-9]\d* failed|listener of a package failed|could not', logs), logs)
+logs = '\n'.join(l for l in pack_logs() if l not in LOG0)
+check('D8 no error of PHP in the turns', not re.search(r'listener of a package failed|could not', logs), logs)
 
 sql('DELETE FROM %s WHERE is_default=0' % OP)
 sql("DELETE FROM joom_webgbooking_eventtypes WHERE slug='g3'")

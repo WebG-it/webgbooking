@@ -72,6 +72,8 @@ class GoogleModel extends BaseDatabaseModel
             'apiProblem'  => false,
             // why the copy to the Sheet last failed: '' | api_disabled | denied | notfound | badrange | down | other (a kind, never Google's text)
             'sheetErr'    => '',
+            // a copy of the site that was connected: it writes nothing to Google (see googleCopy() of the engine)
+            'copy'        => false,
             'error'       => '',
         ];
 
@@ -101,6 +103,7 @@ class GoogleModel extends BaseDatabaseModel
             }
 
             $status->state = 'ok';
+            $status->copy  = (bool) $this->engine()?->googleCopy();
 
             // Connected: load the user's calendars and current selections.
             $write    = $row->calendar_id ?: 'primary';
@@ -171,6 +174,13 @@ class GoogleModel extends BaseDatabaseModel
         } catch (\Throwable $e) {
             return null;
         }
+    }
+
+    /** This installation is the real site: it writes to Google again. */
+    public function confirmSite(): void
+    {
+        $engine = $this->engine() ?? throw new \RuntimeException(Text::_('COM_WEBGBOOKING_ICAL_ERR_NOENGINE'));
+        $engine->googleConfirmSite();
     }
 
     /** The calendars connected with a link, ready to be shown (never their address). @return list<object> */

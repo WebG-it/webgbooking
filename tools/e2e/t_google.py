@@ -12,7 +12,16 @@ LOG = '/var/www/html/administrator/logs/webgbooking.php'
 
 
 def page():
-    return adm.get(GPAGE)
+    """The page without the card of the calendars connected with a link, which has its own tests (t_v400_ical*.py)."""
+    h = adm.get(GPAGE)
+    a = h.find('<div class="card mb-4" id="wgb-ical">')
+    d, i = 0, a
+    while a >= 0:
+        m = re.compile(r'<(/?)div\b').search(h, i)
+        d, i = d + (-1 if m.group(1) else 1), m.end()
+        if d == 0:
+            return h[:a] + h[h.index('>', i) + 1:]
+    return h
 
 
 def text(h):

@@ -268,6 +268,8 @@ if ($host === 'www.googleapis.com' && is_file(__DIR__ . '/gcal_side.php')) {    
     if (gcs_handle($host, $method, $path, $gq, $json, $reqh, $events, $dir)) { exit; }
 }
 if ($path === '/calendar/v3/freeBusy') {
+    // google_fail = freebusy_missing: the last calendar asked for is left out of the answer, without a word
+    if (trim((string) @file_get_contents("$dir/google_fail")) === 'freebusy_missing' && \count((array) ($json['items'] ?? [])) > 1) { array_pop($json['items']); }
     $busy = file_exists("$dir/busy.json") ? json_decode(file_get_contents("$dir/busy.json"), true) : [];
     // 0.37.0: busy.json may also be an object {"<calendar id>": [[start,end],...]}: each requested calendar gets its own list
     if (is_array($busy) && $busy && !array_is_list($busy)) {
