@@ -25,7 +25,7 @@ final class Probe extends CMSPlugin implements SubscriberInterface
             E\StepListEvent::NAME => 'steps',
             E\AdminMenuEvent::NAME => 'menu',
             E\BuilderElementsEvent::NAME => 'elements',
-            E\LicenceStatusEvent::NAME => 'licence',
+            E\LicenceStatusEvent::NAME => ['licence', \Joomla\Event\Priority::MIN],   // after the licence library, that is installed with the core
             E\PackAdminEvent::NAME => 'adminPack',
         ] + (class_exists(E\TickEvent::class) ? [E\TickEvent::NAME => 'tick'] : []);
     }
