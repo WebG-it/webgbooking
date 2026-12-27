@@ -6830,8 +6830,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** After a write of ours that went through: in which calendar the event is and its version (etag), on the row and in the table. */
     private function keepGoogleState(object $row, string $cal, array $answer): void
     {
-        if (!$answer['ok']) {
-            return;
+        if (!$answer['ok'] || ($answer['data']['status'] ?? '') === 'cancelled') {
+            return;   // Google also accepts a write on an event somebody deleted, which stays deleted: that version is not ours
         }
         $row->gcal_calendar = $cal;
         $row->gcal_etag     = mb_substr((string) ($answer['data']['etag'] ?? ''), 0, 190) ?: null;
@@ -7455,6 +7455,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (($row->gcal_etag ?? '') === self::GCAL_GONE) {
                 $body['status'] = 'confirmed';   // deleted there, kept here: it goes back into the calendar
             }
+            if (!empty($row->_whole) || ($row->review_why ?? '') === 'shape') {
+                $body['start']['date'] = $body['end']['date'] = null;   // the hours are refused while the event is one of whole days
+            }
             $r = $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $body, $updates);
             if ($r['code'] === 404 && ($other = $this->otherCalendar($g, $token, $row, $cal)) !== null) {
                 $cal = $other;
@@ -7473,6 +7476,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function googleBehind(object $row): void
     {
         $db = Factory::getContainer()->get(DatabaseInterface::class);
+        if (($row->gcal_etag ?? '') === self::GCAL_GONE) {
+            return;   // still deleted there: forgetting it would mean never putting it back
+        }
         if ((int) ($row->id ?? 0) > 0 && !empty($row->google_event_id) && Planner::hasColumn($db, 'gcal_etag')) {
             $row->gcal_etag = self::GCAL_BEHIND;
             $upd            = (object) ['id' => (int) $row->id, 'gcal_etag' => self::GCAL_BEHIND];

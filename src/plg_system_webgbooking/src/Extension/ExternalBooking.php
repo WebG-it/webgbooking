@@ -14,8 +14,11 @@ namespace WebG\Plugin\System\Webgbooking\Extension;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
+use Joomla\Database\ParameterType;
 use WebG\Plugin\System\Webgbooking\Availability\Planner;
+use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
 use WebG\Plugin\System\Webgbooking\Service\Events;
+use WebG\Plugin\System\Webgbooking\Service\StaffScope;
 
 /**
  * A change made in Google Calendar by who works there, applied to the booking. The core never asks Google for changes by itself: a package reads them
@@ -84,12 +87,60 @@ trait ExternalBooking
                 return false;
             }
             $this->rootFrom($row);
+            $row->_whole = true;   // it may have become an event of whole days
             $this->patchGoogleEvent($row, [], 'none');
 
             return !\in_array($this->externalRow($db, $id)->gcal_etag ?? '', [self::GCAL_BEHIND, self::GCAL_GONE], true);
         } catch (\Throwable $e) {
             return false;
         }
+    }
+
+    /**
+     * The staff has looked at a booking the calendar put a doubt on, and it is fine as it is here. When the calendar shows something else (the event is
+     * gone, or has no time any more) it is written there again.
+     *
+     * @param   ?array  $scope  the scope of the permissions for "edit": without it nothing is done
+     * @param   string  $seen   the doubt that was on the screen (see reviewMark): another one that came meanwhile is not closed
+     *
+     * @return  array{status:string,google:?bool}  ok | changed | missing | forbidden; google: null = nothing to write there, false = it did not go through
+     */
+    public function adminReviewDone(int $id, ?array $scope, string $seen): array
+    {
+        if ($scope === null) {
+            return ['status' => 'forbidden', 'google' => null];
+        }
+        $db  = Factory::getContainer()->get(DatabaseInterface::class);
+        $row = $this->externalRow($db, $id);
+        if ($row === null) {
+            return ['status' => 'missing', 'google' => null];
+        }
+        if (!StaffScope::allows($scope, (int) ($row->operator_id ?? 0), (int) ($row->location_id ?? 0) > 0 ? (int) $row->location_id : null)) {
+            return ['status' => 'forbidden', 'google' => null];
+        }
+        if (!\in_array((string) $row->status, ['pending', 'confirmed'], true) || ($row->sync_state ?? '') !== 'review' || !hash_equals(self::reviewMark($row), $seen)) {
+            return ['status' => 'changed', 'google' => null];
+        }
+        $why = (string) ($row->review_why ?? '');
+        $seq = (int) ($row->seq ?? 0);
+        $n   = $db->quoteName(...);
+        $q   = $db->getQuery(true)->update($n('#__webgbooking_bookings'))->set($n('sync_state') . ' = NULL')->set($n('review_why') . ' = NULL')
+            ->where($n('id') . ' = :id')->where($n('status') . " IN ('pending', 'confirmed')")->where($n('sync_state') . " = 'review'")
+            ->where('COALESCE(' . $n('review_why') . ", '') = :why")->where('COALESCE(' . $n('seq') . ', 0) = :seq')
+            ->bind(':id', $id, ParameterType::INTEGER)->bind(':why', $why)->bind(':seq', $seq, ParameterType::INTEGER);
+        $db->setQuery($q)->execute();
+        if ($db->getAffectedRows() < 1) {
+            return ['status' => 'changed', 'google' => null];
+        }
+        ActivityLog::checked($row);
+
+        return ['status' => 'ok', 'google' => empty($row->google_event_id) || \in_array($why, ['slot', 'past', 'service'], true) ? null : $this->syncGoogleEvent($id)];
+    }
+
+    /** What the doubt on a booking is, and on which version of it: it goes with the page and comes back with the button. */
+    public static function reviewMark(object $row): string
+    {
+        return (string) ($row->review_why ?? '') . '.' . (int) ($row->seq ?? 0);
     }
 
     private function externalRow(DatabaseInterface $db, int $id): ?object

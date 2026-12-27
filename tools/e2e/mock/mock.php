@@ -326,9 +326,19 @@ if (preg_match('#^/calendar/v3/calendars/([^/]+)/events(?:/([^/]+))?$#', $path, 
         exit;
     }
     if ($method === 'PATCH' && $id !== '') {
+        // an event that was deleted keeps its number: written again as confirmed it is back, otherwise the write is accepted and it stays deleted
+        if (!isset($events[$id]) && function_exists('gcs_with') && ($tomb = gcs_with(function (&$st) use ($id, $m) { return $st['tomb'][rawurldecode($m[1]) . '|' . $id] ?? null; }))) {
+            if (($json['status'] ?? '') !== 'confirmed') { echo json_encode(['kind' => 'calendar#event', 'id' => $id, 'status' => 'cancelled', 'etag' => $tomb['etag']]); exit; }
+            $events[$id] = ['id' => $id];
+        }
         if (!isset($events[$id])) { http_response_code(404); echo '{"error":"notFound"}'; exit; }
         if (function_exists('gcs_etag_of') && ($reqh['if-match'] ?? '') !== '' && $reqh['if-match'] !== gcs_etag_of($id)) { http_response_code(412); echo '{"error":{"code":412,"message":"Precondition Failed"}}'; exit; }
-        $events[$id] = array_merge($events[$id], (array) $json);
+        $new = array_merge($events[$id], (array) $json);
+        foreach (['start', 'end'] as $k) {                         // inside, the fields are merged: null takes one away, a day and an hour together are refused
+            $new[$k] = array_filter(array_merge((array) ($events[$id][$k] ?? []), (array) ($json[$k] ?? [])), function ($v) { return $v !== null; });
+            if (isset($new[$k]['date'], $new[$k]['dateTime'])) { http_response_code(400); echo '{"error":{"code":400,"message":"Invalid start time.","errors":[{"reason":"invalid"}]}}'; exit; }
+        }
+        $events[$id] = $new;
         file_put_contents("$dir/events.json", json_encode($events));
         if (function_exists('gcs_note')) { gcs_note('patch', $id, rawurldecode($m[1]), $events); echo json_encode(gcs_decorate($id, $events[$id])); exit; }
         echo json_encode($events[$id]);

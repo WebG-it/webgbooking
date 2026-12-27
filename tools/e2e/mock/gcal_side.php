@@ -105,6 +105,7 @@ function gcs_list($cal, array $q, array $events)
         $sync = $q['syncToken'] ?? '';
         $pt   = $q['pageToken'] ?? '';
         $max  = (int) ($q['maxResults'] ?? 250);
+        if (is_file(gcs_dir() . '/page_max')) { $max = min($max, (int) file_get_contents(gcs_dir() . '/page_max')); }   // Google may give fewer than asked
         if ($max < 1 || $max > 2500) { return gcs_err(400, 'invalid', 'Invalid value for: maxResults'); }
         if ($sync !== '') {
             foreach (['timeMin', 'timeMax', 'updatedMin', 'q', 'orderBy', 'privateExtendedProperty', 'sharedExtendedProperty', 'iCalUID'] as $bad) {

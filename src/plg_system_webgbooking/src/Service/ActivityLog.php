@@ -89,6 +89,12 @@ final class ActivityLog
         self::write('NOTE', $row, 'STAFF');
     }
 
+    /** A doubt that came from the calendar was looked at and closed. */
+    public static function checked(object $row): void
+    {
+        self::write('CHECKED', $row, 'STAFF');
+    }
+
     /** $row as it was before the deletion. */
     public static function deleted(object $row): void
     {
