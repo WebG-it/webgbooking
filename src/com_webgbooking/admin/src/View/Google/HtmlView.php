@@ -19,6 +19,12 @@ class HtmlView extends BaseHtmlView
 {
     protected $status;
 
+    /** @var list<object> calendars connected with a link */
+    protected array $feeds = [];
+
+    /** @var array<int,string> */
+    protected array $operators = [];
+
     public function display($tpl = null)
     {
         \WebG\Component\Webgbooking\Administrator\Helper\Access::admin();
@@ -27,6 +33,11 @@ class HtmlView extends BaseHtmlView
             'connected' => false, 'email' => '', 'hasClientId' => false,
             'redirect' => '', 'connectUrl' => '', 'error' => Text::_('COM_WEBGBOOKING_GOOGLE_MODEL_MISSING'),
         ];
+
+        if ($model) {
+            $this->feeds     = $model->getFeeds();
+            $this->operators = $model->getOperatorNames();
+        }
 
         $app = Factory::getApplication();
         if ($app->getInput()->getInt('wgbconnected')) {

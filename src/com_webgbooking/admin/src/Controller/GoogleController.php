@@ -42,6 +42,57 @@ class GoogleController extends BaseController
         $this->setRedirect('index.php?option=com_webgbooking&view=google');
     }
 
+    /** The words for what went wrong with a calendar link. */
+    public static function feedError(string $code): string
+    {
+        $known = ['empty', 'nolink', 'gpage', 'twice', 'many', 'nothttps', 'nohost', 'blocked', 'refused', 'notical', 'toobig', 'nocurl', 'key', 'noengine', 'gone'];
+
+        return Text::_('COM_WEBGBOOKING_ICAL_ERR_' . strtoupper(\in_array($code, $known, true) ? $code : 'down'));
+    }
+
+    /** Connect a calendar with its link. The link is a key: it is never repeated in a message. */
+    public function addfeed()
+    {
+        $this->checkToken();
+        $this->requireAdmin();
+        $in = Factory::getApplication()->getInput()->post;
+        try {
+            $r = $this->getModel('Google')->connectFeed($in->get('ical_url', '', 'raw'), $in->getInt('ical_operator'), $in->getString('ical_title', ''));
+            $r['ok']
+                ? $this->setMessage(Text::sprintf('COM_WEBGBOOKING_ICAL_ADDED', htmlspecialchars($r['title'], ENT_QUOTES, 'UTF-8')))
+                : $this->setMessage(self::feedError($r['code']), 'error');
+        } catch (\Throwable $e) {
+            $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_SAVE'), 'error');
+        }
+        $this->setRedirect('index.php?option=com_webgbooking&view=google');
+    }
+
+    public function readfeed()
+    {
+        $this->checkToken();
+        $this->requireAdmin();
+        try {
+            $code = $this->getModel('Google')->readFeed($this->input->post->getInt('id'));
+            $code === '' ? $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_READ')) : $this->setMessage(self::feedError($code), 'error');
+        } catch (\Throwable $e) {
+            $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_DOWN'), 'error');
+        }
+        $this->setRedirect('index.php?option=com_webgbooking&view=google');
+    }
+
+    public function removefeed()
+    {
+        $this->checkToken();
+        $this->requireAdmin();
+        try {
+            $ok = $this->getModel('Google')->removeFeed($this->input->post->getInt('id'));
+            $this->setMessage(Text::_($ok ? 'COM_WEBGBOOKING_ICAL_REMOVED' : 'COM_WEBGBOOKING_ICAL_ERR_GONE'), $ok ? 'message' : 'warning');
+        } catch (\Throwable $e) {
+            $this->setMessage(Text::_('COM_WEBGBOOKING_ICAL_ERR_SAVE'), 'error');
+        }
+        $this->setRedirect('index.php?option=com_webgbooking&view=google');
+    }
+
     public function savecalendars()
     {
         $this->checkToken();

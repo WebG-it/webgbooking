@@ -2,6 +2,8 @@
 
 Obiettivo di Marco: alla prenotazione il **link Google Meet deve essere generato automaticamente** (non fisso). Questo richiede l'autenticazione a Google e la creazione di un evento su Google Calendar con `conferenceData` (Google restituisce il link Meet). È la **modalità A** dei requisiti (sync con calendario reale).
 
+> **Dalla 0.40.0 il modo semplice e' un link**: in Componenti, WebG Booking, Google si incolla l'indirizzo segreto iCal del calendario (Google Calendar dal computer, Impostazioni e condivisione, Integra calendario). Blocca gli orari occupati, in sola lettura. Quello che segue e' il collegamento completo, che scrive anche gli eventi e crea il Meet.
+
 ## Come funziona (architettura)
 1. **OAuth 2.0** (accesso offline): l'host (Marco / lo staff) collega il proprio account Google una volta. Salviamo il **refresh token cifrato** nel DB.
 2. **Alla prenotazione**: con il refresh token otteniamo un access token e chiamiamo **Calendar API `events.insert`** con `conferenceDataVersion=1` + un `conferenceData.createRequest` → Google crea l'evento **e** un **Google Meet**, e ci restituisce il link. Lo salviamo nella prenotazione e lo mettiamo nelle email (invito `.ics` + link Meet).

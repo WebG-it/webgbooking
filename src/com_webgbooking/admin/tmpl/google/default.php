@@ -11,6 +11,8 @@
 use Joomla\CMS\HTML\HTMLHelper;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Router\Route;
+use WebG\Component\Webgbooking\Administrator\Controller\GoogleController;
+use WebG\Component\Webgbooking\Administrator\Helper\LabelHelper;
 
 $s = $this->status;
 $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
@@ -21,7 +23,93 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
         <div class="alert alert-danger"><strong><?php echo Text::_('COM_WEBGBOOKING_ERROR'); ?></strong> <?php echo $e($s->error); ?></div>
     <?php endif; ?>
 
-    <div class="card">
+    <?php ob_start(); // the simple way: a link. It comes first, unless a Google account is already connected ?>
+    <div class="card mb-4" id="wgb-ical">
+        <div class="card-body">
+            <h2 class="card-title h4"><?php echo Text::_('COM_WEBGBOOKING_ICAL_HEADING'); ?></h2>
+            <p class="text-muted"><?php echo Text::_('COM_WEBGBOOKING_ICAL_WHAT'); ?></p>
+
+            <?php if ($this->feeds) : ?>
+                <ul class="list-group mb-4">
+                <?php foreach ($this->feeds as $f) : ?>
+                    <li class="list-group-item d-flex flex-wrap gap-2 align-items-start justify-content-between">
+                        <div style="min-width:0;flex:1 1 20rem">
+                            <strong style="overflow-wrap:anywhere"><?php echo $e($f->title); ?></strong>
+                            <span class="small text-muted"><?php echo $e($f->host); ?></span>
+                            <?php if (\count($this->operators) > 1 || $f->operator) : ?>
+                                <span class="badge bg-secondary"><?php echo $f->operator === 0 ? Text::_('COM_WEBGBOOKING_ICAL_FOR_ALL') : $e($f->who !== '' ? $f->who : Text::_('COM_WEBGBOOKING_ICAL_FOR_GONE')); ?></span>
+                            <?php endif; ?>
+                            <?php $when = HTMLHelper::_('date', '@' . $f->read, Text::_('DATE_FORMAT_LC5')); ?>
+                            <?php if ($f->error !== '') : ?>
+                                <div class="small text-danger mt-1"><span class="icon-warning" aria-hidden="true"></span> <?php echo GoogleController::feedError($f->error); ?></div>
+                                <div class="small mt-1"><?php echo Text::sprintf($f->stopped ? 'COM_WEBGBOOKING_ICAL_STOPPED' : 'COM_WEBGBOOKING_ICAL_LASTGOOD', $when); ?></div>
+                            <?php else : ?>
+                                <div class="small text-success mt-1"><span class="icon-check" aria-hidden="true"></span> <?php echo Text::sprintf('COM_WEBGBOOKING_ICAL_STATE', $when, $f->next); ?></div>
+                            <?php endif; ?>
+                            <?php if ($f->skipped > 0) : ?>
+                                <div class="small text-warning-emphasis mt-1"><?php echo Text::sprintf('COM_WEBGBOOKING_ICAL_SKIPPED', $f->skipped); ?></div>
+                            <?php endif; ?>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <form action="<?php echo Route::_('index.php?option=com_webgbooking&task=google.readfeed'); ?>" method="post">
+                                <input type="hidden" name="id" value="<?php echo $f->id; ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary" aria-label="<?php echo $e(Text::_('COM_WEBGBOOKING_ICAL_BTN_READ') . ': ' . $f->title); ?>"><?php echo Text::_('COM_WEBGBOOKING_ICAL_BTN_READ'); ?></button>
+                                <?php echo HTMLHelper::_('form.token'); ?>
+                            </form>
+                            <form action="<?php echo Route::_('index.php?option=com_webgbooking&task=google.removefeed'); ?>" method="post">
+                                <input type="hidden" name="id" value="<?php echo $f->id; ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="<?php echo $e(Text::_('COM_WEBGBOOKING_ICAL_BTN_REMOVE') . ': ' . $f->title); ?>"><?php echo Text::_('COM_WEBGBOOKING_ICAL_BTN_REMOVE'); ?></button>
+                                <?php echo HTMLHelper::_('form.token'); ?>
+                            </form>
+                        </div>
+                    </li>
+                <?php endforeach; ?>
+                </ul>
+            <?php endif; ?>
+
+            <form action="<?php echo Route::_('index.php?option=com_webgbooking&task=google.addfeed'); ?>" method="post" autocomplete="off">
+                <?php if ($this->feeds) : ?><h3 class="h5"><?php echo Text::_('COM_WEBGBOOKING_ICAL_ANOTHER'); ?></h3><?php endif; ?>
+                <div class="mb-3">
+                    <label class="form-label" for="wgb_ical_url"><?php echo Text::_('COM_WEBGBOOKING_ICAL_URL'); ?></label>
+                    <input type="text" inputmode="url" id="wgb_ical_url" name="ical_url" class="form-control" required maxlength="2000" spellcheck="false" autocomplete="off"
+                           placeholder="https://calendar.google.com/calendar/ical/.../basic.ics" aria-describedby="wgb_ical_url_hint">
+                    <small class="form-text text-muted" id="wgb_ical_url_hint"><?php echo Text::_('COM_WEBGBOOKING_ICAL_URL_HINT'); ?></small>
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="wgb_ical_title"><?php echo Text::_('COM_WEBGBOOKING_ICAL_TITLE'); ?></label>
+                        <input type="text" id="wgb_ical_title" name="ical_title" class="form-control" maxlength="190" placeholder="<?php echo $e(Text::_('COM_WEBGBOOKING_ICAL_TITLE_PH')); ?>">
+                    </div>
+                    <?php if (\count($this->operators) > 1) : ?>
+                    <div class="col-md-6">
+                        <label class="form-label" for="wgb_ical_operator"><?php echo Text::_('COM_WEBGBOOKING_ICAL_FOR'); ?></label>
+                        <select id="wgb_ical_operator" name="ical_operator" class="form-select">
+                            <option value="0"><?php echo Text::_('COM_WEBGBOOKING_ICAL_FOR_ALL'); ?></option>
+                            <?php foreach ($this->operators as $id => $name) : ?>
+                                <option value="<?php echo (int) $id; ?>"><?php echo $e($name); ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <small class="form-text text-muted"><?php echo LabelHelper::text('COM_WEBGBOOKING_ICAL_FOR_HINT'); ?></small>
+                    </div>
+                    <?php endif; ?>
+                </div>
+                <button type="submit" class="btn btn-primary"><?php echo Text::_('COM_WEBGBOOKING_ICAL_BTN_ADD'); ?></button>
+                <?php echo HTMLHelper::_('form.token'); ?>
+            </form>
+
+            <details class="mt-4 border rounded p-3"<?php echo $this->feeds ? '' : ' open'; ?>>
+                <summary class="fw-semibold"><?php echo Text::_('COM_WEBGBOOKING_ICAL_HOW'); ?></summary>
+                <ol class="mt-3 mb-3">
+                    <?php for ($i = 1; $i <= 4; $i++) : ?><li><?php echo Text::_('COM_WEBGBOOKING_ICAL_HOW_' . $i); ?></li><?php endfor; ?>
+                </ol>
+                <p class="small mb-2"><?php echo Text::_('COM_WEBGBOOKING_ICAL_HOW_OTHER'); ?></p>
+                <p class="small mb-0"><?php echo Text::_('COM_WEBGBOOKING_ICAL_HOW_SECRET'); ?></p>
+            </details>
+        </div>
+    </div>
+    <?php $linkCard = ob_get_clean(); echo $s->connected ? '' : $linkCard; ?>
+
+    <div class="card mb-4">
         <div class="card-body">
             <h2 class="card-title h4"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_HEADING'); ?></h2>
             <p class="text-muted"><?php echo Text::_('COM_WEBGBOOKING_GOOGLE_WHAT'); ?></p>
@@ -137,4 +225,5 @@ $e = static fn($v) => htmlspecialchars((string) $v, ENT_QUOTES, 'UTF-8');
             <code style="word-break:break-all"><?php echo $e($s->redirect); ?></code>
         </div>
     </div>
+    <?php echo $s->connected ? $linkCard : ''; ?>
 </div>
