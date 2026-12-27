@@ -141,6 +141,21 @@ final class Planner
         }
     }
 
+    /** The resources of a booking that moved: the new ones are linked first, then the ones it left are taken off (never a moment without). @param list<int> $resourceIds */
+    public static function relinkResources(DatabaseInterface $db, int $bookingId, array $resourceIds): void
+    {
+        if ($bookingId <= 0 || !self::hasTable($db, '#__webgbooking_booking_resource')) {
+            return;
+        }
+        self::linkResources($db, $bookingId, $resourceIds);
+        $ids = array_filter(array_map('intval', $resourceIds), static fn($i) => $i > 0);
+        try {
+            $db->setQuery('DELETE FROM ' . $db->quoteName('#__webgbooking_booking_resource') . ' WHERE ' . $db->quoteName('booking_id') . ' = ' . $bookingId
+                . ($ids ? ' AND ' . $db->quoteName('resource_id') . ' NOT IN (' . implode(',', $ids) . ')' : ''))->execute();
+        } catch (\Throwable $e) {
+        }
+    }
+
     /** Does the bookings table have this column (so the planner can write it)? */
     public static function hasColumn(DatabaseInterface $db, string $column): bool
     {
@@ -477,7 +492,7 @@ final class Planner
     // Working windows of an operator or a resource (schedules and exceptions), and the resources a service asks for
     // ------------------------------------------------------------------------------------------------
 
-    /** All schedules and the places, read once per request (the tables are small). @var array{s:array,l:array}|null */
+    /** All schedules, the places and the resources, read once per request (the tables are small). @var array{s:array,l:array,r:array}|null */
     private static ?array $hours = null;
 
     /** The exceptions that touch a calendar month, one read per month asked for (never the whole table). @var array<string,list<object>> by 'Y-m' */
@@ -486,7 +501,7 @@ final class Planner
     private static function loadHours(DatabaseInterface $db): array
     {
         if (self::$hours === null) {
-            self::$hours = ['s' => [], 'l' => []];
+            self::$hours = ['s' => [], 'l' => [], 'r' => []];
             try {
                 foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_schedules') . ' ORDER BY ' . $db->quoteName('id'))->loadObjectList() ?: [] as $r) {
                     self::$hours['s'][(int) $r->operator_id][] = $r;
@@ -502,9 +517,27 @@ final class Planner
                 }
             } catch (\Throwable $e) {
             }
+            try {
+                foreach ($db->setQuery('SELECT * FROM ' . $db->quoteName('#__webgbooking_resources'))->loadObjectList() ?: [] as $r) {
+                    self::$hours['r'][(int) $r->id] = ['hours' => Windows::parseLocationHours($r->hours ?? null), 'state' => (int) $r->state, 'obj' => $r];
+                }
+            } catch (\Throwable $e) {
+            }
+            foreach (self::$hours['s'] as $rows) {
+                array_walk($rows, self::roomPlace(...));
+            }
         }
 
         return self::$hours;
+    }
+
+    /** A row with a room is where the room is: the place written on the row counts only for a room that has none. */
+    private static function roomPlace(object $row): void
+    {
+        $loc = (int) (self::$hours['r'][(int) ($row->resource_id ?? 0)]['obj']->location_id ?? 0);
+        if ($loc > 0) {
+            $row->location_id = $loc;
+        }
     }
 
     /**
@@ -531,6 +564,12 @@ final class Planner
                     ->where($db->quoteName('date_from') . ' <= :to')->where($db->quoteName('date_to') . ' >= :from')->order($db->quoteName('id'))
                     ->bind(':to', $to)->bind(':from', $from);
                 self::$exMonth[$key] = $db->setQuery($q)->loadObjectList() ?: [];
+                self::loadHours($db);
+                foreach (self::$exMonth[$key] as $x) {
+                    if ($x->scope === 'operator') {
+                        self::roomPlace($x);
+                    }
+                }
             } catch (\Throwable $e) {
             }
         }
@@ -554,7 +593,7 @@ final class Planner
     /**
      * The working windows of one day as [startMin, endMin] pairs of wall-clock minutes (plan 2.2); the arithmetic is {@see Windows::forDay()},
      * this reads what it needs. The base is the opening hours of his place, when it has them, or the hours of the site (the service's own
-     * hours and days) for an operator who has none of his own (use_site_hours = 1; the first operator too until he has hours of his own), for a resource and when nothing is configured: on a working day that is one window, otherwise
+     * hours and days) for an operator who has none of his own (use_site_hours = 1; the first operator too until he has hours of his own) and when nothing is configured: on a working day that is one window, otherwise
      * none. An operator with his own hours has exactly the rows of his schedule that are valid on that date and weekday (several rows = shifts and
      * pauses), each cut to the opening hours of its place when that place has hours of its own (`locations.hours`; a place with NULL hours limits
      * nobody, so an operator with his own hours can still work on a day the site is closed, as in 0.37.0). The exceptions then win, in the order
@@ -568,9 +607,26 @@ final class Planner
      * @param   bool                 $serviceDays   $siteDays are the service's own
      * @param   bool                 $placeHours    $siteStart and $siteEnd are of the place of a meeting in person: the shifts stay inside them too
      * @param   bool                 $placeDays     $siteDays are of the place of a meeting in person
+     * @param   int                  $onlyLocation  only what falls at this place, for the visitor who chose it (0 = every place)
      * @return  list<array{0:int,1:int}>
      */
-    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false, bool $placeHours = false, bool $placeDays = false): array
+    public static function windows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false, bool $placeHours = false, bool $placeDays = false, int $onlyLocation = 0): array
+    {
+        return Windows::forDay(self::dayRows($db, $operatorId, $resourceId, $locationId, $date, $siteStart, $siteEnd, $siteDays, $serviceHours, $serviceDays, $placeHours, $placeDays, $onlyLocation), $siteTz);
+    }
+
+    /**
+     * The windows of an operator with where each one is (see {@see Windows::spots()}); same arguments as {@see windows()}.
+     *
+     * @return  list<array{0:int,1:int,2:int,3:int}>
+     */
+    public static function spots(DatabaseInterface $db, int $operatorId, string $date, int $siteStart, int $siteEnd, array $siteDays, ?\DateTimeZone $siteTz = null, bool $serviceHours = false, bool $serviceDays = false, bool $placeHours = false, bool $placeDays = false, int $onlyLocation = 0): array
+    {
+        return Windows::spots(self::dayRows($db, $operatorId, 0, self::defaultLocationId($db), $date, $siteStart, $siteEnd, $siteDays, $serviceHours, $serviceDays, $placeHours, $placeDays, $onlyLocation), $siteTz);
+    }
+
+    /** What {@see Windows} works on for one day of one operator or resource. */
+    private static function dayRows(DatabaseInterface $db, int $operatorId, int $resourceId, int $locationId, string $date, int $siteStart, int $siteEnd, array $siteDays, bool $serviceHours, bool $serviceDays, bool $placeHours, bool $placeDays, int $onlyLocation): array
     {
         $h   = self::loadHours($db);
         $own = false;
@@ -582,7 +638,7 @@ final class Planner
             $locationId = self::operatorPlace($db, $op);
         }
 
-        return Windows::forDay([
+        return [
             'day'               => $date,
             'operatorId'        => $operatorId,
             'resourceId'        => $resourceId,
@@ -599,7 +655,118 @@ final class Planner
             'shifts'            => $own ? ($h['s'][$operatorId] ?? []) : [],
             'locations'         => $h['l'],
             'exceptions'        => self::exceptionsFor($db, $date),
-        ], $siteTz);
+            'onlyLocation'      => $resourceId > 0 ? 0 : $onlyLocation,
+            'resourceHours'     => $h['r'][$resourceId]['hours'] ?? null,
+        ];
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // The room written on a shift, and the places (0.41.0)
+    // ------------------------------------------------------------------------------------------------
+
+    /** How many places take bookings. */
+    public static function placesOpen(DatabaseInterface $db): int
+    {
+        return \count(array_filter(self::loadHours($db)['l'], static fn($l) => empty($l['off'])));
+    }
+
+    /**
+     * The rooms these operators have on their shifts and on their extra openings between two dates, by id. A room that is not there any more is left out.
+     *
+     * @param   int[]  $operatorIds
+     * @return  array<int,object>
+     */
+    public static function rooms(DatabaseInterface $db, array $operatorIds, string $from, string $to): array
+    {
+        if (!self::structureOn()) {
+            return [];
+        }
+        $h   = self::loadHours($db);
+        $ids = [];
+        foreach ($operatorIds as $op) {
+            foreach ($h['s'][(int) $op] ?? [] as $r) {
+                if (($r->valid_from === null || $r->valid_from <= $to) && ($r->valid_to === null || $r->valid_to >= $from)) {
+                    $ids[(int) ($r->resource_id ?? 0)] = true;
+                }
+            }
+        }
+        if ($h['r']) {
+            $m = substr($from, 0, 7);
+            for ($n = 0; $n < 24 && $m <= substr($to, 0, 7); $n++) {
+                foreach (self::exceptionsFor($db, $m . '-01') as $x) {
+                    if ($x->scope === 'operator' && $x->kind === 'open' && $x->date_from <= $to && $x->date_to >= $from && \in_array((int) $x->scope_id, array_map('intval', $operatorIds), true)) {
+                        $ids[(int) ($x->resource_id ?? 0)] = true;
+                    }
+                }
+                $m = (new \DateTimeImmutable($m . '-01', new \DateTimeZone('UTC')))->modify('+1 month')->format('Y-m');
+            }
+        }
+        $out = [];
+        foreach (array_keys($ids) as $id) {
+            if (isset($h['r'][$id])) {
+                $out[$id] = $h['r'][$id]['obj'];
+            }
+        }
+
+        return $out;
+    }
+
+    /** Is this resource the room of a shift or of an extra opening, of anybody, at any time? */
+    public static function isShiftRoom(DatabaseInterface $db, int $resourceId): bool
+    {
+        foreach (self::loadHours($db)['s'] as $rows) {
+            foreach ($rows as $r) {
+                if ((int) ($r->resource_id ?? 0) === $resourceId) {
+                    return true;
+                }
+            }
+        }
+        try {
+            return (int) $db->setQuery('SELECT COUNT(*) FROM ' . $db->quoteName('#__webgbooking_exceptions') . ' WHERE ' . $db->quoteName('kind') . ' = ' . $db->quote('open') . ' AND ' . $db->quoteName('resource_id') . ' = ' . $resourceId)->loadResult() > 0;
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    /**
+     * What a visit asks for where it takes place ({@see Windows::spotAt()}): the room of the shift comes first, and is one of the resources the
+     * service asks for when it can be; with several places the others must be of that place. null = it cannot be held there (no single room
+     * for all of it, or a room that is off).
+     *
+     * @param   list<array{qty:int,resources:list<object>}>  $reqs  the requirements of the service
+     * @param   array{loc:int,res:int}|null                  $spot
+     * @return  list<array{qty:int,resources:list<object>,room?:bool}>|null
+     */
+    public static function requirementsAt(DatabaseInterface $db, array $reqs, ?array $spot): ?array
+    {
+        if ($spot === null) {
+            return null;
+        }
+        $h    = self::loadHours($db);
+        $room = $h['r'][$spot['res']] ?? null;
+        if ($room !== null && $room['state'] !== 1) {
+            return null;
+        }
+        if (self::placesOpen($db) > 1) {
+            foreach ($reqs as $i => $r) {
+                $reqs[$i]['resources'] = array_values(array_filter($r['resources'], static fn($x) => \in_array((int) ($x->location_id ?? 0), [0, $spot['loc']], true)));
+            }
+        }
+        if ($room === null) {
+            return $reqs;
+        }
+        foreach ($reqs as $i => $r) {
+            if (\in_array($spot['res'], array_map(static fn($x) => (int) $x->id, $r['resources']), true)) {
+                if ($r['qty'] > 1) {
+                    $reqs[$i]['qty']--;
+                } else {
+                    unset($reqs[$i]);
+                }
+                break;
+            }
+        }
+
+        return array_merge([['qty' => 1, 'resources' => [$room['obj']], 'room' => true]], array_values($reqs));
     }
 
     /** The place an operator belongs to: his own if it is still there, else the default one. */
@@ -689,14 +856,21 @@ final class Planner
         return array_keys($taken);
     }
 
-    /** The place of a booking: the place of its resource, else of the schedule row that covers the time, else the default place. */
+    /** The place of a booking: the place of its resource, else of the extra opening or of the schedule row that covers the time, else the one of the operator. */
     public static function locationFor(DatabaseInterface $db, int $operatorId, ?object $resource, string $date, int $timeMin): int
     {
         if ($resource !== null && (int) ($resource->location_id ?? 0) > 0) {
             return (int) $resource->location_id;
         }
-        $w = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
-        foreach (self::loadHours($db)['s'][$operatorId] ?? [] as $r) {
+        $w    = (int) (new \DateTime($date . ' 00:00:00'))->format('w');
+        $rows = self::loadHours($db)['s'][$operatorId] ?? [];
+        foreach (array_reverse(self::exceptionsFor($db, $date)) as $x) {
+            if ($operatorId > 0 && $x->scope === 'operator' && $x->kind === 'open' && (int) $x->scope_id === $operatorId && (int) ($x->location_id ?? 0) > 0 && $x->start_min !== null && $x->end_min !== null
+                && $x->date_from <= $date && $x->date_to >= $date && $timeMin >= (int) $x->start_min && $timeMin < (int) $x->end_min) {
+                return (int) $x->location_id;
+            }
+        }
+        foreach ($rows as $r) {
             if ((int) $r->weekday === $w && (int) ($r->location_id ?? 0) > 0 && $timeMin >= (int) $r->start_min && $timeMin < (int) $r->end_min
                 && ($r->valid_from === null || $r->valid_from <= $date) && ($r->valid_to === null || $r->valid_to >= $date)) {
                 return (int) $r->location_id;

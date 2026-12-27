@@ -289,7 +289,7 @@ def weekday_offset(wd, start=20):
 def clean_structure():
     for t in ('schedules', 'exceptions', 'service_resource', 'resources', 'service_operator'):
         sql('DELETE FROM joom_webgbooking_' + t)
-    sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0')
+    sql('DELETE FROM joom_webgbooking_operators WHERE is_default=0; UPDATE joom_webgbooking_operators SET location_id=NULL')
     sql('DELETE FROM joom_webgbooking_bookings')
     sql('DELETE FROM joom_webgbooking_kv')
 
@@ -345,6 +345,8 @@ enable(svc, DEF, 0)
 enable(svc, opB, 1)
 sql("INSERT INTO joom_webgbooking_locations (title,slug,state,ordering,is_default) VALUES ('Sede B','sede-b',1,1,0)")
 LOCB = int(sql("SELECT id FROM joom_webgbooking_locations WHERE slug='sede-b'"))
+# 0.41.0: with several places a room is only for who works where the room is
+sql("UPDATE joom_webgbooking_operators SET location_id=%d" % LOCB)
 sql("INSERT INTO joom_webgbooking_resources (location_id,title,slug,type,capacity,state,ordering) VALUES (%d,'Stanza 1','stanza-1','room',1,1,0)" % LOCB)
 RES1 = int(sql("SELECT id FROM joom_webgbooking_resources WHERE slug='stanza-1'"))
 sql("INSERT INTO joom_webgbooking_service_resource (service_id,resource_type,qty) VALUES (%d,'room',1)" % svc)

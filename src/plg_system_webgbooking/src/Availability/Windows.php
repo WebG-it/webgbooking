@@ -16,8 +16,9 @@ namespace WebG\Plugin\System\Webgbooking\Availability;
  *
  * Composition, in this order:
  *   1. the base. An operator with his own hours (`own`) has the rows of his schedule that are valid on that date and weekday (several rows
- *      on one day = shifts and pauses), each cut to the opening hours of ITS place when that place has hours of its own. Everybody else
- *      (one who follows his place, a resource, a plain site) has the opening hours of his place when it has hours of its own (0.38.0), cut to the
+ *      on one day = shifts and pauses), each cut to the opening hours of ITS place when that place has hours of its own. A resource has the hours
+ *      written on it, or the whole day (0.41.0): it is only ever booked together with somebody, whose hours already say when. Everybody else
+ *      (one who follows his place, a plain site) has the opening hours of his place when it has hours of its own (0.38.0), cut to the
  *      hours and the weekdays of the service when the service has its own; else the one window of the site on a working weekday.
  *   2. the exceptions that cover the date, in the order site, place, operator, resource (and by id inside a scope): `closed` removes a
  *      stretch (the whole day when it has no minutes), `open` adds one (an extra shift). A later one wins over an earlier one, so the most
@@ -42,16 +43,29 @@ final class Windows
     /**
      * @param   array{
      *     day:string, operatorId?:int, resourceId?:int, locationId?:int, defaultLocationId?:int,
-     *     siteStart:int, siteEnd:int, siteDays:int[], serviceHours?:bool, serviceDays?:bool, placeHours?:bool, placeDays?:bool, own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable
+     *     siteStart:int, siteEnd:int, siteDays:int[], serviceHours?:bool, serviceDays?:bool, placeHours?:bool, placeDays?:bool, own?:bool, shifts?:iterable, locations?:array, exceptions?:iterable,
+     *     onlyLocation?:int, resourceHours?:?array
      * }  $c  day = Y-m-d of the site; operatorId/resourceId = who (0 = none); locationId = the place of a candidate who does not name one in
      *        its rows (0 = the default place); siteStart/siteEnd/siteDays = the window of the site (the service); serviceHours/serviceDays = the hours/the
      *        weekdays are the service's own, so they limit the hours of a place too; own = the operator has
      *        his own hours; shifts = his schedule rows; locations = [id => ['hours' => ?array (see parseLocationHours), 'tz' => ?string, 'off'? => bool (nobody can be booked there)]];
-     *        exceptions = every exception row (the ones that do not cover the day are skipped here).
+     *        exceptions = every exception row (the ones that do not cover the day are skipped here); onlyLocation = only what falls at this place
+     *        (0 = every place); resourceHours = the week of a resource with hours of its own (null = the whole day).
      * @param   \DateTimeZone|null  $siteTz  the zone of the site; null = no conversion between zones
      * @return  list<array{0:int,1:int}>  [startMin, endMin] in wall-clock minutes of the day of the site, sorted and merged
      */
     public static function forDay(array $c, ?\DateTimeZone $siteTz = null): array
+    {
+        return self::merge(self::spots($c, $siteTz));
+    }
+
+    /**
+     * The same windows before they are merged, each with where it is: the place and the resource (the room of the shift, 0 = none). They come in the
+     * order they were composed, so of two that overlap the later one is the more specific.
+     *
+     * @return  list<array{0:int,1:int,2:int,3:int}>  [startMin, endMin, locationId, resourceId]
+     */
+    public static function spots(array $c, ?\DateTimeZone $siteTz = null): array
     {
         $day = (string) $c['day'];
         $locs = (array) ($c['locations'] ?? []);
@@ -73,28 +87,55 @@ final class Windows
 
         $out = [];
         foreach ($dates as $d) {
-            foreach (self::pieces($c, $d) as [$a, $b, $loc, $siteClock]) {
+            foreach (self::pieces($c, $d) as [$a, $b, $loc, $siteClock, $room]) {
                 if (!empty($locs[$loc]['off'])) {
                     continue; // a place that is not active takes no booking, whoever works there and whatever opens it
+                }
+                if ((int) ($c['onlyLocation'] ?? 0) > 0 && $loc !== (int) $c['onlyLocation']) {
+                    continue; // the visitor chose another place
                 }
                 // a stretch written in the clock of the site (the window of the site, a site-wide `open`) is never converted, whatever zone
                 // its place carries: `locations.timezone` of the default place is only the zone the site had when 0.37.0 migrated it
                 if ($siteClock) {
                     if ($d === $day) {
-                        $out[] = [$a, $b];
+                        $out[] = [$a, $b, $loc, $room];
                     }
                 } elseif (isset($zone[$loc])) {
                     $conv = self::toSiteDay($d, $zone[$loc], $a, $b, $day, $siteTz);
                     if ($conv !== null) {
-                        $out[] = $conv;
+                        $out[] = [$conv[0], $conv[1], $loc, $room];
                     }
                 } elseif ($d === $day) {
-                    $out[] = [$a, $b];
+                    $out[] = [$a, $b, $loc, $room];
                 }
             }
         }
 
-        return self::merge($out);
+        return $out;
+    }
+
+    /**
+     * Where a visit that starts at this minute and lasts so long takes place, out of the stretches of {@see spots()}: it must fit in ONE place and
+     * ONE room (stretches of the same place and room that touch are one). null = nowhere: it would begin in a room and end in another.
+     *
+     * @param   list<array{0:int,1:int,2:int,3:int}>  $spots
+     * @return  array{loc:int,res:int}|null
+     */
+    public static function spotAt(array $spots, int $start, int $minutes): ?array
+    {
+        $by = [];
+        foreach ($spots as [$a, $b, $loc, $room]) {
+            $by[$loc . '|' . $room][] = [$a, $b];
+        }
+        foreach (array_reverse($spots) as [, , $loc, $room]) {
+            foreach (self::merge($by[$loc . '|' . $room]) as [$a, $b]) {
+                if ($start >= $a && $start + $minutes <= $b) {
+                    return ['loc' => $loc, 'res' => $room];
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -151,11 +192,11 @@ final class Windows
     }
 
     /**
-     * The stretches of one date before any zone conversion: [startMin, endMin, locationId, siteClock]. siteClock = true when the stretch is
+     * The stretches of one date before any zone conversion: [startMin, endMin, locationId, siteClock, resourceId]. siteClock = true when the stretch is
      * written in the clock of the site (the window of the site from the Options, an `open` of scope site), false when it is in the clock of its
      * place (a shift of an operator with hours of his own, an `open` of a place or of an operator): only the latter are converted.
      *
-     * @return  list<array{0:int,1:int,2:int,3:bool}>
+     * @return  list<array{0:int,1:int,2:int,3:bool,4:int}>
      */
     private static function pieces(array $c, string $date): array
     {
@@ -187,8 +228,13 @@ final class Windows
                 $from = empty($c['placeHours']) ? (int) $r['start_min'] : max((int) $r['start_min'], $siteS);
                 $to   = empty($c['placeHours']) ? (int) $r['end_min'] : min((int) $r['end_min'], $siteE);
                 foreach ($to > $from ? self::cut($locs[$loc]['hours'] ?? null, $w, $from, $to) : [] as [$a, $b]) {
-                    $win[] = [$a, $b, $loc, false];
+                    $win[] = [$a, $b, $loc, false, max(0, (int) ($r['resource_id'] ?? 0))];
                 }
+            }
+        } elseif ($resId > 0) {
+            // the closures of the site and of the place are already in the hours of whoever is booked with it: here only what is its own
+            foreach (\is_array($c['resourceHours'] ?? null) ? ($c['resourceHours'][$w] ?? []) : [[0, 1440]] as [$a, $b]) {
+                $win[] = [$a, $b, $baseLoc, false, 0];
             }
         } elseif (\is_array($locs[$baseLoc]['hours'] ?? null)) {
             // the place has opening hours of its own: whoever has none of his own follows them (several stretches a day = a pause for everybody)
@@ -196,12 +242,12 @@ final class Windows
             $hi = empty($c['serviceHours']) ? 1440 : $siteE;
             if (empty($c['serviceDays']) || \in_array($w, array_map('intval', (array) $c['siteDays']), true)) {
                 foreach (self::cut($locs[$baseLoc]['hours'], $w, $lo, $hi) as [$a, $b]) {
-                    $win[] = [$a, $b, $baseLoc, false];
+                    $win[] = [$a, $b, $baseLoc, false, 0];
                 }
             }
         } elseif (\in_array($w, array_map('intval', (array) $c['siteDays']), true)) {
             // the window of the site is in the clock of the site: same slots as 0.37.0 whatever zone the default place was migrated with
-            $win[] = [$siteS, $siteE, $baseLoc, true];
+            $win[] = [$siteS, $siteE, $baseLoc, true, 0];
         }
 
         $ex = [];
@@ -215,6 +261,9 @@ final class Windows
         usort($ex, static fn($p, $q) => [self::SCOPE_RANK[$p['scope']], $p['id']] <=> [self::SCOPE_RANK[$q['scope']], $q['id']]);
 
         foreach ($ex as $x) {
+            if ($resId > 0 && $x['scope'] !== 'resource') {
+                continue;
+            }
             switch ($x['scope']) {
                 case 'operator':
                     if ($opId <= 0 || $resId > 0 || $x['scope_id'] !== $opId) {
@@ -234,22 +283,22 @@ final class Windows
             }
             if ($x['kind'] === 'open') {
                 $loc = $x['scope'] === 'location' ? $x['scope_id'] : ($x['location_id'] > 0 ? $x['location_id'] : $baseLoc);
-                $win[] = [$x['start'], $x['end'], $loc, $x['scope'] === 'site' && $x['location_id'] <= 0];
+                $win[] = [$x['start'], $x['end'], $loc, $x['scope'] === 'site' && $x['location_id'] <= 0, $x['scope'] === 'operator' ? $x['resource_id'] : 0];
                 continue;
             }
             // closed: the whole day or a stretch, of every place, or only of the place the rule names
             $only = $x['scope'] === 'location' ? $x['scope_id'] : $x['location_id'];
             $cut  = [];
-            foreach ($win as [$a, $b, $loc, $sc]) {
+            foreach ($win as [$a, $b, $loc, $sc, $room]) {
                 if (($only > 0 && $loc !== $only) || $x['end'] <= $a || $x['start'] >= $b) {
-                    $cut[] = [$a, $b, $loc, $sc];
+                    $cut[] = [$a, $b, $loc, $sc, $room];
                     continue;
                 }
                 if ($x['start'] > $a) {
-                    $cut[] = [$a, $x['start'], $loc, $sc];
+                    $cut[] = [$a, $x['start'], $loc, $sc, $room];
                 }
                 if ($x['end'] < $b) {
-                    $cut[] = [$x['end'], $b, $loc, $sc];
+                    $cut[] = [$x['end'], $b, $loc, $sc, $room];
                 }
             }
             $win = $cut;
@@ -281,7 +330,7 @@ final class Windows
     /**
      * An exception row that covers the date and makes sense, in a fixed shape; null = skipped. See the class comment for what is skipped.
      *
-     * @return  array{scope:string,scope_id:int,kind:string,start:int,end:int,location_id:int,id:int}|null
+     * @return  array{scope:string,scope_id:int,kind:string,start:int,end:int,location_id:int,resource_id:int,id:int}|null
      */
     private static function normaliseException(array $x, string $date, int $siteS, int $siteE): ?array
     {
@@ -325,7 +374,7 @@ final class Windows
         }
 
         return ['scope' => $scope, 'scope_id' => (int) ($x['scope_id'] ?? 0), 'kind' => $kind, 'start' => $s, 'end' => $e,
-                'location_id' => max(0, (int) ($x['location_id'] ?? 0)), 'id' => (int) ($x['id'] ?? 0)];
+                'location_id' => max(0, (int) ($x['location_id'] ?? 0)), 'resource_id' => max(0, (int) ($x['resource_id'] ?? 0)), 'id' => (int) ($x['id'] ?? 0)];
     }
 
     /**

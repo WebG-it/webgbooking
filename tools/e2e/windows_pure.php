@@ -93,9 +93,10 @@ $w = win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('operator', 
 ok('E8 an extra shift of the operator is added to his hours', $w === [[540, 780], [900, 1020]], $w);
 ok('E9 holidays of the operator', win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('operator', 5, '2026-05-30', '2026-06-07', null, null)]]) === []);
 ok('E10 holidays of ANOTHER operator do not touch him', win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('operator', 6, '2026-05-30', '2026-06-07', null, null)]]) === [[540, 780]]);
-ok('E11 the closing of a resource does not touch an operator, nor the other way', win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('resource', 5, '2026-06-01', '2026-06-01', null, null)]]) === [[540, 780]] && win(['resourceId' => 7, 'exceptions' => [ex('operator', 7, '2026-06-01', '2026-06-01', null, null)]]) === [[540, 1080]]);
+// 0.41.0: by itself a resource is there the whole day, the hours are those of who is booked with it
+ok('E11 the closing of a resource does not touch an operator, nor the other way', win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('resource', 5, '2026-06-01', '2026-06-01', null, null)]]) === [[540, 780]] && win(['resourceId' => 7, 'exceptions' => [ex('operator', 7, '2026-06-01', '2026-06-01', null, null)]]) === [[0, 1440]]);
 ok('E12 a resource closed for its day', win(['resourceId' => 7, 'exceptions' => [ex('resource', 7, '2026-06-01', '2026-06-01', null, null)]]) === []);
-ok('E13 a resource is never an operator: an operator exception with the same id does not reach it', win(['resourceId' => 7, 'operatorId' => 7, 'exceptions' => [ex('operator', 7, '2026-06-01', '2026-06-01', null, null)]]) === [[540, 1080]]);
+ok('E13 a resource is never an operator: an operator exception with the same id does not reach it', win(['resourceId' => 7, 'operatorId' => 7, 'exceptions' => [ex('operator', 7, '2026-06-01', '2026-06-01', null, null)]]) === [[0, 1440]]);
 // the place
 $w = win(['locationId' => 2, 'locations' => $locs, 'exceptions' => [ex('location', 2, '2026-06-01', '2026-06-01', null, null)]]);
 ok('E14 a place closed for the day: who follows the site there is closed', $w === [], $w);
@@ -115,7 +116,7 @@ ok('E21 the order is site, place, operator, resource, whatever the order in the 
 $w = win($own + ['shifts' => [sh(1, 540, 780)], 'exceptions' => [ex('resource', 5, '2026-06-01', '2026-06-01', null, null, 'closed', 0, 1), ex('operator', 5, '2026-06-01', '2026-06-01', 900, 960, 'open', 0, 2)]]);
 ok('E22 a resource closed does not take away an operator\'s hours', $w === [[540, 780], [900, 960]], $w);
 $w = win(['resourceId' => 7, 'exceptions' => [ex('site', 0, '2026-06-01', '2026-06-01', 600, 660, 'open', 0, 1), ex('resource', 7, '2026-06-01', '2026-06-01', 600, 1080, 'closed', 0, 2)]]);
-ok('E23 a resource closed comes after a site open: it wins', $w === [[540, 600]], $w);
+ok('E23 a resource closed comes after a site open: it wins', $w === [[0, 600], [1080, 1440]], $w);
 $w = win(['exceptions' => [ex('site', 0, '2026-06-01', '2026-06-01', 600, 700, 'closed', 0, 2), ex('site', 0, '2026-06-01', '2026-06-01', 650, 800, 'closed', 0, 1)]]);
 ok('E24 overlapping closed rules', $w === [[540, 600], [800, 1080]], $w);
 $w = win(['exceptions' => [ex('site', 0, '2026-06-01', '2026-06-01', 600, 700, 'closed', 0, 1), ex('site', 0, '2026-06-01', '2026-06-01', 620, 640, 'open', 0, 2)]]);
@@ -219,6 +220,20 @@ $w = Windows::forDay(['day' => '2026-06-01', 'operatorId' => 0, 'own' => false, 
 ok('T6 a place with the zone of the site is not converted', $w === [[540, 1080]], $w);
 ok('T7 a place with a broken zone name follows the site', Windows::forDay(['day' => '2026-06-01', 'locationId' => 4, 'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 1080, 'siteDays' => [1], 'locations' => [4 => ['hours' => null, 'tz' => 'Nowhere/Land']]], $ROME) === [[540, 1080]]);
 ok('T8 no site zone given: nothing is converted', Windows::forDay(['day' => '2026-06-01', 'locationId' => 4, 'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 1080, 'siteDays' => [1], 'locations' => $nyLocs], null) === [[540, 1080]]);
+
+// 0.41.0: where each stretch is
+$room = static fn(int $s, int $e, int $res, ?int $loc = null): array => ['resource_id' => $res] + sh(1, $s, $e, $loc);
+$base = ['day' => '2026-06-01', 'operatorId' => 7, 'own' => true, 'locationId' => 1, 'defaultLocationId' => 1, 'siteStart' => 540, 'siteEnd' => 1080, 'siteDays' => [1], 'locations' => [1 => ['hours' => null, 'tz' => null], 2 => ['hours' => null, 'tz' => null]]];
+$sp = Windows::spots($base + ['shifts' => [$room(540, 720, 3), $room(720, 900, 4, 2)]], $ROME);
+ok('U1 each stretch with its place and its room', $sp === [[540, 720, 1, 3], [720, 900, 2, 4]], $sp);
+ok('U2 merged they are the window of always', Windows::forDay($base + ['shifts' => [$room(540, 720, 3), $room(720, 900, 4, 2)]], $ROME) === [[540, 900]]);
+ok('U3 a visit is in one room: before, after, never across', Windows::spotAt($sp, 690, 30) === ['loc' => 1, 'res' => 3] && Windows::spotAt($sp, 720, 30) === ['loc' => 2, 'res' => 4] && Windows::spotAt($sp, 700, 30) === null);
+ok('U4 two stretches that touch in the same room are one', Windows::spotAt([[540, 600, 1, 3], [600, 660, 1, 3]], 585, 30) === ['loc' => 1, 'res' => 3]);
+ok('U5 of two that overlap the later, more specific one wins', Windows::spotAt([[540, 720, 1, 3], [540, 720, 1, 4]], 600, 30)['res'] === 4);
+ok('U6 only one place', Windows::forDay($base + ['shifts' => [$room(540, 720, 3), $room(720, 900, 4, 2)], 'onlyLocation' => 2], $ROME) === [[720, 900]]);
+ok('U7 a resource has the whole day, or its own hours', Windows::forDay(['operatorId' => 0, 'resourceId' => 3] + $base, $ROME) === [[0, 1440]]
+    && Windows::forDay(['operatorId' => 0, 'resourceId' => 3, 'resourceHours' => [1 => [[600, 660]]]] + $base, $ROME) === [[600, 660]]
+    && Windows::forDay(['operatorId' => 0, 'resourceId' => 3, 'resourceHours' => [2 => [[600, 660]]]] + $base, $ROME) === []);
 
 echo 'RESULT pass=' . $GLOBALS['n_ok'] . ' fail=' . $GLOBALS['n_ko'] . "\n";
 exit($GLOBALS['n_ko'] ? 1 : 0);

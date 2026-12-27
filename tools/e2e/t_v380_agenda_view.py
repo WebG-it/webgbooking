@@ -231,7 +231,7 @@ LOC3 = add_loc('sede-tre', 'Sede Tre')
 ANNA = add_op('anna', 'Anna Verdi', '#ff0000')
 BOB = add_op('bob', 'Bob Neri', 'red;background:url(')       # a colour that is not #rrggbb
 CARLO = add_op('carlo', 'Carlo Off', '#00aa00', 0)              # off, no booking: no column
-D = day(5)
+D = day(9)   # never in the week of today: "not found" goes back to that week, whose bookings are rightly on the page
 X = '<script>alert(1)</script>'
 b = {}
 b['anna1'] = add_bk(ANNA, LOC1, 'Cliente Anna Uno', D, '09:00', 60, 'confirmed', 'Visita lunga', 'nota cliente uno', 'nota interna riservata uno', 'staff', 'arrived')
@@ -245,7 +245,7 @@ b['bob5'] = add_bk(BOB, LOC1, 'Cliente Bob Cinque', D, '13:00', 30, 'needs_revie
 b['evil'] = add_bk(ANNA, LOC1, X + 'Z', D, '16:00', 30, 'x"onmouseover=1', '"><img src=x onerror=alert(2)>', X + 'nota', X + 'interna', 'web')
 b['none'] = add_bk(None, None, 'Cliente Senza Operatore', D, '17:00', 30)
 b['badtime'] = add_bk(ANNA, LOC1, 'Cliente Orario Rotto', D, '99:99', 30)
-b['other_day'] = add_bk(ANNA, LOC1, 'Cliente Altro Giorno', day(6), '10:00', 30)
+b['other_day'] = add_bk(ANNA, LOC1, 'Cliente Altro Giorno', day(10), '10:00', 30)
 b['def'] = add_bk(OP1, LOC1, 'Cliente Predefinito', D, '15:00', 30)
 ALL_D = sorted(v for k, v in b.items() if k not in ('other_day', 'badtime'))
 LIVE = sorted(v for v in ALL_D if v not in (b['bob1'], b['bob4']))      # without the cancelled and the expired one
@@ -359,7 +359,7 @@ check('C7 the week with a place: only the bookings of that place', blocks(h) == 
 prev = re.search(r'data-wgb-nav href="([^"]*)" rel="nofollow" title="Previous"', h)
 nxt = re.search(r'data-wgb-nav href="([^"]*)" rel="nofollow" title="Next"', h)
 check('C8 the arrows go a week back and forward, keeping person and place', bool(prev and nxt) and all('mode=week' in x.group(1) and ('op=%d' % ANNA) in x.group(1) and ('place=%d' % LOC2) in x.group(1) for x in (prev, nxt))
-      and ('date=' + day(-2)) in prev.group(1) and ('date=' + day(12)) in nxt.group(1), (prev and prev.group(1), nxt and nxt.group(1)))
+      and ('date=' + day(2)) in prev.group(1) and ('date=' + day(16)) in nxt.group(1), (prev and prev.group(1), nxt and nxt.group(1)))
 st, hd, h = get(adm, '&mode=3days&date=%s' % D)
 check('C9 three days: three columns, the booking of the next day in', st == 200 and Page(h).days == 3 and set(blocks(h)) == set(LIVE) | {b['other_day']}, (Page(h).days, blocks(h)))
 st, hd, h = get(adm, '&mode=month&date=%s' % D)

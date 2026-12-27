@@ -205,6 +205,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         // A chosen operator only narrows the candidates of the service (planCands): a number that is not one of them gives no slot and no booking.
         $this->onlyOperator = max(0, (int) $input->getInt('operator', 0));
+        // So does a chosen place: one that is not there, or is off, has no hours. The one signed with the event wins over the one asked for.
+        $this->onlyLocation = (int) ($ev['lc'] ?? 0) ?: max(0, (int) $input->getInt('place', 0));
 
         // Whole-month availability: the single source for selectable days + their slots.
         if ($action === 'month') {
@@ -238,6 +240,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     /** The operator the visitor chose (0 = "any operator"): read from the request once per call, checked by planCands() against the ones of the service. */
     private int $onlyOperator = 0;
+
+    /** The place the visitor chose (0 = every place): only the hours that fall there are offered. The staff is never held to it. */
+    private int $onlyLocation = 0;
 
     private function wayAsked($input): string
     {
@@ -522,7 +527,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         'reminder_cfg'    => (string) json_encode($rem),
                         'reminders_sent'  => (string) json_encode($this->pastOffsets($rem, $startTs, $vnow)),
                         'ip_hash'         => $ipHash,
-                        'avail_cfg'       => (string) json_encode(array_filter(['ws' => $ev['ws'], 'we' => $ev['we'], 'wd' => $ev['wd'], 'nt' => $ev['nt'], 'wn' => $ev['wn'], 'at' => $ev['at'] ?? null], static fn($v) => $v !== null)),
+                        'avail_cfg'       => (string) json_encode(array_filter(['ws' => $ev['ws'], 'we' => $ev['we'], 'wd' => $ev['wd'], 'nt' => $ev['nt'], 'wn' => $ev['wn'], 'at' => $ev['at'] ?? null, 'lc' => $this->onlyLocation ?: null], static fn($v) => $v !== null)),
                         // Kept until the effects are done (or the hold dies): lets a retry resume. Cleared after.
                         'pending_ctx'     => (string) json_encode([
                             'actions'    => $actions,
@@ -536,7 +541,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     if ((int) $chosen['id'] > 0 && Planner::hasColumn($db, 'operator_id')) {
                         $row->operator_id = (int) $chosen['id'];
                     }
-                    $locId = Planner::locationFor($db, (int) $chosen['id'], $chosenRes[0]['obj'] ?? null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
+                    $locId = $this->placeOf($db, $plan, $this->cfgFor($cfg, $chosen), (int) $chosen['id'], $chosenRes[0]['obj'] ?? null, $date, $time, $vtz);
                     if ($locId > 0 && Planner::hasColumn($db, 'location_id')) {
                         $row->location_id = $locId;
                     }
@@ -587,6 +592,24 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                             }
                             // a package named another resource: it becomes the only one (it must be a resource of this service's plan)
                             $newRes = $resNew > 0 ? (isset($plan['res']['res:' . $resNew]) ? [$plan['res']['res:' . $resNew]] : null) : [];
+                            if ($newCand !== null && $newRes !== null && $plan['spotted']) {
+                                // with rooms on the shifts the room is the one of WHOEVER takes it: all that he needs is picked again, with the resource the package named in it
+                                $named  = $resNew !== ($chosenRes ? (int) $chosenRes[0]['id'] : 0) ? $resNew : 0;
+                                $cfgN   = $this->cfgFor($cfg, $newCand);
+                                $newRes = null;
+                                foreach ($this->resourceOptions($plan, $date, $time, $vtz, $vnow, $cfgN, $newCand, $named > 0 ? [$named] : []) as $set) {
+                                    if ($named <= 0 || \in_array($named, $set, true)) {
+                                        $newRes = array_map(static fn($i) => $plan['res']['res:' . $i], $set);
+                                        break;
+                                    }
+                                }
+                                if ($newRes !== null) {
+                                    $row->resource_id = $newRes ? (int) $newRes[0]['id'] : null;
+                                    if ((int) ($row->location_id ?? 0) === $locId && $locId > 0) {
+                                        $row->location_id = $this->placeOf($db, $plan, $cfgN, $opNew, $newRes[0]['obj'] ?? null, $date, $time, $vtz);
+                                    }
+                                }
+                            }
                         }
                         // the resources the booking really ends with: all the chosen ones, unless a package replaced the first
                         $newIds = $newRes ? array_map(static fn($r) => (int) $r['id'], $newRes) : [];
@@ -783,7 +806,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'nt'   => $nt,
             'wn'   => $wn,
             'pl'   => \is_array($e['pl'] ?? null) ? $e['pl'] : [],
-        ] + (\is_array($e['at'] ?? null) ? ['at' => $e['at']] : []); // only a booking in person has it: its days and hours hold when it is moved too
+        ] + (\is_array($e['at'] ?? null) ? ['at' => $e['at']] : []) // only a booking in person has it: its days and hours hold when it is moved too
+          + ($has('lc') && (int) $e['lc'] > 0 ? ['lc' => (int) $e['lc']] : []); // the place the visitor chose, if he was asked: he moves the booking inside it
     }
 
     /** The concrete location of a booking: 'meet' | 'phone' | 'place' ('' when the customer choice is invalid). */
@@ -6307,17 +6331,68 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * One candidate for one day: its working windows (the hours of the site, the shifts of an operator, the exceptions), its busy times,
      * its bookings. With no schedules or exceptions that is the one window of the site on a working day, as the plugin always had.
      */
-    private function dayCandidate(string $dayStr, \DateTimeZone $tz, array $c, array $busy, array $local, int $operatorId = 0, int $resourceId = 0, int $capacity = 1, int $locationId = 0): Candidate
+    private function dayCandidate(string $dayStr, \DateTimeZone $tz, array $c, array $busy, array $local, int $operatorId = 0): Candidate
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $wins = [];
-        foreach (Planner::windows($db, $operatorId, $resourceId, $locationId > 0 ? $locationId : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays']), !empty($c['atHours']), !empty($c['atDays'])) as [$a, $b]) {
-            $wins[] = [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($a, 60), $a % 60), $tz))->getTimestamp(),
-                       (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . (int) $b . ' minutes')->getTimestamp(),
-                       (int) $a, (int) $b];
+        foreach (Planner::windows($db, $operatorId, 0, Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays']), !empty($c['atHours']), !empty($c['atDays']), $this->onlyLocation) as [$a, $b]) {
+            $wins[] = self::window($dayStr, $tz, (int) $a, (int) $b);
         }
 
-        return new Candidate($wins, $busy, $local, max(1, $capacity));
+        return new Candidate($wins, $busy, $local, 1);
+    }
+
+    /** A stretch of wall-clock minutes of a day, as the engine wants it. @return array{0:int,1:int,2:int,3:int} */
+    private static function window(string $dayStr, \DateTimeZone $tz, int $a, int $b): array
+    {
+        return [(new \DateTime(sprintf('%s %02d:%02d:00', $dayStr, intdiv($a, 60), $a % 60), $tz))->getTimestamp(),
+                (new \DateTime($dayStr . ' 00:00:00', $tz))->modify('+' . $b . ' minutes')->getTimestamp(), $a, $b];
+    }
+
+    /**
+     * The operators of one day, and the resources with them. A resource is looked at only at the times the operators offer, one window for each: with a
+     * window of its own its times would start from another minute (a shift from 9:15, a room open from midnight) and the two would never meet.
+     *
+     * @param   list<array>                 $ops    operators as candidates
+     * @param   array<array>                $res    resources as candidates
+     * @param   array<string,array>         $busy   by candidate key
+     * @param   callable(array,bool):array  $local  the bookings of a candidate (true = it is a resource)
+     * @return  array<string,Candidate>
+     */
+    private function dayMap(string $dayStr, \DateTimeZone $tz, array $c, array $ops, array $res, array $busy, callable $local): array
+    {
+        $cmap = [];
+        foreach ($ops as $o) {
+            $cmap[$o['key']] = $this->dayCandidate($dayStr, $tz, $c, $busy[$o['key']] ?? [], $local($o, false), (int) $o['id']);
+        }
+        if (!$res) {
+            return $cmap;
+        }
+        $at = [];
+        foreach ($cmap as $cand) {
+            foreach ($cand->windows as $w) {
+                for ($m = (int) $w[2]; $m + (int) $c['dur'] <= (int) $w[3]; $m += (int) $c['iv']) {
+                    $at[$m] ??= self::window($dayStr, $tz, $m, $m + (int) $c['dur']);
+                }
+            }
+        }
+        ksort($at);
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        foreach ($res as $r) {
+            $open = Planner::windows($db, 0, (int) $r['id'], (int) $r['loc'] > 0 ? (int) $r['loc'] : Planner::defaultLocationId($db), $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz);
+            $wins = array_filter($at, static function (array $w) use ($open): bool {
+                foreach ($open as [$a, $b]) {
+                    if ($w[2] >= $a && $w[3] <= $b) {
+                        return true;
+                    }
+                }
+
+                return false;
+            });
+            $cmap[$r['key']] = new Candidate(array_values($wins), $busy[$r['key']] ?? [], $local($r, true), max(1, (int) $r['cap']));
+        }
+
+        return $cmap;
     }
 
     /**
@@ -6368,7 +6443,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * What the plan of a service reads for a stretch of days (before any lock): the operators who can take it (at most $maxOps), the
      * resources it asks for, what each has busy in Google (ONE call) and its bookings. null = a calendar could not be read.
      *
-     * @return  array{ops:list<array>,res:array<string,array>,reqs:array,busy:array,local:array}|null
+     * "spotted": what a time asks for depends on where it falls (a room on the shifts, or several places and a service that asks for resources);
+     * false on every site that has none of this, and nothing changes there.
+     *
+     * @return  array{ops:list<array>,res:array<string,array>,reqs:array,busy:array,local:array,spotted:bool}|null
      */
     private function planData(int $serviceId, string $from, string $toExclusive, \DateTimeZone $tz, bool $cache, int $maxOps = 0): ?array
     {
@@ -6378,9 +6456,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!$ops) {
             return null; // the operator asked for does not take this service
         }
-        $reqs = Planner::requirements($db, $serviceId);
-        $res  = $this->resCands($reqs);
-        $busy = $this->candBusy(array_merge($ops, array_values($res)), $from, $toExclusive, $tz, $cache);
+        $reqs  = Planner::requirements($db, $serviceId);
+        $rooms = Planner::rooms($db, array_map(static fn($o) => (int) $o['id'], $ops), $from, $toExclusive);
+        $res   = $this->resCands(array_merge($reqs, [['qty' => 1, 'resources' => array_filter($rooms, static fn($r) => (int) $r->state === 1)]]));
+        $busy  = $this->candBusy(array_merge($ops, array_values($res)), $from, $toExclusive, $tz, $cache);
         if ($busy === null) {
             return null;
         }
@@ -6392,7 +6471,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $local[$r['key']] = $this->localBookings($from, $toExclusive, $tz, 0, 0, (int) $r['id']);
         }
 
-        return ['ops' => $ops, 'res' => $res, 'reqs' => $reqs, 'busy' => $busy, 'local' => $local];
+        return ['ops' => $ops, 'res' => $res, 'reqs' => $reqs, 'busy' => $busy, 'local' => $local, 'spotted' => $rooms || ($reqs && Planner::placesOpen($db) > 1)];
     }
 
     /** The resources of the requirements as candidates, by key: their own calendar (none = no busy), their capacity. @return array<string,array> */
@@ -6418,15 +6497,39 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** The candidates of a plan, for one day: operators, and the resources the service asks for. */
     private function planDay(string $dayStr, \DateTimeZone $tz, array $c, array $plan): array
     {
-        $cmap = [];
-        foreach ($plan['ops'] as $o) {
-            $cmap[$o['key']] = $this->dayCandidate($dayStr, $tz, $c, $plan['busy'][$o['key']] ?? [], $plan['local'][$o['key']] ?? [], (int) $o['id']);
-        }
-        foreach ($plan['res'] as $r) {
-            $cmap[$r['key']] = $this->dayCandidate($dayStr, $tz, $c, $plan['busy'][$r['key']] ?? [], $plan['local'][$r['key']] ?? [], 0, (int) $r['id'], (int) $r['cap'], (int) $r['loc']);
-        }
+        return $this->dayMap($dayStr, $tz, $c, $plan['ops'], $plan['res'], $plan['busy'], static fn(array $x, bool $res): array => $plan['local'][$x['key']] ?? []);
+    }
 
-        return $cmap;
+    /** Where an operator is during one day (the stretches of Windows::spots). */
+    private function spotsOf(int $operatorId, string $dayStr, \DateTimeZone $tz, array $c): array
+    {
+        return Planner::spots(Factory::getContainer()->get(DatabaseInterface::class), $operatorId, $dayStr, (int) $c['start'], (int) $c['end'], (array) $c['days'], $tz, !empty($c['ownHours']), !empty($c['ownDays']), !empty($c['atHours']), !empty($c['atDays']), $this->onlyLocation);
+    }
+
+    private static function minuteOf(string $time): int
+    {
+        return (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2);
+    }
+
+    /**
+     * What the plan asks for at a time, given where the operator is then. null = the visit cannot be held.
+     *
+     * @param   array|null  $spots  the day of the operator (spotsOf), null when the plan is not "spotted"
+     */
+    private function reqsAt(array $plan, ?array $spots, string $time, array $c): ?array
+    {
+        return $spots === null ? $plan['reqs'] : Planner::requirementsAt(Factory::getContainer()->get(DatabaseInterface::class), $plan['reqs'], \WebG\Plugin\System\Webgbooking\Availability\Windows::spotAt($spots, self::minuteOf($time), (int) $c['dur']));
+    }
+
+    /** The place written on a booking: the one the visitor chose, else where the operator is at that time, else the one of the resource, of the shift, of the operator. */
+    private function placeOf(DatabaseInterface $db, array $plan, array $c, int $operatorId, ?object $resource, string $date, string $time, \DateTimeZone $tz): int
+    {
+        if ($this->onlyLocation > 0) {
+            return $this->onlyLocation;
+        }
+        $spot = empty($plan['spotted']) ? null : \WebG\Plugin\System\Webgbooking\Availability\Windows::spotAt($this->spotsOf($operatorId, $date, $tz, $c), self::minuteOf($time), (int) $c['dur']);
+
+        return $spot !== null && $spot['loc'] > 0 ? $spot['loc'] : Planner::locationFor($db, $operatorId, $resource, $date, self::minuteOf($time));
     }
 
     /**
@@ -6561,6 +6664,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function candLooksFree(array $plan, string $date, string $time, \DateTimeZone $tz, int $now, array $c, array $cand): bool
     {
         try {
+            if ($plan['reqs'] || $plan['spotted']) {
+                return $this->resourceOptions($plan, $date, $time, $tz, $now, $c, $cand) !== []; // he may be free and his room not
+            }
             $by = $this->engineDay($date, $tz, $now, $c, $this->planDay($date, $tz, $c, $plan));
 
             return \in_array($time, $by[$cand['key']] ?? [], true);
@@ -6572,7 +6678,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function candSlotsOne(string $dayStr, \DateTimeZone $tz, int $now, array $c, array $plan): array
     {
         $by = $this->engineDay($dayStr, $tz, $now, $c, $this->planDay($dayStr, $tz, $c, $plan));
-        if (!$plan['reqs']) {
+        if (!$plan['reqs'] && !$plan['spotted']) {
             $opBy = [];
             foreach ($plan['ops'] as $o) {
                 $opBy[$o['key']] = $by[$o['key']] ?? [];
@@ -6582,12 +6688,17 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         $all = [];
         foreach ($plan['ops'] as $o) {
+            $spots = $plan['spotted'] ? $this->spotsOf((int) $o['id'], $dayStr, $tz, $c) : null;
             foreach ($by[$o['key']] ?? [] as $t) {
+                $reqs = $this->reqsAt($plan, $spots, (string) $t, $c);
+                if ($reqs === null) {
+                    continue;
+                }
                 $free = [];
                 foreach ($plan['res'] as $r) {
                     $free[(int) $r['id']] = \in_array($t, $by[$r['key']] ?? [], true);
                 }
-                if (Planner::pickResources($plan['reqs'], $free) !== null) {
+                if (Planner::pickResources($reqs, $free) !== null) {
                     $all[$t] = true;
                 }
             }
@@ -6615,10 +6726,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $resList = $res === null ? [] : (isset($res['key']) ? [$res] : array_values($res));
         $next = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
-        $cmap = [$cand['key'] => $this->dayCandidate($date, $tz, $c, $busy[$cand['key']] ?? [], $this->localBookings($date, $next, $tz, $excludeId, (int) $cand['id']), (int) $cand['id'])];
-        foreach ($resList as $r) {
-            $cmap[$r['key']] = $this->dayCandidate($date, $tz, $c, $busy[$r['key']] ?? [], $this->localBookings($date, $next, $tz, $excludeId, 0, (int) $r['id']), 0, (int) $r['id'], (int) $r['cap'], (int) $r['loc']);
-        }
+        $cmap = $this->dayMap($date, $tz, $c, [$cand], $resList, $busy, fn(array $x, bool $isRes): array => $this->localBookings($date, $next, $tz, $excludeId, $isRes ? 0 : (int) $x['id'], $isRes ? (int) $x['id'] : 0));
         $by = $this->engineDay($date, $tz, $now, $c, $cmap);
         $free = $by[$cand['key']] ?? [];
         foreach ($resList as $r) {
@@ -6633,27 +6741,39 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * pickResources() gives for ALL the requirements of the service (every resource of it is written and locked), tried with a different
      * resource first so a busy room does not stop the others. [[]] (one set with nothing in it) when the service asks for no resource.
      *
+     * @param   int[]  $prefer  resources to be tried before the others (the ones a booking that moves already has)
      * @return  list<list<int>>
      */
-    private function resourceOptions(array $plan, string $date, string $time, \DateTimeZone $tz, int $now, array $c, array $cand): array
+    private function resourceOptions(array $plan, string $date, string $time, \DateTimeZone $tz, int $now, array $c, array $cand, array $prefer = []): array
     {
-        if (!$plan['reqs']) {
+        if (!$plan['reqs'] && !$plan['spotted']) {
             return [[]];
         }
         $by   = $this->engineDay($date, $tz, $now, $c, $this->planDay($date, $tz, $c, $plan));
         if (!\in_array($time, $by[$cand['key']] ?? [], true)) {
             return [];
         }
+        $asked = $this->reqsAt($plan, $plan['spotted'] ? $this->spotsOf((int) $cand['id'], $date, $tz, $c) : null, $time, $c);
+        if (!$asked) {
+            return $asked === null ? [] : [[]];
+        }
+        if ($prefer) {
+            foreach ($asked as $i => $rq) {
+                usort($asked[$i]['resources'], static fn($x, $y) => \in_array((int) $y->id, $prefer, true) <=> \in_array((int) $x->id, $prefer, true));
+            }
+        }
         $free = [];
         foreach ($plan['res'] as $r) {
             $free[(int) $r['id']] = \in_array($time, $by[$r['key']] ?? [], true);
         }
+        // the room of the shift leaves nothing to choose: the first requirement after it is the one that is tried with each of its resources
+        $k    = !empty($asked[0]['room']) && isset($asked[1]) ? 1 : 0;
         $opts = [];
-        foreach ($plan['reqs'][0]['resources'] as $r0) {
-            $reqs = $plan['reqs'];
-            $reqs[0]['resources'] = array_merge([$r0], array_values(array_filter($reqs[0]['resources'], static fn($x) => (int) $x->id !== (int) $r0->id)));
+        foreach ($asked[$k]['resources'] as $r0) {
+            $reqs = $asked;
+            $reqs[$k]['resources'] = array_merge([$r0], array_values(array_filter($reqs[$k]['resources'], static fn($x) => (int) $x->id !== (int) $r0->id)));
             $pick = Planner::pickResources($reqs, $free);
-            if ($pick !== null && (int) $pick[0] === (int) $r0->id) {
+            if ($pick !== null && (int) ($pick[$k] ?? 0) === (int) $r0->id) {
                 $set = array_map('intval', $pick);
                 $key = $set;
                 sort($key);
@@ -6664,7 +6784,10 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         return \array_slice(array_values($opts), 0, 3);
     }
 
-    /** What a stored booking needs read before its lock: its operator and resource as candidates, and what they have busy. null = Google cannot be read. */
+    /**
+     * What a stored booking needs read before its lock: its operator and resource as candidates, and what they have busy. null = Google cannot be read.
+     * "plan" is there when the resources it needs depend on the time it goes to (see planData): the move picks them again. null = it keeps the ones it has.
+     */
     private function rowBusy(object $row, string $date, string $next, \DateTimeZone $tz, ?array $dropOwn = null): ?array
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
@@ -6679,7 +6802,25 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             } catch (\Throwable $e) {
             }
         }
-        $by = $this->candBusy(array_merge([$cand], $res), $date, $next, $tz, false);
+        $sid   = (int) ($row->service_id ?? 0);
+        $reqs  = Planner::requirements($db, $sid);
+        $rooms = Planner::rooms($db, [(int) $cand['id']], $date, $next);
+        $asked = $this->resCands($reqs);
+        // what it has and its service does not ask for: the room of a shift is left with the shift, anything else stays with the booking
+        $stray = false;
+        $keep  = [];
+        foreach (array_filter($res, static fn($r) => !isset($asked[$r['key']])) as $r) {
+            if (Planner::isShiftRoom($db, (int) $r['id'])) {
+                $stray = true;
+            } elseif ((int) $r['obj']->state === 1) {
+                $keep[] = ['qty' => 1, 'resources' => [$r['obj']]];
+            }
+        }
+        // a package that is off picks nothing: the booking keeps what it has until it is on again
+        $again = Planner::structureOn() && ($rooms || $stray || ($reqs && Planner::placesOpen($db) > 1));
+        $reqs  = array_merge($reqs, $keep);
+        $pool  = $this->resCands(array_merge($reqs, [['qty' => 1, 'resources' => array_filter($rooms, static fn($r) => (int) $r->state === 1)]]));
+        $by = $this->candBusy(array_merge([$cand], $again ? array_values($pool + array_column($res, null, 'key')) : $res), $date, $next, $tz, false);
         if ($by === null) {
             return null;
         }
@@ -6688,7 +6829,94 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $by[$cand['key']] = array_values(array_filter($by[$cand['key']], static fn($b) => !($b[0] === $dropOwn[0] && $b[1] === $dropOwn[1])));
         }
 
-        return ['cand' => $cand, 'res' => $res, 'busy' => $by];
+        $plan = null;
+        if ($again) {
+            $local = [$cand['key'] => $this->localBookings($date, $next, $tz, (int) $row->id, (int) $cand['id'])];
+            foreach ($pool as $r) {
+                $local[$r['key']] = $this->localBookings($date, $next, $tz, (int) $row->id, 0, (int) $r['id']);
+            }
+            $plan = ['ops' => [$cand], 'res' => $pool, 'reqs' => $reqs, 'busy' => $by, 'local' => $local, 'spotted' => true];
+        }
+
+        return ['cand' => $cand, 'res' => $res, 'busy' => $by, 'plan' => $plan];
+    }
+
+    /**
+     * Take the locks for a booking that moves to a time, and make sure it is free there: with the resources it has, or with the ones it needs there
+     * (rowBusy: "plan"), at most three sets of them. The locks are held only when "res" is not null: the caller releases them.
+     *
+     * @param   array  $rb  what rowBusy() read
+     * @return  array{locks:list<string>,res:?list<array>,busy:bool}  busy = a lock could not be had and nothing says that the time is taken
+     */
+    private function takeFor(DatabaseInterface $db, array $rb, string $date, string $time, \DateTimeZone $tz, int $now, array $c, int $excludeId): array
+    {
+        $sets = [$rb['res']];
+        if (!empty($rb['plan'])) {
+            $plan = ['busy' => $rb['busy']] + $rb['plan'];
+            $sets = array_map(static fn(array $ids): array => array_map(static fn(int $i): array => $plan['res']['res:' . $i], $ids),
+                $this->resourceOptions($plan, $date, $time, $tz, $now, $c, $rb['cand'], array_map(static fn($r) => (int) $r['id'], $rb['res'])));
+        }
+        $busy = $taken = false;
+        foreach ($sets as $i => $set) {
+            $names = $this->candLocks($db, $date, (int) $rb['cand']['id'], array_map(static fn($r) => (int) $r['id'], $set));
+            if (!Planner::acquire($db, $names, $i === \count($sets) - 1 ? Planner::LOCK_WAIT : 1)) {
+                $busy = true;
+                continue;
+            }
+            try {
+                $free = $this->freeFor($date, $time, $tz, $now, $c, $rb['cand'], $set, $rb['busy'], $excludeId);
+            } catch (\Throwable $e) {
+                Planner::release($db, $names);
+                throw $e;
+            }
+            if ($free) {
+                return ['locks' => $names, 'res' => $set, 'busy' => false];
+            }
+            Planner::release($db, $names);
+            $taken = true;
+        }
+
+        return ['locks' => [], 'res' => null, 'busy' => $busy && !$taken];
+    }
+
+    /**
+     * Write a move, under the locks of takeFor(): what changes on the booking and, if they were picked again, its resources, in one statement with the
+     * new time, so a booking is never at one time with the room of another. The locks are those of the new day: of two moves of the same booking to two
+     * days each has its own, so the first thing written is its version, and who finds another one writes nothing.
+     *
+     * @param   ?array  $res  the resources it has now (null = the ones it had)
+     * @return  bool  false = somebody else moved or cancelled it meanwhile
+     */
+    private function writeMove(DatabaseInterface $db, object $row, object $changes, array $rb, ?array $res): bool
+    {
+        $n = $db->quoteName(...);
+        $db->setQuery($db->getQuery(true)->update($n('#__webgbooking_bookings'))->set($n('seq') . ' = ' . (int) $changes->seq)
+            ->where($n('id') . ' = ' . (int) $row->id)->where('COALESCE(' . $n('seq') . ', 0) = ' . (int) ($row->seq ?? 0))->where($n('status') . ' = ' . $db->quote((string) $row->status)))->execute();
+        if ($db->getAffectedRows() < 1) {
+            return false;
+        }
+        $ids   = array_map(static fn($r) => (int) $r['id'], $res ?? []);
+        $again = $res !== null && !empty($rb['plan']) && $ids !== array_map(static fn($r) => (int) $r['id'], $rb['res']);
+        if ($again && Planner::hasColumn($db, 'resource_id')) {
+            $changes->resource_id = $row->resource_id = $ids[0] ?? null;
+        }
+        $db->updateObject('#__webgbooking_bookings', $changes, 'id', true);
+        if ($again) {
+            Planner::relinkResources($db, (int) $row->id, $ids);
+        }
+
+        return true;
+    }
+
+    /** The place of a booking after a move to this time: where the operator is then, but one that keeps its resource stays where that is. */
+    private function placeAfter(DatabaseInterface $db, object $row, array $rb, array $c, string $date, string $time, \DateTimeZone $tz): int
+    {
+        $op = (int) ($row->operator_id ?? 0);
+        if (!Planner::hasColumn($db, 'location_id') || (empty($rb['plan']) && ((int) ($row->resource_id ?? 0) > 0 || $op <= 0))) {
+            return (int) ($row->location_id ?? 0);
+        }
+
+        return $this->placeOf($db, $rb['plan'] ?? [], $c, (int) $rb['cand']['id'], null, $date, $time, $tz);
     }
 
     /** Slots for a single day (used as a fallback by the widget). */
@@ -7596,8 +7824,6 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $db       = Factory::getContainer()->get(DatabaseInterface::class);
         $cand     = $this->candOfRow($db, $row);
-        $locks    = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
-        $locked   = false;
         $slotOk   = false;
         $prevDate = (string) $row->booking_date;
         $prevTime = (string) $row->booking_time;
@@ -7614,13 +7840,16 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
             }
 
-            $locked = Planner::acquire($db, $locks);
-            if (!$locked) {
+            // who chose the place when he booked moves the visit inside it; whatever the request says
+            $this->onlyLocation = (int) ($ev['lc'] ?? 0);
+            $cfg = $this->slotConfig($ev);
+            $got = $this->takeFor($db, $rb, $date, $time, $tz, $now, $cfg, (int) $row->id);
+            if ($got['busy']) {
                 $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')]);
             }
 
             try {
-                $slotOk = $this->freeFor($date, $time, $tz, $now, $this->slotConfig($ev), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
+                $slotOk = $got['res'] !== null;
 
                 if ($slotOk) {
                     $seq     = (int) ($row->seq ?? 0) + 1;
@@ -7645,15 +7874,20 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                         // The appointment moved: reminders start over for the new time.
                         $changes->reminders_sent = (string) json_encode($this->pastOffsets($plan, $newTs, $now));
                     }
-                    $db->updateObject('#__webgbooking_bookings', $changes, 'id');
-                    $row->booking_date = $date;
-                    $row->booking_time = $time;
-                    $row->seq          = $seq;
+                    // the operator may be somewhere else at the new time: the address in the emails is the one of that place. A place that was not his
+                    // at the old time was given by somebody (a package): it stays
+                    $newLoc = $this->placeAfter($db, $row, $rb, $cfg, $date, $time, $tz);
+                    if ($newLoc > 0 && $newLoc !== (int) ($row->location_id ?? 0) && (!empty($rb['plan']) || $this->placeAfter($db, $row, $rb, $cfg, $prevDate, $prevTime, $tz) === (int) ($row->location_id ?? 0))) {
+                        $changes->location_id = $row->location_id = $newLoc;
+                    }
+                    if ($slotOk = $this->writeMove($db, $row, $changes, $rb, $got['res'])) {
+                        $row->booking_date = $date;
+                        $row->booking_time = $time;
+                        $row->seq          = $seq;
+                    }
                 }
             } finally {
-                if ($locked) {
-                    Planner::release($db, $locks);
-                }
+                Planner::release($db, $got['locks']);
             }
 
             if (!$slotOk) {

@@ -395,7 +395,7 @@ return new class () implements InstallerScriptInterface {
                 . $n('hours') . ' TEXT NULL,' . $n('state') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,' . $n('is_default') . ' TINYINT NOT NULL DEFAULT 0,'
                 . 'PRIMARY KEY (' . $n('id') . '),UNIQUE KEY ' . $n('uq_slug') . ' (' . $n('slug') . '),KEY ' . $n('idx_state') . ' (' . $n('state') . ',' . $n('ordering') . ')',
             'resources' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('location_id') . ' INT UNSIGNED NULL,' . $n('title') . ' VARCHAR(190) NOT NULL,' . $n('slug') . ' VARCHAR(120) NOT NULL,'
-                . $n('type') . ' VARCHAR(20) NULL,' . $n('capacity') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,' . $n('google_calendar_id') . ' VARCHAR(190) NULL,' . $n('color') . ' VARCHAR(20) NULL,'
+                . $n('type') . ' VARCHAR(20) NULL,' . $n('capacity') . ' SMALLINT UNSIGNED NOT NULL DEFAULT 1,' . $n('google_calendar_id') . ' VARCHAR(190) NULL,' . $n('color') . ' VARCHAR(20) NULL,' . $n('hours') . ' TEXT NULL,'
                 . $n('state') . ' TINYINT NOT NULL DEFAULT 1,' . $n('ordering') . ' INT NOT NULL DEFAULT 0,'
                 . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_location') . ' (' . $n('location_id') . ',' . $n('state') . '),KEY ' . $n('idx_slug') . ' (' . $n('slug') . ')',
             'operators' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('title') . ' VARCHAR(190) NOT NULL,' . $n('slug') . ' VARCHAR(120) NOT NULL,' . $n('user_id') . ' INT UNSIGNED NULL,'
@@ -454,6 +454,15 @@ return new class () implements InstallerScriptInterface {
             }
         } catch (\Throwable $e) {
             $problems[] = 'gcal_channels column last_try: ' . $e->getMessage();
+        }
+
+        // 0.41.0: a room can have hours of its own (NULL = whenever somebody works there)
+        try {
+            if (!$db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_resources') . ' LIKE ' . $db->quote('hours'))->loadResult()) {
+                $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_resources') . ' ADD COLUMN ' . $n('hours') . ' TEXT NULL')->execute();
+            }
+        } catch (\Throwable $e) {
+            $problems[] = 'resources column hours: ' . $e->getMessage();
         }
 
         // 0.38.0: the keys the planner reads schedules and exceptions with; a table that exists without them (made by hand, or by a partial run) gets them,

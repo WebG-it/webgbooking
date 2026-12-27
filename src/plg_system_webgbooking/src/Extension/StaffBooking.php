@@ -106,6 +106,7 @@ trait StaffBooking
 
         $db     = Factory::getContainer()->get(DatabaseInterface::class);
         $locks  = [];
+        $this->onlyLocation = 0; // a place is chosen by the visitors, never by who works here
         $before = $this->onlyOperator;
         try {
             $vtz   = new \DateTimeZone($this->siteTz());
@@ -203,7 +204,7 @@ trait StaffBooking
             if ((int) $chosen['id'] > 0 && Planner::hasColumn($db, 'operator_id')) {
                 $row->operator_id = (int) $chosen['id'];
             }
-            $locId = Planner::locationFor($db, (int) $chosen['id'], $chosenRes[0]['obj'] ?? null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
+            $locId = $this->placeOf($db, $plan, $this->cfgFor($cfg, $chosen), (int) $chosen['id'], $chosenRes[0]['obj'] ?? null, $date, $time, $vtz);
             // the scope of the roles of the one who books ("edit"): a booking that would fall outside it is not written, whoever asked
             // S1-12: the scope is mandatory; a call without it (a package that forgot) writes nothing
             if (!isset($in['scope']) || !\is_array($in['scope']) || !StaffScope::allows($in['scope'], (int) $chosen['id'], $locId > 0 ? $locId : null)) {
@@ -278,6 +279,7 @@ trait StaffBooking
         if ($ev === null) {
             return [];
         }
+        $this->onlyLocation = 0; // a place is chosen by the visitors, never by who works here
         $before             = $this->onlyOperator;
         $this->onlyOperator = max(0, $operator);
         try {
@@ -403,6 +405,7 @@ trait StaffBooking
         if (!\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
             return ['status' => 'invalid', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')];
         }
+        $this->onlyLocation = 0; // a place is chosen by the visitors, never by who works here
         $was  = $this->candOfRow($db, $row);
         $swap = $operator > 0 && $operator !== (int) $was['id'];
         if (!$swap && $row->booking_date === $date && $row->booking_time === $time) {
@@ -420,8 +423,6 @@ trait StaffBooking
             $row->operator_id   = $operator;
         }
         $cand     = $this->candOfRow($db, $row);
-        $locks    = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
-        $locked   = false;
         $slotOk   = false;
         $denied   = false;
         $prevDate = (string) $row->booking_date;
@@ -435,17 +436,15 @@ trait StaffBooking
             if ($rb === null) {
                 return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')];
             }
-            $locked = Planner::acquire($db, $locks);
-            if (!$locked) {
+            $cfg = $stay ? self::sameTime($this->slotConfig($ev)) : $this->slotConfig($ev);
+            $got = $this->takeFor($db, $rb, $date, $time, $tz, $now, $cfg, (int) $row->id);
+            if ($got['busy']) {
                 return ['status' => 'taken', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_RESCHEDULE_TAKEN')];
             }
             try {
-                $slotOk = $this->freeFor($date, $time, $tz, $now, $stay ? self::sameTime($this->slotConfig($ev)) : $this->slotConfig($ev), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
-                // S1-12: the place of the new time (the operator may work somewhere else then); out of the scope = not moved. A booking with a resource stays where the resource is.
-                $newLoc = (int) ($row->location_id ?? 0);
-                if ($slotOk && (int) ($row->resource_id ?? 0) <= 0 && (int) ($row->operator_id ?? 0) > 0 && Planner::hasColumn($db, 'location_id')) {
-                    $newLoc = Planner::locationFor($db, (int) $row->operator_id, null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
-                }
+                $slotOk = $got['res'] !== null;
+                // S1-12: the place of the new time (the operator may work somewhere else then); out of the scope = not moved. A booking that keeps its resource stays where the resource is.
+                $newLoc = $slotOk ? $this->placeAfter($db, $row, $rb, $cfg, $date, $time, $tz) : (int) ($row->location_id ?? 0);
                 if ($slotOk && !StaffScope::allows($scope, (int) ($row->operator_id ?? 0), $newLoc > 0 ? $newLoc : null)) {
                     $slotOk = false;
                     $denied = true;
@@ -472,15 +471,14 @@ trait StaffBooking
                     if (\is_array($plan)) {
                         $changes->reminders_sent = (string) json_encode($this->pastOffsets($plan, $newTs, $now));
                     }
-                    $db->updateObject('#__webgbooking_bookings', $changes, 'id');
-                    $row->booking_date = $date;
-                    $row->booking_time = $time;
-                    $row->seq          = $seq;
+                    if ($slotOk = $this->writeMove($db, $row, $changes, $rb, $got['res'])) {
+                        $row->booking_date = $date;
+                        $row->booking_time = $time;
+                        $row->seq          = $seq;
+                    }
                 }
             } finally {
-                if ($locked) {
-                    Planner::release($db, $locks);
-                }
+                Planner::release($db, $got['locks']);
             }
             if ($denied) {
                 return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
@@ -569,6 +567,7 @@ trait StaffBooking
         if ($scope === null || !StaffScope::allows($scope, (int) ($row->operator_id ?? 0), $loc > 0 ? $loc : null)) {
             return ['status' => 'forbidden', 'message' => Text::_('JERROR_ALERTNOAUTHOR')];
         }
+        $this->onlyLocation = 0; // a place is chosen by the visitors, never by who works here
         $was = $this->candOfRow($db, $row);
         // a role on some operators only moves among them; a role on a place too sees the others, whose times are then kept to that place
         $ops = array_filter($this->operatorsFor($row), static fn(int $o): bool => $o === (int) $was['id'] || StaffScope::allowsOperator($scope, $o) || !empty($scope['locations']), ARRAY_FILTER_USE_KEY);
@@ -593,23 +592,21 @@ trait StaffBooking
                     return ['status' => 'error', 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')];
                 }
                 $cfg = $this->slotConfig($this->eventFromRow($row));
-                // the place follows the operator, unless the booking holds a resource (it stays where that is)
-                $follow = (int) ($row->resource_id ?? 0) <= 0 && $op > 0 && Planner::hasColumn($db, 'location_id');
+                // the place follows the operator, unless the booking keeps its resource (it stays where that is)
+                $placeAt = fn(string $day, string $t): ?int => $this->placeAfter($db, $row, $rb, $cfg, $day, $t, $tz) ?: null;
+                // the times it could go to: with the resources it has, or with the ones it would need there
+                $timesOf = fn(string $day, array $c): array => empty($rb['plan']) ? $this->freeTimes($day, $tz, $now, $c, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id) : $this->candSlotsOne($day, $tz, $now, $c, $rb['plan']);
                 for ($d = $first; $d < $end; $d = $d->modify('+1 day')) {
                     $day   = $d->format('Y-m-d');
-                    $times = $this->freeTimes($day, $tz, $now, $cfg, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id);
+                    $times = $timesOf($day, $cfg);
                     if (!StaffScope::allowsOperator($scope, $op)) {
-                        $times = array_filter($times, static function (string $t) use ($follow, $db, $op, $day, $loc, $scope): bool {
-                            $l = $follow ? Planner::locationFor($db, $op, null, $day, (int) substr($t, 0, 2) * 60 + (int) substr($t, 3, 2)) : $loc;
-
-                            return StaffScope::allows($scope, $op, $l > 0 ? $l : null);
-                        });
+                        $times = array_filter($times, static fn(string $t): bool => StaffScope::allows($scope, $op, $placeAt($day, $t)));
                     }
                     if ($day === (string) $row->booking_date) {
                         $own   = (string) $row->booking_time;
                         $times = array_diff($times, [$own]);
-                        if ($op !== (int) $was['id'] && $this->freeFor($day, $own, $tz, $now, self::sameTime($cfg), $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id)
-                            && (StaffScope::allowsOperator($scope, $op) || StaffScope::allows($scope, $op, $follow ? Planner::locationFor($db, $op, null, $day, (int) substr($own, 0, 2) * 60 + (int) substr($own, 3, 2)) : $loc))) {
+                        if ($op !== (int) $was['id'] && \in_array($own, $timesOf($day, self::sameTime($cfg)), true)
+                            && (StaffScope::allowsOperator($scope, $op) || StaffScope::allows($scope, $op, $placeAt($day, $own)))) {
                             $times[] = $own;
                             sort($times);
                         }

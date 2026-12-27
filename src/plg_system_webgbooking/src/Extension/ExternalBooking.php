@@ -161,6 +161,7 @@ trait ExternalBooking
         if ($dur < 1 || $dur > 1440) {
             return $this->externalReview($db, $row, 'shape', $change);
         }
+        $this->onlyLocation = 0; // a place is chosen by the visitors, never by who works here
         $was  = $this->candOfRow($db, $row);
         $op   = (int) ($change['operator'] ?? 0);
         $swap = $op > 0 && $op !== (int) $was['id'];
@@ -185,7 +186,6 @@ trait ExternalBooking
 
         $row->duration_min = $dur;
         $cand  = $this->candOfRow($db, $row);
-        $locks = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
         $next  = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
         // the calendars that cannot be read do not stop what has already been done in one of them
         $rb    = $this->rowBusy($row, $date, $next, $tz) ?? ['cand' => $cand, 'res' => [], 'busy' => []];
@@ -194,7 +194,16 @@ trait ExternalBooking
             // Google already has the event at the new time, perhaps joined with what stands next to it: that stretch is the booking itself
             $busy[$cand['key']] = self::withoutStretch($busy[$cand['key']], $ts, $end->getTimestamp());
         }
-        if (!Planner::acquire($db, $locks)) {
+        $rb['busy'] = $busy;
+        $cfg = ['iv' => 1] + self::sameTime($this->slotConfig($this->eventFromRow($row)));
+        // it is where the calendar says, free or not: when there is no room for it there, it keeps the resources it has and somebody looks at it
+        $got   = $ts < $now || $why !== '' ? ['locks' => [], 'res' => null, 'busy' => false] : $this->takeFor($db, $rb, $date, $time, $tz, $now, $cfg, (int) $row->id);
+        $locks = $got['locks'];
+        if ($got['res'] === null && !$got['busy']) {
+            $locks = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
+            $got['busy'] = !Planner::acquire($db, $locks);
+        }
+        if ($got['busy']) {
             return 'retry';
         }
         try {
@@ -207,7 +216,7 @@ trait ExternalBooking
             }
             if ($ts < $now) {
                 $why = 'past';
-            } elseif ($why === '' && !$this->freeFor($date, $time, $tz, $now, ['iv' => 1] + self::sameTime($this->slotConfig($this->eventFromRow($row))), $rb['cand'], $rb['res'], $busy, (int) $row->id)) {
+            } elseif ($why === '' && $got['res'] === null) {
                 $why = 'slot';
             }
             $changes = (object) (['id' => (int) $row->id, 'booking_date' => $date, 'booking_time' => $time, 'duration_min' => $dur, 'updated' => Factory::getDate()->toSql(), 'seq' => $seen + 1]
@@ -215,11 +224,10 @@ trait ExternalBooking
             if ($swap) {
                 $changes->operator_id = $op;
             }
-            if ((int) ($row->resource_id ?? 0) <= 0 && (int) ($row->operator_id ?? 0) > 0 && Planner::hasColumn($db, 'location_id')) {
-                $loc = Planner::locationFor($db, (int) $row->operator_id, null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
-                if ($loc > 0 && $loc !== (int) ($row->location_id ?? 0)) {
-                    $changes->location_id = $row->location_id = $loc;
-                }
+            // without the resources it needs there, a booking that has one stays where that is
+            $loc = $this->placeAfter($db, $row, $got['res'] === null ? ['plan' => null] + $rb : $rb, $cfg, $date, $time, $tz);
+            if ($loc > 0 && $loc !== (int) ($row->location_id ?? 0)) {
+                $changes->location_id = $row->location_id = $loc;
             }
             $plan = json_decode((string) ($row->reminder_cfg ?? ''), true);
             if (\is_array($plan)) {
@@ -228,7 +236,9 @@ trait ExternalBooking
             // a new time clears the doubt of the old one, or brings its own
             $changes->sync_state = $why === '' ? null : 'review';
             $changes->review_why = $why === '' ? null : $why;
-            $db->updateObject('#__webgbooking_bookings', $changes, 'id', true);
+            if (!$this->writeMove($db, $row, $changes, $rb, $got['res'])) {
+                return 'retry';
+            }
         } finally {
             Planner::release($db, $locks);
         }
