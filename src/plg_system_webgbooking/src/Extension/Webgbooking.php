@@ -1482,7 +1482,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return $this->forcedTag;
         }
         try {
-            return (string) $this->getApplication()->getLanguage()->getTag();
+            $app = $this->getApplication();
+            // The command line (cron) has no way to change the language of the application: useSiteLanguage() leaves it in Factory, where Text reads it.
+            $lang = method_exists($app, 'loadLanguage') || method_exists($app, 'setLanguage') ? null : Factory::$language;
+
+            return (string) ($lang ?? $app->getLanguage())->getTag();
         } catch (\Throwable $e) {
             return 'en-GB';
         }
