@@ -12,6 +12,9 @@
 6. **Il calendario di una prenotazione si ricorda.** Se si cambia il calendario in cui si scrive, gli eventi gia' creati seguono al primo cambio di quella prenotazione (spostamento, modifica, annullo) invece di restare doppi. Se un fornitore di Studio ha un calendario suo, i nuovi appuntamenti vanno li'.
 7. **Una copia del sito non scrive nel calendario vero.** Il sito si riconosce da database, prefisso e cartella: una copia (staging, prova) continua a leggere gli occupati ma non crea, sposta o cancella eventi, e lo dice nella pagina Google. **Chi sposta il sito vero su un altro database, prefisso o cartella preme "Questo e' il sito vero"** una volta. Una copia fatta prima di questa versione non viene riconosciuta: prima di aggiornarla si scollega Google sulla copia, altrimenti scrive nel calendario vero.
 8. **Calendario cancellato in Google.** Se il calendario scelto non esiste piu' non si propongono orari per quella persona e lo staff riceve un avviso, invece di risultare sempre libera.
+9. **Pagine e email piu' leggibili.** Al telefono le tabelle del pannello stanno nello schermo, in modo scuro testi e riquadri si leggono, un elenco senza risultati lo dice.
+10. **Cambio di ora in primavera.** Le ore che quel giorno non esistono non vengono piu' proposte: prima lo stesso istante si poteva prenotare due volte. Tutti gli altri giorni restano identici.
+11. **Email.** Promemoria e link spediti dall'attivita' pianificata scrivono il fuso orario nella lingua del sito; tolto "per il domenica".
 
 ## 0.39.0, 27-12-2026 (pacchetto, componente e plugin): agenda, permessi di Joomla, API, pagina di prenotazione nuova
 
