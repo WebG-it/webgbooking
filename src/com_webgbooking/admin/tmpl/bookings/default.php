@@ -123,7 +123,7 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
             </thead>
             <tbody>
                 <?php if (empty($this->items)) : ?>
-                    <tr><td colspan="<?php echo $hasPay ? 7 : 6; ?>"><?php echo Text::_('COM_WEBGBOOKING_EMPTY'); ?></td></tr>
+                    <tr><td colspan="<?php echo $hasPay ? 7 : 6; ?>"><?php echo Text::_($this->activeFilters || $this->state->get('filter.search') ? 'JGLOBAL_NO_MATCHING_RESULTS' : 'COM_WEBGBOOKING_EMPTY'); ?></td></tr>
                 <?php else : ?>
                     <?php foreach ($this->items as $rowNum => $i) : ?>
                         <?php
@@ -181,7 +181,7 @@ $hasPay = (bool) array_filter((array) $this->items, static fn($i): bool => $payI
         </table>
     </div>
 
-    <?php if (!empty($this->pagination)) : ?>
+    <?php if (!empty($this->pagination) && $this->pagination->total > 0) : ?>
         <?php echo $this->pagination->getListFooter(); ?>
     <?php endif; ?>
 

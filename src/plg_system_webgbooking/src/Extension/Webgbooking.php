@@ -7738,7 +7738,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             . '.btn-danger{background:#c0392b;color:#fff}.btn-ghost{background:#eef1f4;color:#1f2937}.ok{color:#1d6b3f}a{color:#1f2937}'
             . 'details[id=cancel]>summary{list-style:none}details[id=cancel]>summary::-webkit-details-marker{display:none}details[id=cancel] label{display:block;font-size:14px;margin:0 0 4px}'
             . 'details[id=cancel] form{margin-top:18px}details[id=cancel] textarea{box-sizing:border-box;width:100%;border:1px solid #9aa5b1;border-radius:8px;padding:8px 10px;font:inherit;font-size:14px;margin:0 0 12px}'
-            . 'hr{border:0;border-top:1px solid #eef1f4;margin:22px 0}';
+            . 'hr{border:0;border-top:1px solid #eef1f4;margin:22px 0}'
+            // UIkit comes after this style: a white page around the card, and a blue too light for the white text on it
+            . 'html:root{background:#f2f4f7}.card td a{color:#1a5fb4}.card .uk-button-primary{background-color:#1a5fb4;color:#fff}.card .uk-button-primary:hover,.card .uk-button-primary:focus{background-color:#164f96}';
 
         if (!headers_sent()) {
             header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');

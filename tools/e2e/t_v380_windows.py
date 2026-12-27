@@ -274,14 +274,15 @@ svc = add_service('notte', 'Notte')
 enable(svc, ob, 0)
 fcfg = direct_cfg('notte')
 shift(ob, 0, 0, 1440)
+GONE = {'2027-03-28': ['02:00', '02:30']}  # the hour the clocks skip in spring: it does not exist, so it is not offered
 DST = [('2027-03-28', 'spring: 23 hours', 2, 3), ('2027-10-31', 'autumn: 25 hours', 1, 2)]
 for d, label, off_after, _ in DST:
     sl = slots(fcfg, d)
-    check('F1 %s (%s): a window of the whole day gives the 48 wall-clock slots of the grid, sorted, no error' % (d, label), len(sl) == 48 and sl == sorted(sl) and sl[0] == '00:00' and sl[-1] == '23:30', (len(sl), sl[:3], sl[-2:]))
+    check('F1 %s (%s): a window of the whole day gives the wall-clock slots of the grid that exist, sorted, no error' % (d, label), len(sl) == 48 - len(GONE.get(d, [])) and not set(sl) & set(GONE.get(d, [])) and sl == sorted(sl) and sl[0] == '00:00' and sl[-1] == '23:30', (len(sl), sl[:3], sl[-2:]))
 for d, label, off_after, _ in DST:
     exc('site', None, d, d, 780, 840)
     sl = slots(fcfg, d)
-    check('F2 %s: a lunch break 13:00-14:00 is the same wall minutes (12:30 and 14:00 free, 13:00 and 13:30 gone)' % d, '12:30' in sl and '14:00' in sl and '13:00' not in sl and '13:30' not in sl and len(sl) == 46, (len(sl), sl[24:30]))
+    check('F2 %s: a lunch break 13:00-14:00 is the same wall minutes (12:30 and 14:00 free, 13:00 and 13:30 gone)' % d, '12:30' in sl and '14:00' in sl and '13:00' not in sl and '13:30' not in sl and len(sl) == 46 - len(GONE.get(d, [])), (len(sl), sl[24:30]))
     r = try_book(fcfg, d, '14:00', 'f' + d[-5:].replace('-', ''))
     utc = rowd(last_id())['start_utc'] if r.get('ok') else ''
     want = '%02d:00:00' % (14 - off_after)
@@ -295,7 +296,7 @@ sql('DELETE FROM joom_webgbooking_schedules')
 shift(ob, 0, 60, 240)
 for d, label, off_after, _ in DST:
     sl = slots(fcfg, d)
-    check('F5 %s: a shift 01:00-04:00 across the change gives the six wall slots 01:00 to 03:30, no error' % d, sl == grid([(60, 240)]), sl)
+    check('F5 %s: a shift 01:00-04:00 across the change gives the wall slots 01:00 to 03:30 that exist, no error' % d, sl == [x for x in grid([(60, 240)]) if x not in GONE.get(d, [])], sl)
 reset_struct()
 opt_set('window_days', '30')
 
