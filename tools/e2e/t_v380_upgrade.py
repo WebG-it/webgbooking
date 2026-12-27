@@ -28,7 +28,7 @@ RICH = OLDN >= [0, 36, 4]           # the page, Stripe mock and Google mock are 
 HAS37 = OLDN >= [0, 37, 0]
 print('================ from %s to %s' % (OLDV, NEWV))
 
-ALL_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource']
+ALL_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource', 'gcal_channels']
 
 
 def install(z):
@@ -66,6 +66,11 @@ def tasks():
     return sql("SELECT type, title, state, execution_rules, cron_rules FROM joom_scheduler_tasks WHERE type LIKE '%webgbooking%' ORDER BY id")
 
 
+def task_runs():
+    """When the task of the reminders ran and will run: an update must not touch it."""
+    return sql("SELECT id, last_execution, next_execution, times_executed, times_failed, last_exit_code FROM joom_scheduler_tasks WHERE type='plg_task_webgbooking_reminders' ORDER BY id")
+
+
 def update_sites():
     return sql("SELECT us.name, us.type, us.location, us.enabled FROM joom_update_sites us JOIN joom_update_sites_extensions e ON e.update_site_id=us.update_site_id JOIN joom_extensions x ON x.extension_id=e.extension_id WHERE x.element LIKE '%webgbooking%' ORDER BY us.location")
 
@@ -78,7 +83,7 @@ def regs(sql_text):
 
 
 # ------------------------------------------------------------------ before: the old site, with real data
-for t in ALL_TABLES + ['sessions', 'gcal_channels']:
+for t in ALL_TABLES + ['sessions']:
     sql('DROP TABLE IF EXISTS joom_webgbooking_%s' % t)
 out = install(OLDZ)
 check('U0 the old package %s installs' % OLDV, 'successfully' in out, out)
@@ -150,11 +155,15 @@ snap = {
     'plug': sql("SELECT params FROM joom_extensions WHERE element='webgbooking' AND folder='system' AND type='plugin'"),
     'kv': sql("SELECT k FROM joom_webgbooking_kv WHERE k NOT LIKE 'alert:%' AND k NOT LIKE 'busy:%' ORDER BY k"),
     'tasks': tasks(), 'sites': update_sites(),
+    'task_runs': task_runs(),
     'sig': sql("SELECT MD5(GROUP_CONCAT(CONCAT_WS('|',id,customer_email,booking_date,booking_time,status,IFNULL(duration_min,'-')) ORDER BY id)) FROM joom_webgbooking_bookings"),
 }
 check('U4b the scheduled task of the reminders and the update site exist before the update', snap['tasks'] != '' and snap['sites'] != '', (snap['tasks'][:80], snap['sites'][:120]))
 if HAS37:
     snap['new37'] = sql('SELECT id,%s FROM joom_webgbooking_bookings WHERE id IN (%s) ORDER BY id' % (','.join(NEW37), ','.join(str(v) for v in PAGE_IDS) or '0'))
+
+sql("UPDATE joom_scheduler_tasks SET last_execution='2026-12-01 08:00:00', next_execution='2036-12-01 08:05:00', times_executed=77 WHERE type='plg_task_webgbooking_reminders'")
+snap['task_runs'] = task_runs()
 
 # Studio 1.0.0 refuses an older core (it declares 0.38.0 as the minimum): nothing is written
 ADV = os.environ.get('WGB_ADVANCE_DIR', '')
@@ -169,7 +178,7 @@ if STUDIOZ:
 out = install(NEWZ)
 check('U5 %s installs over %s with the ordinary update (no uninstall)' % (NEWV, OLDV), 'successfully' in out and ver() == NEWV, (out, ver()))
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
-check('U6 the nine tables of the structure exist (booking_resource is the one of 0.38.0)', all(table_exists(t) for t in ALL_TABLES), [t for t in ALL_TABLES if not table_exists(t)])
+check('U6 the ten tables of the structure exist (booking_resource is of 0.38.0, gcal_channels of Studio 1.1)', all(table_exists(t) for t in ALL_TABLES), [t for t in ALL_TABLES if not table_exists(t)])
 check('U7 the columns of the old version come first and in the same order, none removed', all(cols_of(t)[:len(c)] == c for t, c in OLD_COLS.items()), '')
 _now = grab(HASH_COLS)
 _d = [(x, y) for x, y in zip(snap['rows'].split('\n'), _now.split('\n')) if x != y]
@@ -187,6 +196,8 @@ else:
 kv_now = sql("SELECT k FROM joom_webgbooking_kv WHERE k NOT LIKE 'alert:%' AND k NOT LIKE 'busy:%' ORDER BY k").split()
 check('U11 the kv store lost no key', set(snap['kv'].split()) <= set(kv_now), set(snap['kv'].split()) - set(kv_now))
 check('U12 the scheduled task of the reminders is where it was (type, title, state, rules)', tasks() == snap['tasks'], (tasks()[:120], snap['tasks'][:120]))
+check('U12b ... with its last and next execution and its counters, and no task of the every-minute routine was created', task_runs() == snap['task_runs'] and '\t77\t' in task_runs() and sql("SELECT COUNT(*) FROM joom_scheduler_tasks WHERE type='plg_task_webgbooking_tick'") == '0', (task_runs(), snap['task_runs']))
+check('U12c the column gcal_etag is there and empty on every booking, the table of the channels is empty', 'gcal_etag' in cols_of('bookings') and sql('SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE gcal_etag IS NOT NULL') == '0' and sql('SELECT COUNT(*) FROM joom_webgbooking_gcal_channels') == '0', '')
 check('U13 the update site of the package, component and plugins is the same (address, enabled)', update_sites() == snap['sites'], (update_sites(), snap['sites']))
 if HAS37:
     check('U14 the columns the 0.37.0 filled on the bookings made through the page (operator, location, UTC ...) are untouched', sql('SELECT id,%s FROM joom_webgbooking_bookings WHERE id IN (%s) ORDER BY id' % (','.join(NEW37), ','.join(str(v) for v in PAGE_IDS) or '0')) == snap['new37'], '')
@@ -206,7 +217,7 @@ sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 after2 = grab(['id'] + OLD_COLS['bookings'][1:] + [c for c in cols_of('bookings') if c not in OLD_COLS['bookings']])
 check('U20 the same package again: same schema to the last index, same rows to the last column, one location, one operator',
       'successfully' in out and schema_sig() == sig and after2 == after1 and (sql('SELECT COUNT(*) FROM joom_webgbooking_locations'), sql('SELECT COUNT(*) FROM joom_webgbooking_operators'), sql('SELECT COUNT(*) FROM joom_webgbooking_bookings')) == cnt, out)
-check('U21 the scheduled task and the update sites are still the same after the second install', tasks() == snap['tasks'] and update_sites() == snap['sites'], '')
+check('U21 the scheduled task and the update sites are still the same after the second install', tasks() == snap['tasks'] and task_runs() == snap['task_runs'] and update_sites() == snap['sites'], '')
 rr = book('hour', day(8), '10:00', email='dopo@example.invalid', name='Dopo Aggiornamento')
 check('U22 a booking made after the update works (Google, email)', rr.get('ok') is True and sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='dopo@example.invalid' AND google_event_id IS NOT NULL AND google_event_id<>''") == '1', rr)
 check('U23 and it is written whole: operator, location, UTC instants', sql("SELECT COUNT(*) FROM joom_webgbooking_bookings WHERE customer_email='dopo@example.invalid' AND operator_id=%s AND location_id=%s AND start_utc IS NOT NULL" % (oid, lid)) == '1', '')

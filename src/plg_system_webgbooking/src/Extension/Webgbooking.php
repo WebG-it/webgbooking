@@ -7409,6 +7409,16 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /**
+     * One turn of the every-minute routine, for the packages (Studio, Comunicazione). null = no package listens and nothing was done.
+     *
+     * @return ?array{ok:bool, results:array<string,array{done:int,failed:int}>}
+     */
+    public function runTick(): ?array
+    {
+        return Events::tick();
+    }
+
+    /**
      * Send the due reminder emails. Idempotent and safe to call from several processes at once:
      * each reminder is claimed with an atomic compare-and-set on `reminders_sent` BEFORE sending, so one
      * booking never gets the same reminder twice; if sending fails the claim is released for the next run.

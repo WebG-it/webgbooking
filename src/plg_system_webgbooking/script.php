@@ -160,6 +160,8 @@ return new class () implements InstallerScriptInterface {
                 'cancel_reason'         => 'VARCHAR(500) NULL',
                 // 0.39.0: when the staff sent the confirmation again (at most three instants of the last day): the limit needs them
                 'resends'               => 'VARCHAR(40) NULL',
+                // Studio 1.1: the version of the Google event after OUR last write (its etag), to tell our own changes from the ones made in the calendar
+                'gcal_etag'             => 'VARCHAR(190) NULL',
             ];
             foreach ($newCols as $name => $def) {
                 try {
@@ -355,7 +357,7 @@ return new class () implements InstallerScriptInterface {
 
     /**
      * 0.37.0 schema (plan, paragraphs 2.1 to 2.3). Every statement stands alone: one that fails is reported and the others still run.
-     * `#__webgbooking_sessions` and the Google channels table are NOT created here: they belong to later releases.
+     * `#__webgbooking_sessions` is NOT created here: it belongs to a later release.
      *
      * @param   string[]  $problems  collected errors
      */
@@ -401,6 +403,16 @@ return new class () implements InstallerScriptInterface {
             'staff' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('user_id') . ' INT UNSIGNED NOT NULL,' . $n('scope') . " VARCHAR(10) NOT NULL DEFAULT 'all',"
                 . $n('scope_id') . ' INT UNSIGNED NULL,' . $n('level') . " VARCHAR(8) NOT NULL DEFAULT 'view',"
                 . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_user') . ' (' . $n('user_id') . ')',
+            // Studio 1.1: the channels Google notifies the site through, one row each. The core only holds the table, a package fills it. Of the token only
+            // the hash is kept; every date is UTC; sync_token = where the last reading of the calendar stopped
+            'gcal_channels' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('calendar_id') . ' VARCHAR(190) NOT NULL,'
+                . $n('owner_type') . " VARCHAR(10) NOT NULL DEFAULT 'operator'," . $n('owner_id') . ' INT UNSIGNED NULL,'
+                . $n('channel_id') . ' VARCHAR(64) NOT NULL,' . $n('resource_id') . ' VARCHAR(190) NULL,' . $n('token_hash') . ' CHAR(64) NOT NULL,'
+                . $n('expiration') . ' DATETIME NULL,' . $n('sync_token') . ' TEXT NULL,' . $n('dirty') . ' TINYINT NOT NULL DEFAULT 0,' . $n('dirty_at') . ' DATETIME NULL,'
+                . $n('last_sync') . ' DATETIME NULL,' . $n('last_error') . ' VARCHAR(190) NULL,' . $n('errors') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $n('state') . ' TINYINT NOT NULL DEFAULT 1,'
+                . 'PRIMARY KEY (' . $n('id') . '),UNIQUE KEY ' . $n('uq_channel') . ' (' . $n('channel_id') . '),KEY ' . $n('idx_calendar') . ' (' . $n('calendar_id') . ',' . $n('state') . '),'
+                . 'KEY ' . $n('idx_dirty') . ' (' . $n('state') . ',' . $n('dirty') . '),KEY ' . $n('idx_expiration') . ' (' . $n('state') . ',' . $n('expiration') . ')',
         ];
         foreach ($tables as $name => $body) {
             try {

@@ -27,7 +27,7 @@ final class Probe extends CMSPlugin implements SubscriberInterface
             E\BuilderElementsEvent::NAME => 'elements',
             E\LicenceStatusEvent::NAME => 'licence',
             E\PackAdminEvent::NAME => 'adminPack',
-        ];
+        ] + (class_exists(E\TickEvent::class) ? [E\TickEvent::NAME => 'tick'] : []);
     }
 
     private function cfg(): array
@@ -161,6 +161,21 @@ final class Probe extends CMSPlugin implements SubscriberInterface
             $e->redirectTo('index.php?option=com_webgbooking', 'probe-saved');
         } else {
             $e->handle('<p id="probe-screen">probe</p>', 'Probe');
+        }
+    }
+
+    /** Studio 1.1, G1: the turn of the every-minute routine. */
+    public function tick(E\TickEvent $e): void
+    {
+        $this->log($e->getName(), ['at' => $e->getStartedAt(), 'over' => $e->isOver()]);
+        $c = $this->cfg();
+        if (!empty($c['tick'])) {
+            $e->report('probe', (int) $c['tick'][0], (int) $c['tick'][1]);
+            $e->report('probe', 1);
+            $e->report('Bad name!', 9, 9);
+        }
+        if (!empty($c['throw_tick'])) {
+            throw new \RuntimeException('probe tick misbehaves');
         }
     }
 

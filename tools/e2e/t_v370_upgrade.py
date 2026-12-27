@@ -6,7 +6,7 @@ Installs the published 0.36.4 package, makes bookings the old way (free with Goo
 the table around the clock changes of Europe/Rome and one with a time that does not parse), takes a snapshot of every old column and of the slots of a month
 for several elements, installs the NEW package over it and checks:
   - the old columns of every old table are identical, the Google row and the options too;
-  - the new columns and tables exist, with the indexes, and `sessions` / `gcal_channels` do NOT exist yet;
+  - the new columns and tables exist, with the indexes, and `sessions` does NOT exist yet;
   - ONE default location (title = site name, hours NULL, site time zone) and ONE default operator (title = host option, use_site_hours 1, calendars NULL);
   - operator_id / location_id on every booking; start_utc / end_utc right (checked by hand on a winter and a summer case and on one that straddles the
     spring change), a row that does not parse stays empty and nothing breaks;
@@ -33,7 +33,7 @@ _z = sorted(glob.glob(os.path.join(ROOT, 'dist', 'pkg_webgbooking-*.zip')), key=
 NEWZ = os.environ.get('WGB_E2E_NEWZIP') or _z[-1]
 
 NEW_TABLES = ['locations', 'resources', 'operators', 'service_operator', 'service_resource', 'schedules', 'exceptions', 'staff', 'booking_resource']
-NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats']
+NEW_BOOKING_COLS = ['operator_id', 'location_id', 'resource_id', 'service_id', 'start_utc', 'end_utc', 'origin', 'internal_notes', 'attendance', 'sync_state', 'resource_event_id', 'session_id', 'seats', 'gcal_etag']
 NEW_SERVICE_COLS = ['kind', 'grid_step', 'any_mode', 'category']
 NEW_INDEXES = ['idx_operator_start', 'idx_resource_start', 'idx_location_start', 'idx_session']
 
@@ -174,8 +174,8 @@ out = install(NEWZ)
 check('U5 the new package (%s) installs over it' % os.path.basename(NEWZ), 'successfully' in out, out)
 sh(['docker', 'cp', os.path.join(HERE, 'mock') + '/.', J + ':/tmp/mock/'])
 
-check('U6 the nine new tables exist (the ninth, booking_resource, is 0.38.0) and `sessions` / `gcal_channels` do not (they belong to later releases)', all(table_exists(t) for t in NEW_TABLES) and not table_exists('sessions') and not table_exists('gcal_channels'), [t for t in NEW_TABLES if not table_exists(t)])
-check('U7 the thirteen new columns of the bookings, the four of the event types and the four indexes exist',
+check('U6 the nine new tables exist (the ninth, booking_resource, is 0.38.0) with `gcal_channels` (Studio 1.1), and `sessions` does not (it belongs to a later release)', all(table_exists(t) for t in NEW_TABLES) and table_exists('gcal_channels') and not table_exists('sessions'), [t for t in NEW_TABLES if not table_exists(t)])
+check('U7 the fourteen new columns of the bookings, the four of the event types and the four indexes exist',
       set(NEW_BOOKING_COLS) <= set(cols_of('bookings')) and set(NEW_SERVICE_COLS) <= set(cols_of('eventtypes')) and all(sql("SHOW INDEX FROM joom_webgbooking_bookings WHERE Key_name='%s'" % ix) for ix in NEW_INDEXES),
       (set(NEW_BOOKING_COLS) - set(cols_of('bookings')), set(NEW_SERVICE_COLS) - set(cols_of('eventtypes'))))
 check('U8 the new columns come after the old ones (nothing moved, nothing removed)', cols_of('bookings')[:len(OLD_BOOKING_COLS)] == OLD_BOOKING_COLS and cols_of('eventtypes')[:len(OLD_SERVICE_COLS)] == OLD_SERVICE_COLS, '')

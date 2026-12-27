@@ -27,6 +27,7 @@ use WebG\Plugin\System\Webgbooking\Event\PackAdminEvent;
 use WebG\Plugin\System\Webgbooking\Event\PackApiEvent;
 use WebG\Plugin\System\Webgbooking\Event\SlotsFilterEvent;
 use WebG\Plugin\System\Webgbooking\Event\StepListEvent;
+use WebG\Plugin\System\Webgbooking\Event\TickEvent;
 
 /**
  * The one place that sends the typed events of the core to the plugins of the group "webgbooking" (the packages).
@@ -209,6 +210,32 @@ final class Events
         if (self::listening(AfterStatusChangeEvent::NAME)) {
             self::dispatch(new AfterStatusChangeEvent($row, $origin, $previousStatus));
         }
+    }
+
+    /**
+     * One turn of the every-minute routine. null = no package listens, nothing was sent. Unlike the events of a booking a failure is not only logged:
+     * "ok" is false, so the Task Scheduler shows that the turn did not go through.
+     *
+     * @return  ?array{ok:bool,results:array<string,array{done:int,failed:int}>}
+     */
+    public static function tick(): ?array
+    {
+        if (!self::listening(TickEvent::NAME)) {
+            return null;
+        }
+        $event = new TickEvent();
+        $ok    = true;
+        // one by one, not with dispatch(): a package that fails at every turn must not take the turn away from the others
+        foreach (Factory::getApplication()->getDispatcher()->getListeners(TickEvent::NAME) as $listener) {
+            try {
+                $listener($event);
+            } catch (\Throwable $e) {
+                $ok = false;
+                self::log($event->getName() . ': ' . \get_class($e));
+            }
+        }
+
+        return ['ok' => $ok, 'results' => $event->getResults()];
     }
 
     /**

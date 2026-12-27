@@ -119,6 +119,13 @@ switch ($op) {
         $eng = $app->bootPlugin('webgbooking', 'system');
         $out = isset($arg['id']) ? ($arg['m'] === 'adminCancelBooking' ? $eng->adminCancelBooking((int) $arg['id'], \WebG\Plugin\System\Webgbooking\Service\StaffScope::unrestricted()) : $eng->{$arg['m']}((int) $arg['id'])) : $eng->{$arg['m']}();
         break;
+    case 'tick':
+        // Studio 1.1 G1: two packages, the first one fails: the second still has its turn
+        S\Events::listening(E\TickEvent::NAME);
+        $app->getDispatcher()->addListener(E\TickEvent::NAME, static function () { throw new \LogicException('first one fails'); }, 5);
+        $app->getDispatcher()->addListener(E\TickEvent::NAME, static function (E\TickEvent $e) { $e->report('second', 4); $e->report('second', -3, -1); }, 1);
+        $out = S\Events::tick();
+        break;
     case 'status_changed':
         // the model is the admin's: it acts for a user (roles with a scope, S1-7), here the super user of the test site
         $app->loadIdentity(Factory::getContainer()->get(\Joomla\CMS\User\UserFactoryInterface::class)->loadUserByUsername('admin'));

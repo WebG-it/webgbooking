@@ -9,6 +9,7 @@
  * Task Scheduler routine that sends the WebG Booking appointment reminders. The logic itself lives in the
  * booking system plugin (runReminders); this plugin only gives it a slot in Joomla's Scheduled Tasks, which
  * run from the lazy scheduler (site traffic) or from a system cron, whichever the site uses.
+ * A second routine gives the packages a turn every minute: its row is created only by a package that needs it.
  */
 
 namespace WebG\Plugin\Task\Webgbookingreminders\Extension;
@@ -31,11 +32,18 @@ final class Webgbookingreminders extends CMSPlugin implements SubscriberInterfac
     /** Routine id: it is the `type` of the scheduled task row. */
     public const ROUTINE = 'plg_task_webgbooking_reminders';
 
+    /** The turn of the packages, every minute. The core never creates a task of this type. */
+    public const ROUTINE_TICK = 'plg_task_webgbooking_tick';
+
     /** @var string[] */
     protected const TASKS_MAP = [
         self::ROUTINE => [
             'langConstPrefix' => 'PLG_TASK_WEBGBOOKINGREMINDERS_TASK',
             'method'          => 'sendReminders',
+        ],
+        self::ROUTINE_TICK => [
+            'langConstPrefix' => 'PLG_TASK_WEBGBOOKINGREMINDERS_TICK',
+            'method'          => 'giveTurn',
         ],
     ];
 
@@ -85,6 +93,45 @@ final class Webgbookingreminders extends CMSPlugin implements SubscriberInterfac
             return TaskStatus::OK;
         } catch (\Throwable $e) {
             $this->logTask(Text::sprintf('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_FAILED', $e->getMessage()), 'error');
+
+            return TaskStatus::KNOCKOUT;
+        }
+    }
+
+    /** Give the packages their turn through the booking system plugin. Without a package that listens there is nothing to do, and that is fine. */
+    protected function giveTurn(ExecuteTaskEvent $event): int
+    {
+        try {
+            if (!PluginHelper::isEnabled('system', 'webgbooking')) {
+                return TaskStatus::OK;
+            }
+
+            $system = Factory::getApplication()->bootPlugin('webgbooking', 'system');
+
+            if (!method_exists($system, 'runTick')) {
+                $this->logTask(Text::_('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_NOENGINE'), 'error');
+
+                return TaskStatus::NO_RUN;
+            }
+
+            $turn = $system->runTick();
+            // every minute: only what was done is worth a line
+            foreach ($turn['results'] ?? [] as $pack => $r) {
+                if ($r['done'] > 0 || $r['failed'] > 0) {
+                    $this->logTask(Text::sprintf('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_TICK', $pack, $r['done'], $r['failed']), $r['failed'] > 0 ? 'warning' : 'info');
+                }
+            }
+
+            if ($turn !== null && !$turn['ok']) {
+                $this->logTask(Text::_('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_TICK_FAILED'), 'error');
+
+                return TaskStatus::KNOCKOUT;
+            }
+
+            return TaskStatus::OK;
+        } catch (\Throwable $e) {
+            // the class only: the message of an exception may carry data of a customer
+            $this->logTask(Text::sprintf('PLG_TASK_WEBGBOOKINGREMINDERS_LOG_FAILED', \get_class($e)), 'error');
 
             return TaskStatus::KNOCKOUT;
         }
