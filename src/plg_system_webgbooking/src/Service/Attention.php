@@ -52,7 +52,9 @@ final class Attention
             return $fx === 'failed' ? 'FX_FAILED' : 'FX_RETRY';
         }
         if ($status === 'confirmed' && (string) ($b->sync_state ?? '') === 'review') {
-            return 'SYNC';
+            $why = strtoupper((string) ($b->review_why ?? ''));
+
+            return 'SYNC' . (\in_array($why, ['SLOT', 'PAST', 'SERVICE', 'SHAPE', 'GONE'], true) ? '_' . $why : '');
         }
         if ($status === 'cancelled' && (string) ($b->payment_status ?? '') === 'paid') {
             return 'REFUND';

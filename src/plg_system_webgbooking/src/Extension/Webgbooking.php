@@ -60,6 +60,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
     use StaffBooking;
     use StaffDecision;
+    use ExternalBooking;
 
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
     public const ASSET_VER = '0.39.0';
@@ -7165,7 +7166,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** Shared cancellation: DB status, Google event, email. $byAdmin: done by the staff; $tell false: the customer is not written to. */
-    private function cancelRow(object $row, bool $byAdmin, bool $tell = true, string $reason = ''): array
+    private function cancelRow(object $row, bool $byAdmin, bool $tell = true, string $reason = '', string $origin = ''): array
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $seq  = (int) ($row->seq ?? 0) + 1;
@@ -7188,7 +7189,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $row->status      = 'cancelled';
         $row->seq         = $seq;
         $row->_quiet      = !$tell && !$none;   // the log says "chose not to tell" only of who chose it
-        Events::afterCancel($row, (string) $row->prev_status, $byAdmin ? 'staff' : 'web');
+        Events::afterCancel($row, (string) $row->prev_status, $origin ?: ($byAdmin ? 'staff' : 'web'));
 
         // A booking that never got paid was never confirmed to the customer: just release the hold.
         if (\in_array($row->prev_status ?? '', ['awaiting_payment', 'expired', 'needs_review'], true) && ($row->payment_status ?? '') !== 'paid') {
@@ -7200,12 +7201,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
 
         $google = null;
-        if (!empty($row->google_event_id)) {
+        if (!empty($row->google_event_id) && $origin !== 'google') {   // cancelled in the calendar: it is already gone from there
             $google = $this->deleteGoogleEvent($row, $tell);
         }
 
-        $mail = $this->notifyCancellation($row, $byAdmin, $tell);
-        $this->fireHook($row, 'booking.cancelled', ['cancelled_by' => $byAdmin ? 'staff' : 'customer'] + ($tell ? [] : ['customer_notified' => false]));
+        $mail = $this->notifyCancellation($row, $byAdmin, $tell, $origin !== 'google');
+        $this->fireHook($row, 'booking.cancelled', ['cancelled_by' => $byAdmin ? 'staff' : 'customer'] + ($origin === 'google' ? ['via' => 'google_calendar'] : []) + ($tell ? [] : ['customer_notified' => false]));
         $this->sheetSync((int) $row->id);
 
         return ['status' => 'ok', 'google' => $google, 'mail' => $mail, 'refund' => ($row->payment_status ?? '') === 'paid', 'quiet' => !$tell && !$none, 'nomail' => !self::hasMail($row)];
@@ -7435,6 +7436,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             $token = $this->googleAccessToken((string) $g->refresh_token);
             if ($token === '') {
+                $this->googleBehind($row);
                 return;
             }
 
@@ -7450,22 +7452,40 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'description' => $this->gcalDescription($row),
                 'location'    => $this->gcalLocation($row),
             ];
+            if (($row->gcal_etag ?? '') === self::GCAL_GONE) {
+                $body['status'] = 'confirmed';   // deleted there, kept here: it goes back into the calendar
+            }
             $r = $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $body, $updates);
             if ($r['code'] === 404 && ($other = $this->otherCalendar($g, $token, $row, $cal)) !== null) {
                 $cal = $other;
                 $r   = $this->googleCalendar()->patchEvent($token, $cal, (string) $row->google_event_id, $body, $updates);
             }
             $this->keepGoogleState($row, $cal, $r);
+            // an event that is no longer there (404, 410) was deleted by somebody: that is news, not a write to do again
+            if (!$r['ok'] && !\in_array($r['code'], [404, 410], true)) {
+                $this->googleBehind($row);
+            }
         } catch (\Throwable $e) {
+        }
+    }
+
+    /** A write to the event did not go through: Google still has the old time. Said on the booking, or the sync of a package would take it for a change of the staff. */
+    private function googleBehind(object $row): void
+    {
+        $db = Factory::getContainer()->get(DatabaseInterface::class);
+        if ((int) ($row->id ?? 0) > 0 && !empty($row->google_event_id) && Planner::hasColumn($db, 'gcal_etag')) {
+            $row->gcal_etag = self::GCAL_BEHIND;
+            $upd            = (object) ['id' => (int) $row->id, 'gcal_etag' => self::GCAL_BEHIND];
+            $db->updateObject('#__webgbooking_bookings', $upd, 'id');
         }
     }
 
     /**
      * Cancellation emails. The customer gets an HTML email with an .ics CANCEL (so it disappears from
      * their calendar), unless $tell is false; staff gets a plain notice only when the customer cancelled by themselves.
-     * Returns true when the customer email was sent.
+     * Returns true when the customer email was sent. $staff false: the caller tells the staff in its own words.
      */
-    private function notifyCancellation(object $row, bool $byAdmin = false, bool $tell = true): bool
+    private function notifyCancellation(object $row, bool $byAdmin = false, bool $tell = true, bool $staff = true): bool
     {
         $sent = false;
 
@@ -7482,7 +7502,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
 
             // The staff gets the notice also when the cancellation was done from the panel: the mailbox keeps a trace of everything.
-            if ($tos) {
+            if ($tos && $staff) {
                 try {
                     $row->_byAdmin = $byAdmin;
                     $this->sendComposed($mf, $tos, $this->composeEmail($byAdmin ? ($tell ? 'staff_cancelled_admin' : 'staff_cancelled_quiet') : 'staff_cancelled', $row, ['manageUrl' => $this->manageUrl($row)]));

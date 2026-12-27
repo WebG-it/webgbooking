@@ -57,7 +57,8 @@ jx('rm -f /var/www/html/administrator/logs/webgbooking.php')
 # ------------------------------------------------------------------ A. the schema
 t = 'joom_webgbooking_gcal_channels'
 cols = sql("SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY ORDINAL_POSITION) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='joomla' AND TABLE_NAME='%s'" % t)
-check('A1 the table of the channels has the columns of the plan', cols == 'id,calendar_id,owner_type,owner_id,channel_id,resource_id,token_hash,expiration,sync_token,dirty,dirty_at,last_sync,last_error,errors,state', cols)
+check('A1 the table of the channels has the columns of the plan', sorted(cols.split(',')) == sorted('id,calendar_id,owner_type,owner_id,channel_id,resource_id,token_hash,expiration,sync_token,dirty,dirty_at,last_sync,last_try,last_error,errors,state'.split(',')), cols)
+sql('DELETE FROM %s' % t)     # the true package, when it is installed too, has already its own
 sql("INSERT INTO %s (calendar_id,owner_id,channel_id,token_hash) VALUES ('a@example.invalid',1,'chan-1',SHA2('x',256))" % t)
 check('A2 a new channel starts clean: not dirty, no errors, active, of an operator', sql('SELECT owner_type,dirty,errors,state,sync_token IS NULL FROM %s' % t) == 'operator\t0\t0\t1\t1', sql('SELECT * FROM %s' % t))
 dup = sql("INSERT INTO %s (calendar_id,owner_id,channel_id,token_hash) VALUES ('b@example.invalid',2,'chan-1',SHA2('y',256))" % t)
@@ -120,6 +121,7 @@ run(TICK)
 check('C10 the system plugin off: nothing is sent and nothing breaks', row(TICK, 'last_exit_code')[0] == '0' and ticks() == [], row(TICK, 'last_exit_code'))
 sql("UPDATE joom_extensions SET enabled=1 WHERE element='webgbooking' AND folder='system'")
 r = json.loads(jx('php /tmp/mock/events_unit.php tick').strip().splitlines()[-1])
+r['results'].pop('studio', None)     # the true package, when it is installed too
 check('C11 a package that fails does not take the turn away from the next one, and the run is still marked as failed', r == {'ok': False, 'results': {'second': {'done': 4, 'failed': 0}}}, r)
 
 # ------------------------------------------------------------------ D. tidy

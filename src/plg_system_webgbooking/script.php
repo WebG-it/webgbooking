@@ -406,12 +406,13 @@ return new class () implements InstallerScriptInterface {
                 . $n('scope_id') . ' INT UNSIGNED NULL,' . $n('level') . " VARCHAR(8) NOT NULL DEFAULT 'view',"
                 . 'PRIMARY KEY (' . $n('id') . '),KEY ' . $n('idx_user') . ' (' . $n('user_id') . ')',
             // Studio 1.1: the channels Google notifies the site through, one row each. The core only holds the table, a package fills it. Of the token only
-            // the hash is kept; every date is UTC; sync_token = where the last reading of the calendar stopped
+            // the hash is kept; every date is UTC; sync_token = where the last reading of the calendar stopped; last_sync = the last reading that
+            // went through, last_try = the last one tried, dirty_at = the last notification
             'gcal_channels' => $n('id') . ' INT UNSIGNED NOT NULL AUTO_INCREMENT,' . $n('calendar_id') . ' VARCHAR(190) NOT NULL,'
                 . $n('owner_type') . " VARCHAR(10) NOT NULL DEFAULT 'operator'," . $n('owner_id') . ' INT UNSIGNED NULL,'
                 . $n('channel_id') . ' VARCHAR(64) NOT NULL,' . $n('resource_id') . ' VARCHAR(190) NULL,' . $n('token_hash') . ' CHAR(64) NOT NULL,'
                 . $n('expiration') . ' DATETIME NULL,' . $n('sync_token') . ' TEXT NULL,' . $n('dirty') . ' TINYINT NOT NULL DEFAULT 0,' . $n('dirty_at') . ' DATETIME NULL,'
-                . $n('last_sync') . ' DATETIME NULL,' . $n('last_error') . ' VARCHAR(190) NULL,' . $n('errors') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
+                . $n('last_sync') . ' DATETIME NULL,' . $n('last_try') . ' DATETIME NULL,' . $n('last_error') . ' VARCHAR(190) NULL,' . $n('errors') . ' INT UNSIGNED NOT NULL DEFAULT 0,'
                 . $n('state') . ' TINYINT NOT NULL DEFAULT 1,'
                 . 'PRIMARY KEY (' . $n('id') . '),UNIQUE KEY ' . $n('uq_channel') . ' (' . $n('channel_id') . '),KEY ' . $n('idx_calendar') . ' (' . $n('calendar_id') . ',' . $n('state') . '),'
                 . 'KEY ' . $n('idx_dirty') . ' (' . $n('state') . ',' . $n('dirty') . '),KEY ' . $n('idx_expiration') . ' (' . $n('state') . ',' . $n('expiration') . ')',
@@ -422,6 +423,15 @@ return new class () implements InstallerScriptInterface {
             } catch (\Throwable $e) {
                 $problems[] = 'table ' . $name . ': ' . $e->getMessage();
             }
+        }
+
+        // 0.40.0: the table of the channels came with 0.39.0 without the time of the last try
+        try {
+            if (!$db->setQuery('SHOW COLUMNS FROM ' . $n('#__webgbooking_gcal_channels') . ' LIKE ' . $db->quote('last_try'))->loadResult()) {
+                $db->setQuery('ALTER TABLE ' . $n('#__webgbooking_gcal_channels') . ' ADD COLUMN ' . $n('last_try') . ' DATETIME NULL')->execute();
+            }
+        } catch (\Throwable $e) {
+            $problems[] = 'gcal_channels column last_try: ' . $e->getMessage();
         }
 
         // 0.38.0: the keys the planner reads schedules and exceptions with; a table that exists without them (made by hand, or by a partial run) gets them,

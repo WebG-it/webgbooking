@@ -1,0 +1,268 @@
+<?php
+
+/**
+ * @package     plg_system_webgbooking
+ * @author      Marco Galassi (WebG)
+ * @copyright   (C) 2026 Marco Galassi / WebG
+ * @license     GNU General Public License version 2 or later
+ */
+
+namespace WebG\Plugin\System\Webgbooking\Extension;
+
+\defined('_JEXEC') or die;
+
+use Joomla\CMS\Factory;
+use Joomla\CMS\Language\Text;
+use Joomla\Database\DatabaseInterface;
+use WebG\Plugin\System\Webgbooking\Availability\Planner;
+use WebG\Plugin\System\Webgbooking\Service\Events;
+
+/**
+ * A change made in Google Calendar by who works there, applied to the booking. The core never asks Google for changes by itself: a package reads them
+ * (Studio), decides what each one means and calls applyExternal(). Used by the class Webgbooking.
+ *
+ *  - what was done in the calendar is a fact: it is accepted also when it clashes with something, and then the booking is put among the ones to look at;
+ *  - the same emails as when the staff does it in the panel, and nothing is written back to Google (it would come back as another change);
+ *  - under the same locks as a booking from the site, so of two people who want the same time one always sees the other.
+ */
+trait ExternalBooking
+{
+    /** The event in Google is behind the booking (a write of ours did not go through): its differences are ours, not somebody's. */
+    public const GCAL_BEHIND = '!';
+    /** The event was deleted in Google and the booking was kept: that it is not there says nothing new. */
+    public const GCAL_GONE = '-';
+
+    /**
+     * Apply a change that comes from the calendar.
+     *
+     * @param   string  $decision  move | cancel | review (see ExternalChangeEvent)
+     * @param   array   $change    start, end (UTC "Y-m-d H:i:s"), calendar, etag, operator (the new one, 0 = the same), why (review only), quiet (review
+     *                             only: no email), seq (the version of the booking the change was compared with)
+     *
+     * @return  string  ok | same (nothing to do) | retry (not now, ask again) | ignored
+     */
+    public function applyExternal(int $id, string $decision, array $change): string
+    {
+        $lang = $this->keepLanguage();
+        try {
+            $this->useSiteLanguage();
+            $db  = Factory::getContainer()->get(DatabaseInterface::class);
+            $row = $this->externalRow($db, $id);
+            if ($row === null || !\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
+                return 'ignored';
+            }
+            if (isset($change['seq']) && (int) $change['seq'] !== (int) ($row->seq ?? 0)) {
+                return 'retry';
+            }
+
+            return match ($decision) {
+                'move'   => $this->externalMove($db, $row, $change),
+                'cancel' => $this->externalCancel($row),
+                'review' => $this->externalReview($db, $row, (string) ($change['why'] ?? 'other'), $change, empty($change['quiet'])),
+                default  => 'ignored',
+            };
+        } catch (\Throwable $e) {
+            // only the class: the message of an exception may carry values of the customer
+            $this->wlog('Google: a change to booking ' . $id . ' could not be applied: ' . \get_class($e));
+
+            return 'retry';
+        }
+    }
+
+    /**
+     * Write to Google again the date and the time of a booking whose event stayed behind. Nobody is told: who had to know was told when it changed.
+     * True when Google has it now.
+     */
+    public function syncGoogleEvent(int $id): bool
+    {
+        $lang = $this->keepLanguage();
+        try {
+            $this->useSiteLanguage();
+            $db  = Factory::getContainer()->get(DatabaseInterface::class);
+            $row = $this->externalRow($db, $id);
+            if ($row === null || empty($row->google_event_id) || !\in_array((string) $row->status, ['pending', 'confirmed'], true)) {
+                return false;
+            }
+            $this->rootFrom($row);
+            $this->patchGoogleEvent($row, [], 'none');
+
+            return !\in_array($this->externalRow($db, $id)->gcal_etag ?? '', [self::GCAL_BEHIND, self::GCAL_GONE], true);
+        } catch (\Throwable $e) {
+            return false;
+        }
+    }
+
+    private function externalRow(DatabaseInterface $db, int $id): ?object
+    {
+        return $id > 0 ? $db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_bookings'))->where($db->quoteName('id') . ' = ' . $id))->loadObject() : null;
+    }
+
+    private function externalMove(DatabaseInterface $db, object $row, array $change): string
+    {
+        $tz    = new \DateTimeZone($this->siteTz());
+        $utc   = new \DateTimeZone('UTC');
+        $start = new \DateTimeImmutable((string) $change['start'], $utc);
+        $end   = new \DateTimeImmutable((string) $change['end'], $utc);
+        $from  = $start->setTimezone($tz);
+        $date  = $from->format('Y-m-d');
+        $time  = $from->format('H:i');
+        $dur   = (int) round(($end->getTimestamp() - $start->getTimestamp()) / 60);
+        if ($dur < 1 || $dur > 1440) {
+            return $this->externalReview($db, $row, 'shape', $change);
+        }
+        $was  = $this->candOfRow($db, $row);
+        $op   = (int) ($change['operator'] ?? 0);
+        $swap = $op > 0 && $op !== (int) $was['id'];
+        if (!$swap && $row->booking_date === $date && $row->booking_time === $time && $this->rowDuration($row) === $dur) {
+            return 'same';
+        }
+        $why = '';
+        if ($swap) {
+            if (Planner::operatorById($db, $op) === null) {
+                return 'ignored';
+            }
+            // whoever works in the calendar gave it to somebody who does not take this service: done, and to be looked at
+            $why                = isset($this->operatorsFor($row)[$op]) || (int) ($row->service_id ?? 0) <= 0 ? '' : 'service';
+            $row->_prevOperator = (int) $was['id'];
+            $row->operator_id   = $op;
+        }
+        $prevDate = (string) $row->booking_date;
+        $prevTime = (string) $row->booking_time;
+        $seen     = (int) ($row->seq ?? 0);
+        $now      = time();
+        $ts       = $start->getTimestamp();
+
+        $row->duration_min = $dur;
+        $cand  = $this->candOfRow($db, $row);
+        $locks = $this->candLocks($db, $date, (int) $cand['id'], Planner::bookingResources($db, $row));
+        $next  = (new \DateTime($date . ' 00:00:00', $tz))->modify('+1 day')->format('Y-m-d');
+        // the calendars that cannot be read do not stop what has already been done in one of them
+        $rb    = $this->rowBusy($row, $date, $next, $tz) ?? ['cand' => $cand, 'res' => [], 'busy' => []];
+        $busy  = $rb['busy'];
+        if (isset($busy[$cand['key']])) {
+            // Google already has the event at the new time, perhaps joined with what stands next to it: that stretch is the booking itself
+            $busy[$cand['key']] = self::withoutStretch($busy[$cand['key']], $ts, $end->getTimestamp());
+        }
+        if (!Planner::acquire($db, $locks)) {
+            return 'retry';
+        }
+        try {
+            $fresh = $this->externalRow($db, (int) $row->id);
+            if ($fresh === null || !\in_array((string) $fresh->status, ['pending', 'confirmed'], true)) {
+                return 'ignored';
+            }
+            if ((int) ($fresh->seq ?? 0) !== $seen) {
+                return 'retry';
+            }
+            if ($ts < $now) {
+                $why = 'past';
+            } elseif ($why === '' && !$this->freeFor($date, $time, $tz, $now, ['iv' => 1] + self::sameTime($this->slotConfig($this->eventFromRow($row))), $rb['cand'], $rb['res'], $busy, (int) $row->id)) {
+                $why = 'slot';
+            }
+            $changes = (object) (['id' => (int) $row->id, 'booking_date' => $date, 'booking_time' => $time, 'duration_min' => $dur, 'updated' => Factory::getDate()->toSql(), 'seq' => $seen + 1]
+                + Planner::utcRange($db, $date, $time, $tz, $dur) + $this->externalState($change));
+            if ($swap) {
+                $changes->operator_id = $op;
+            }
+            if ((int) ($row->resource_id ?? 0) <= 0 && (int) ($row->operator_id ?? 0) > 0 && Planner::hasColumn($db, 'location_id')) {
+                $loc = Planner::locationFor($db, (int) $row->operator_id, null, $date, (int) substr($time, 0, 2) * 60 + (int) substr($time, 3, 2));
+                if ($loc > 0 && $loc !== (int) ($row->location_id ?? 0)) {
+                    $changes->location_id = $row->location_id = $loc;
+                }
+            }
+            $plan = json_decode((string) ($row->reminder_cfg ?? ''), true);
+            if (\is_array($plan)) {
+                $changes->reminders_sent = (string) json_encode($this->pastOffsets($plan, $ts, $now));
+            }
+            // a new time clears the doubt of the old one, or brings its own
+            $changes->sync_state = $why === '' ? null : 'review';
+            $changes->review_why = $why === '' ? null : $why;
+            $db->updateObject('#__webgbooking_bookings', $changes, 'id', true);
+        } finally {
+            Planner::release($db, $locks);
+        }
+
+        foreach (get_object_vars($changes) as $k => $v) {
+            $row->$k = $v;
+        }
+        $row->_prevDate = $prevDate;
+        $row->_prevTime = $prevTime;
+        // an appointment dragged into the past is somebody putting the calendar in order, not news for who booked
+        if ($why !== 'past' && self::hasMail($row)) {
+            $this->notify($row, true, 'customer');
+        }
+        $this->fireHook($row, 'booking.rescheduled', ['previous_date' => $prevDate, 'previous_time' => $prevTime, 'rescheduled_by' => 'staff', 'via' => 'google_calendar']);
+        $this->sheetSync((int) $row->id);
+        Events::afterReschedule($row, $prevDate, $prevTime, 'google');
+        if ($why !== '') {
+            $this->tellReview($row, $why);
+        }
+
+        return 'ok';
+    }
+
+    private function externalCancel(object $row): string
+    {
+        $this->cancelRow($row, true, true, '', 'google');
+        $paid = ($row->payment_status ?? '') === 'paid';
+        $this->alertStaff('gcancel:' . (int) $row->id . ':' . (int) $row->seq, Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_CANCELLED_SUBJECT', (int) $row->id),
+            Text::_('PLG_SYSTEM_WEBGBOOKING_GCAL_CANCELLED_BODY') . ($paid ? "\n" . Text::_('PLG_SYSTEM_WEBGBOOKING_GCAL_CANCELLED_PAID') : ''), 24, $row);
+
+        return 'ok';
+    }
+
+    /** Nothing changes in the appointment: it goes among the ones to look at, with the reason. */
+    private function externalReview(DatabaseInterface $db, object $row, string $why, array $change, bool $tell = true): string
+    {
+        $why = preg_match('/^[a-z]{1,16}$/D', $why) ? $why : 'other';
+        $new = ($row->sync_state ?? '') !== 'review' || ($row->review_why ?? '') !== $why;
+        $upd = (object) (['id' => (int) $row->id, 'sync_state' => 'review', 'review_why' => $why] + $this->externalState($change));
+        $db->updateObject('#__webgbooking_bookings', $upd, 'id');
+        if ($new && $tell) {
+            $this->tellReview($row, $why);
+        }
+
+        return 'ok';
+    }
+
+    /** The event as it is now in the calendar: from here on this is the version the booking knows. */
+    private function externalState(array $change): array
+    {
+        $out = [];
+        foreach (['etag' => 'gcal_etag', 'calendar' => 'gcal_calendar'] as $k => $col) {
+            if (trim((string) ($change[$k] ?? '')) !== '') {
+                $out[$col] = mb_substr((string) $change[$k], 0, 190);
+            }
+        }
+
+        return $out;
+    }
+
+    /** One email to the staff for each thing to look at. */
+    private function tellReview(object $row, string $why): void
+    {
+        $key = 'PLG_SYSTEM_WEBGBOOKING_GCAL_REVIEW_' . strtoupper($why);
+        $this->alertStaff('greview:' . (int) $row->id . ':' . (int) ($row->seq ?? 0) . ':' . $why, Text::sprintf('PLG_SYSTEM_WEBGBOOKING_GCAL_REVIEW_SUBJECT', (int) $row->id),
+            Text::_(Factory::getApplication()->getLanguage()->hasKey($key) ? $key : 'PLG_SYSTEM_WEBGBOOKING_GCAL_REVIEW_OTHER'), 24, $row);
+    }
+
+    /** Busy times without one stretch: what goes over its edges stays. @param list<array{0:int,1:int}> $busy */
+    private static function withoutStretch(array $busy, int $from, int $to): array
+    {
+        $out = [];
+        foreach ($busy as $b) {
+            if ($b[1] <= $from || $b[0] >= $to) {
+                $out[] = $b;
+                continue;
+            }
+            if ($b[0] < $from) {
+                $out[] = [$b[0], $from];
+            }
+            if ($b[1] > $to) {
+                $out[] = [$to, $b[1]];
+            }
+        }
+
+        return $out;
+    }
+}

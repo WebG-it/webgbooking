@@ -458,6 +458,10 @@ trait StaffBooking
                     if ($swap) {
                         $changes->operator_id = $operator;
                     }
+                    if (($row->sync_state ?? '') === 'review') {
+                        // the staff has chosen a time: the doubt that came from the calendar is over
+                        $changes->sync_state = '';
+                    }
                     if ($newLoc > 0 && $newLoc !== (int) ($row->location_id ?? 0) && Planner::hasColumn($db, 'location_id')) {
                         $changes->location_id = $newLoc;
                         $row->location_id     = $newLoc;

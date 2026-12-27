@@ -46,7 +46,7 @@ final class ActivityLog
 
     public static function moved(object $row, string $date, string $time, string $origin): void
     {
-        self::write('MOVED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER', ['before' => self::when($date, $time) . (($o = (int) ($row->_prevOperator ?? 0)) > 0 ? ', ' . (self::operators()[$o] ?? '') : '')]);
+        self::write('MOVED', $row, self::actor($origin), ['before' => self::when($date, $time) . (($o = (int) ($row->_prevOperator ?? 0)) > 0 ? ', ' . (self::operators()[$o] ?? '') : '')]);
     }
 
     /** The data of who booked were corrected: which fields, never what they say. @param list<string> $fields */
@@ -64,7 +64,17 @@ final class ActivityLog
     public static function cancelled(object $row, string $origin): void
     {
         // who cancels may choose not to tell the customer: the line says so
-        self::write($origin === 'staff' && !empty($row->_quiet) ? 'CANCELLED_QUIET' : 'CANCELLED', $row, $origin === 'staff' ? 'STAFF' : 'CUSTOMER');
+        self::write($origin === 'staff' && !empty($row->_quiet) ? 'CANCELLED_QUIET' : 'CANCELLED', $row, self::actor($origin));
+    }
+
+    /** Who did it: the staff in the panel, somebody in Google Calendar (who, Google does not say), or who booked. */
+    private static function actor(string $origin): string
+    {
+        return match ($origin) {
+            'staff'  => 'STAFF',
+            'google' => 'GOOGLE',
+            default  => 'CUSTOMER',
+        };
     }
 
     /** A status that changes without the staff comes from a payment received or run out: nobody pressed anything. */
@@ -150,7 +160,7 @@ final class ActivityLog
             }
             $app  = Factory::getApplication();
             $actor = self::$byMail && $actor === 'STAFF' ? 'MAIL' : $actor;
-            $user = \in_array($actor, ['AUTO', 'MAIL'], true) ? null : $app->getIdentity();
+            $user = \in_array($actor, ['AUTO', 'MAIL', 'GOOGLE'], true) ? null : $app->getIdentity();
             // a customer signed in to the site stays without a name; who works on the bookings keeps it wherever they act from
             if ($actor === 'CUSTOMER' && $user instanceof User && !$user->authorise('core.manage', 'com_webgbooking')) {
                 $user = null;
