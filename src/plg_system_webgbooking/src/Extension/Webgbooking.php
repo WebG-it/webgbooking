@@ -64,7 +64,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     use ExternalBooking;
 
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
-    public const ASSET_VER = '0.39.0';
+    public const ASSET_VER = '0.40.0';
 
     protected $autoloadLanguage = true;
 
@@ -1903,11 +1903,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         $connected = $this->googleConnected();
         $copy      = $connected && $this->googleCopy();
+        $unsure    = $copy && $this->copyUnsure;
 
         // 1. Google event (+ Meet link unless it is a phone call)
         if (empty($steps['google'])) {
             try {
-                if ($copy) {
+                if ($unsure) {
+                    $failed[] = 'google';
+                } elseif ($copy) {
                     $steps['google'] = 'copy';   // not written: googleConfirmSite() takes it up again
                 } elseif (!$connected) {
                     $steps['google'] = true;
@@ -1998,7 +2001,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
         // 6. Google Sheet row
         if (empty($steps['sheet'])) {
-            if ($copy) {
+            if ($unsure) {
+                $failed[] = 'sheet';
+            } elseif ($copy) {
                 $steps['sheet'] = 'copy';
             } elseif ($this->appendToSheet($row)) {
                 $steps['sheet'] = true;
@@ -6919,6 +6924,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Is this installation a copy (staging, a restored backup) of the one that was connected to Google? null = not looked at yet in this request. */
     private ?bool $isCopy = null;
 
+    /** The last look at it failed: nothing is written now, but it is tried again as any other step that did not go through. */
+    private bool $copyUnsure = false;
+
     /** Where this installation lives: its database and, when a browser asks (the command line may see another path), its folder. */
     private function installation(): array
     {
@@ -6945,6 +6953,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if ($this->googleConn() === null) {
             return false;
         }
+        $this->copyUnsure = false;
         try {
             $db   = Factory::getContainer()->get(DatabaseInterface::class);
             $n    = $db->quoteName(...);
@@ -6978,6 +6987,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             return $copy;
         } catch (\Throwable $e) {
+            $this->copyUnsure = $this->isCopy === null;
+
             return $this->isCopy ?? true;   // not known: better one write late than one on the appointments of another site
         }
     }

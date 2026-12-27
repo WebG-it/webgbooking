@@ -1,13 +1,17 @@
 # Changelog
 
-## In lavorazione (0.40.0): il calendario si collega con un link
+## 0.40.0, 27-12-2026 (pacchetto, componente e plugin): il calendario si collega con un link, pagina Pacchetti, Google a due vie con Studio
+
+**Chi ha la 0.37.0 o successive** aggiorna da "Trova aggiornamenti": prenotazioni, orari proposti, email, pagamenti e collegamento Google restano quelli di prima. Nessuna prenotazione viene toccata dall'aggiornamento. Chi non collega nessun link e non ha pacchetti non vede cambiare niente. **WebG Booking Studio 1.1 richiede questa versione.**
 
 1. **Collegare un calendario incollando un link.** In Componenti, WebG Booking, Google si incolla l'indirizzo segreto iCal del proprio calendario (Google, Outlook, Apple o qualunque indirizzo `.ics`) e gli orari occupati non vengono proposti a chi prenota. Non servono Google Cloud, chiavi o account da sviluppatore. Un calendario vale per tutti o per una sola persona; se ne possono collegare piu' di uno. Contano le ripetizioni con le loro eccezioni, gli impegni di tutto il giorno e i fusi orari; non contano quelli segnati come liberi, annullati o rifiutati, ne' le prenotazioni di questo stesso sito.
-2. **E' in sola lettura.** Il link non scrive le prenotazioni nel calendario e non crea il Meet: per quello resta il collegamento completo con l'account Google, che continua a funzionare come prima.
+2. **E' in sola lettura.** Il link non scrive le prenotazioni nel calendario e non crea il Meet: per quello resta il collegamento completo con l'account Google, che continua a funzionare come prima. Chi pubblica il calendario puo' aggiornarlo in ritardo (Google anche di ore).
 3. **Se il calendario non risponde** vale l'ultima lettura riuscita per 6 ore, con un avviso allo staff dopo la prima; poi non si propongono orari per chi usa quel calendario, finche' non torna a rispondere.
 4. **Riservatezza.** L'indirizzo si salva cifrato, non viene piu' mostrato e non finisce nei registri; del calendario si salvano solo le fasce occupate, mai titoli o nomi.
-
-Chi aggiorna e non collega nessun link non vede cambiare niente.
+5. **Pagina Pacchetti.** Chi compra Studio incolla la chiave, vede lo stato della licenza e preme Installa. La voce di menu compare a chi ha un pacchetto; la prima volta ci si arriva dal rimando in fondo alla pagina Google o da `index.php?option=com_webgbooking&view=packs`. La libreria delle licenze e' compresa nel pacchetto e si installa solo se manca o e' piu' vecchia.
+6. **Il calendario di una prenotazione si ricorda.** Se si cambia il calendario in cui si scrive, gli eventi gia' creati seguono al primo cambio di quella prenotazione (spostamento, modifica, annullo) invece di restare doppi. Se un fornitore di Studio ha un calendario suo, i nuovi appuntamenti vanno li'.
+7. **Una copia del sito non scrive nel calendario vero.** Il sito si riconosce da database, prefisso e cartella: una copia (staging, prova) continua a leggere gli occupati ma non crea, sposta o cancella eventi, e lo dice nella pagina Google. **Chi sposta il sito vero su un altro database, prefisso o cartella preme "Questo e' il sito vero"** una volta. Una copia fatta prima di questa versione non viene riconosciuta: prima di aggiornarla si scollega Google sulla copia, altrimenti scrive nel calendario vero.
+8. **Calendario cancellato in Google.** Se il calendario scelto non esiste piu' non si propongono orari per quella persona e lo staff riceve un avviso, invece di risultare sempre libera.
 
 ## 0.39.0, 27-12-2026 (pacchetto, componente e plugin): agenda, permessi di Joomla, API, pagina di prenotazione nuova
 
