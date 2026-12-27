@@ -25,7 +25,13 @@ final class AdminMenu
             return [];
         }
 
-        return Events::dispatch(new AdminMenuEvent())->getItems();
+        $items = Events::dispatch(new AdminMenuEvent())->getItems();
+        // the page of the packages: only where there is one, so that a site without packages sees nothing new
+        if (Capabilities::declared() && Factory::getApplication()->getIdentity()?->authorise('core.admin', 'com_webgbooking')) {
+            $items[] = ['pack' => '', 'label' => 'COM_WEBGBOOKING_PACKS_MENU', 'link' => 'index.php?option=com_webgbooking&view=packs', 'current' => null];
+        }
+
+        return $items;
     }
 
     /** A small navigation strip for the top of the admin lists; '' without entries. */

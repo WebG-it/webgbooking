@@ -12,10 +12,80 @@
 
 \defined('_JEXEC') or die;
 
+use Joomla\CMS\Installer\Installer;
 use Joomla\CMS\Installer\InstallerAdapter;
 use Joomla\CMS\Installer\InstallerScriptInterface;
 use Joomla\CMS\Factory;
 use Joomla\Database\DatabaseInterface;
+
+/** Installs pkg_webglicense from a zip only when it is missing or older. The class has a name of its own: the script of another WebG product may run in the same request. */
+final class WebgBookingLicenceLoader
+{
+    /** @return string installed | upgraded | kept | no_zip | failed */
+    public static function ensure(string $zip): string
+    {
+        if (!is_file($zip) || !class_exists(\ZipArchive::class)) {
+            return 'no_zip';
+        }
+        $bundled = self::zipVersion($zip);
+        if ($bundled === null) {
+            return 'failed';
+        }
+        $installed = self::installedVersion();
+        if ($installed !== null && version_compare($installed, $bundled, '>=')) {
+            return 'kept';
+        }
+        $tmp = rtrim((string) Factory::getApplication()->get('tmp_path'), '/\\') . '/wgl_' . bin2hex(random_bytes(6));
+        $za  = new \ZipArchive();
+        if (!mkdir($tmp, 0755, true) || $za->open($zip) !== true) {
+            return 'failed';
+        }
+        $ok = $za->extractTo($tmp);
+        $za->close();
+        if ($ok) {
+            $installer = new Installer();
+            $installer->setDatabase(Factory::getContainer()->get(DatabaseInterface::class));
+            $ok = $installer->install($tmp);
+        }
+        self::rmtree($tmp);
+
+        return $ok ? ($installed === null ? 'installed' : 'upgraded') : 'failed';
+    }
+
+    private static function zipVersion(string $zip): ?string
+    {
+        $za = new \ZipArchive();
+        if ($za->open($zip) !== true) {
+            return null;
+        }
+        $xml = $za->getFromName('pkg_webglicense.xml');
+        $za->close();
+
+        return $xml !== false && preg_match('#<version>([^<]+)</version>#', $xml, $m) ? trim($m[1]) : null;
+    }
+
+    private static function installedVersion(): ?string
+    {
+        $db   = Factory::getContainer()->get(DatabaseInterface::class);
+        $type = 'package';
+        $el   = 'pkg_webglicense';
+        $q    = $db->getQuery(true)->select($db->quoteName('manifest_cache'))->from($db->quoteName('#__extensions'))
+            ->where($db->quoteName('type') . ' = :t')->where($db->quoteName('element') . ' = :e')->bind(':t', $type)->bind(':e', $el);
+        $cache = json_decode((string) $db->setQuery($q)->loadResult(), true);
+
+        return \is_array($cache) && !empty($cache['version']) ? (string) $cache['version'] : null;
+    }
+
+    private static function rmtree(string $dir): void
+    {
+        foreach (scandir($dir) ?: [] as $f) {
+            if ($f !== '.' && $f !== '..') {
+                is_dir("$dir/$f") ? self::rmtree("$dir/$f") : unlink("$dir/$f");
+            }
+        }
+        rmdir($dir);
+    }
+}
 
 return new class () implements InstallerScriptInterface {
     /** Did the version on disk before this one already have a permission for each operator? (read before the files are replaced) */
@@ -104,6 +174,13 @@ return new class () implements InstallerScriptInterface {
         $this->ensureReminderTask();
         if (!$this->hadOperatorAcl) {
             $this->grantBookingRights();
+        }
+
+        // the licence library of the packages (page Packages): only if missing or older. Never a reason to stop: the core works without it
+        try {
+            WebgBookingLicenceLoader::ensure($adapter->getParent()->getPath('source') . '/libs/pkg_webglicense.zip');
+        } catch (\Throwable $e) {
+            // Non-fatal: the page says that it is missing.
         }
 
         // a NEW install: the Options start with the ready-made values (a component does not store them by itself, as the plugin used to)

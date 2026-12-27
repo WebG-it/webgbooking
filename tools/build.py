@@ -49,6 +49,12 @@ PAID_DIR = re.compile(r"^plg_webgbooking_")
 PAID_NS = re.compile(r"WebG\\+Plugin\\+Webgbooking\\+[A-Z]")
 PAID_NAME = re.compile(r"plg_webgbooking_|webgbooking_(studio|clinica|comunicazione|corsi)")
 
+# The licence library travels inside the package (free, GPL). It holds plg_webgbooking_licence, the plugin that answers "is this
+# package licensed?": the only name of that group allowed, and only inside this file, that must be exactly the one reviewed.
+LICENCE_ZIP = "libs/pkg_webglicense.zip"
+LICENCE_SHA = "4bd46f9513f2d672853779c771db950b91090d40a2033cd4a25b069151f08015"  # pkg_webglicense 1.2.3
+LICENCE_OK = re.compile(r"^(packages|language)/([^/]+/)*plg_webgbooking_licence\b")
+
 
 def paid_leftovers(src_root):
     """Names of the files and folders of src/ that belong to a paid package (empty list = clean)."""
@@ -79,7 +85,9 @@ def paid_in_zip(source, nested=False):
             if PAID_NAME.search(n):
                 found.append(n)
             elif n.endswith(".zip") and not nested:
-                found += ["%s/%s" % (n, x) for x in paid_in_zip(z.read(n), True)]
+                data = z.read(n)
+                ok = n == LICENCE_ZIP and hashlib.sha256(data).hexdigest() == LICENCE_SHA
+                found += ["%s/%s" % (n, x) for x in paid_in_zip(data, True) if not (ok and LICENCE_OK.match(x))]
     return found
 
 
