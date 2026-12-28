@@ -13,6 +13,7 @@ namespace WebG\Plugin\System\Webgbooking\Service;
 use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\Database\DatabaseInterface;
+use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Booking\EventTypes;
 use WebG\Plugin\System\Webgbooking\Booking\Settings;
 
@@ -45,10 +46,21 @@ final class ElementKit
     /** Name => short address of the active providers, after the first line. */
     public static function providers(string $first): array
     {
+        return self::slugs('#__webgbooking_operators', $first);
+    }
+
+    /** Name => short address of the open places, after the first line. */
+    public static function places(string $first): array
+    {
+        return self::slugs('#__webgbooking_locations', $first);
+    }
+
+    private static function slugs(string $table, string $first): array
+    {
         $out = [$first => ''];
         try {
             $db = Factory::getContainer()->get(DatabaseInterface::class);
-            foreach ($db->setQuery($db->getQuery(true)->select($db->quoteName(['title', 'slug']))->from($db->quoteName('#__webgbooking_operators'))
+            foreach ($db->setQuery($db->getQuery(true)->select($db->quoteName(['title', 'slug']))->from($db->quoteName($table))
                 ->where($db->quoteName('state') . ' = 1')->order($db->quoteName('ordering') . ', ' . $db->quoteName('title')))->loadObjectList() ?: [] as $o) {
                 $label = (string) $o->title;
                 $out[isset($out[$label]) ? $label . ' (' . $o->slug . ')' : $label] = (string) $o->slug;
@@ -60,10 +72,16 @@ final class ElementKit
     }
 
     /** The address where a service is booked: the page chosen in the element, else its own direct page. */
-    public static function url(string $slug, string $provider = ''): string
+    public static function url(string $slug, string $provider = '', string $place = ''): string
     {
         $path = (string) Settings::all()->get('direct_path', '');
         $url  = EventTypes::publicUrl($slug, $path);
+        // a site with one place has no pages of a place: the link is the one of always
+        if ($place !== '' && Planner::severalPlaces(Factory::getContainer()->get(DatabaseInterface::class))) {
+            // a service with the address of the place wins in the short links: there the long one says which is which
+            $url  = EventTypes::publicUrl('', $path, EventTypes::bySlug($place) !== null);
+            $url .= str_contains($url, '?') ? '&event=' . rawurlencode($slug) . '&place=' . rawurlencode($place) : '/' . rawurlencode($place) . '/' . rawurlencode($slug);
+        }
         if ($provider === '') {
             return $url;
         }

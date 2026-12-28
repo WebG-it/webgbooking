@@ -26,12 +26,14 @@ if (!$type) {
 }
 $slug = strtolower(trim((string) ($props['event_operator'] ?? '')));
 $oid  = $slug !== '' ? Planner::operatorIdBySlug(Factory::getContainer()->get(DatabaseInterface::class), (int) $type->id, $slug) : 0;
+$at   = strtolower(trim((string) ($props['event_place'] ?? '')));
+$pid  = WidgetConfig::placeId($type, $at, $oid);
 $own  = trim((string) ($props['link'] ?? ''));
-$href = $own !== '' && !preg_match('#^\s*(javascript|data|vbscript):#i', $own) ? $own : ElementKit::url((string) $type->slug, $oid > 0 ? $slug : '');
-$w    = WidgetConfig::build(EventTypes::pageProps($type), ['etype' => (int) $type->id] + ($oid > 0 ? ['operator' => $oid] : []));
+$href = $own !== '' && !preg_match('#^\s*(javascript|data|vbscript):#i', $own) ? $own : ElementKit::url((string) $type->slug, $oid > 0 ? $slug : '', $pid > 0 ? $at : '');
+$w    = WidgetConfig::build(EventTypes::pageProps($type), ['etype' => (int) $type->id] + ($oid > 0 ? ['operator' => $oid] : []) + ($pid > 0 ? ['place' => $pid] : []));
 $text = trim((string) ($props['button_text'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_BOOK');
 $cfg  = [
-    'url'    => $w['cfg']['ajaxUrl'] . '&action=next' . ($oid > 0 ? '&operator=' . $oid : ''),
+    'url'    => $w['cfg']['ajaxUrl'] . '&action=next' . ($oid > 0 ? '&operator=' . $oid : '') . ($pid > 0 ? '&place=' . $pid : ''),
     'ev'     => $w['cfg']['ev'],
     'locale' => $w['cfg']['locale'],
     'text'   => Text::_('PLG_SYSTEM_WEBGBOOKING_FIRST_FREE'),

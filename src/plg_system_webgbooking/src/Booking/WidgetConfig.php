@@ -23,9 +23,11 @@ use Joomla\CMS\Factory;
 use Joomla\CMS\Language\Text;
 use Joomla\CMS\Uri\Uri;
 use Joomla\Registry\Registry;
+use WebG\Plugin\System\Webgbooking\Availability\Planner;
 use WebG\Plugin\System\Webgbooking\Extension\Webgbooking;
 use WebG\Plugin\System\Webgbooking\Service\ChangePolicy;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
+use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 
 final class WidgetConfig
@@ -212,6 +214,40 @@ final class WidgetConfig
         ];
     }
 
+    /**
+     * The places a saved event type is held at, for the visitor: only when it takes place in person and has no list of places of its own (InPerson, the
+     * older way: that choice is already on the page). $operator > 0: only the ones where he works.
+     */
+    public static function places(array $evCfg, int $etype, int $operator = 0): array
+    {
+        if ($etype <= 0 || ($evCfg['loc'] ?? '') !== 'place' || !empty($evCfg['pl'])) {
+            return [];
+        }
+        try {
+            $db  = Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class);
+            $ops = array_column(Planner::publicOperators($db, $etype), 'id') ?: array_map(static fn($o): int => (int) $o->id, Planner::operators($db, $etype));
+
+            $now = new \DateTimeImmutable('now', new \DateTimeZone(self::siteTzId()));
+            $win = (int) ($evCfg['wn'] ?? max(1, (int) self::pluginParams()->get('window_days', 30)));
+
+            return Planner::publicPlaces($db, $operator > 0 ? array_values(array_intersect($ops, [$operator])) : $ops, $now->format('Y-m-d'), $now->modify('+' . $win . ' days')->format('Y-m-d'));
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /** The id of the place with this slug among those of a saved event type (0 = none: a link to it is refused, an element pins nothing). */
+    public static function placeId(object $type, string $slug, int $operator = 0): int
+    {
+        foreach ($slug === '' ? [] : self::places(self::eventCfg(EventTypes::props($type)), (int) $type->id, $operator) as $p) {
+            if ($p['slug'] !== '' && strcasecmp($p['slug'], $slug) === 0) {
+                return $p['id'];
+            }
+        }
+
+        return 0;
+    }
+
     /** The ways to meet the page shows, when the event type also offers places: [k, label, small line]. Empty = the usual flow. */
     private static function ways(array $evCfg): array
     {
@@ -252,6 +288,7 @@ final class WidgetConfig
      *
      * @param array $props flat properties: the element's, or EventTypes::pageProps() of a saved event type
      * @param array $opts  'etype' => saved event type id (sealed into the token: the server re-reads the type),
+     *                     'operator', 'place' => ids the link or the element fixes (no question about them),
      *                     'page' => true for the direct page, 'unavailable' => the saved type the element points to is
      *                     gone or unpublished
      */
@@ -491,15 +528,37 @@ final class WidgetConfig
         if ($ask) {
             array_unshift($base, ['id' => 'operator', 'label' => $cfg['labels']['stepOperator']]);
         }
+        $opStep = $base[0];
+        // The place, before everything else: it decides who is there and when. Asked only when there are two or more to choose from; with one place, or with
+        // a place fixed by the link or by the element, nothing is asked. With one place and no such link the configuration is the one of always.
+        $places   = self::places($evCfg, $etype, $pin);
+        $pinPlace = (int) ($opts['place'] ?? 0);
+        if ($pinPlace > 0) {
+            $places   = array_values(array_filter($places, static fn(array $p): bool => $p['id'] === $pinPlace));
+            $pinPlace = $places ? $pinPlace : 0;
+        }
+        $askPlace = $pinPlace === 0 && \count($places) > 1;
+        if ($askPlace) {
+            array_unshift($base, ['id' => 'place', 'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_STEP_PLACE')]);
+        }
         $steps = Events::stepList($base);
-        if ($steps === null && $ask) {
+        if ($askPlace && $steps !== null && !\in_array('place', array_column($steps, 'id'), true)) {
+            $askPlace = false; // a package took the step away: every place is offered, as before
+        }
+        if ($askPlace || $pinPlace > 0) {
+            $cfg['places']   = array_map(static fn(array $p): array => ['id' => $p['id'], 'title' => $p['title'], 'address' => $p['address'], 'label' => Place::label($p['id']), 'ops' => $p['ops']], $places);
+            $cfg['askPlace'] = $askPlace;
+            $cfg['place']    = $pinPlace;
+            $cfg['labels'] += ['stepPlace' => Text::_('PLG_SYSTEM_WEBGBOOKING_STEP_PLACE'), 'changePlace' => Text::_('PLG_SYSTEM_WEBGBOOKING_CHANGE_PLACE')];
+        }
+        if ($steps === null && ($ask || $askPlace)) {
             $steps = $base;
         }
         if ($ask && $steps !== null && !\in_array('operator', array_column($steps, 'id'), true)) {
             if ($anyOk) {
                 $ask = false; // a package took the step away: the visitor books with "any operator", whose price is the same for all
             } else {
-                array_unshift($steps, $base[0]); // different prices: the question stays, the price must be clear before paying
+                array_unshift($steps, $opStep); // different prices: the question stays, the price must be clear before paying
             }
         }
         if ($operList) {

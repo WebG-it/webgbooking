@@ -664,10 +664,68 @@ final class Planner
     // The room written on a shift, and the places (0.41.0)
     // ------------------------------------------------------------------------------------------------
 
+    /** Has the site more than one place, open or not? (closing one does not take away the links of the others) */
+    public static function severalPlaces(DatabaseInterface $db): bool
+    {
+        return \count(self::loadHours($db)['l']) > 1;
+    }
+
     /** How many places take bookings. */
     public static function placesOpen(DatabaseInterface $db): int
     {
         return \count(array_filter(self::loadHours($db)['l'], static fn($l) => empty($l['off'])));
+    }
+
+    /**
+     * The open places where these operators work, in the order of the list: the ones of their shifts and extra openings that are not over, and their
+     * own when they follow the hours of the site. Each with who works there. What the visitor chooses from; the hours are the business of the planner.
+     *
+     * @param   int[]   $operatorIds
+     * @param   string  $until  the last day that can be booked: what starts later is not there yet
+     * @return  list<array{id:int,slug:string,title:string,address:string,ops:list<int>}>
+     */
+    public static function publicPlaces(DatabaseInterface $db, array $operatorIds, string $today, string $until): array
+    {
+        $at = [];
+        try {
+            $h   = self::loadHours($db);
+            $ids = array_values(array_filter(array_map('intval', $operatorIds), static fn(int $i): bool => $i > 0));
+            if (!$ids || self::placesOpen($db) < 1) {
+                return [];
+            }
+            foreach ($ids as $id) {
+                $op   = self::operatorById($db, $id);
+                $base = self::operatorPlace($db, $op);
+                if ($op === null || !empty($op->use_site_hours) || (!empty($op->is_default) && empty($h['s'][$id]))) {
+                    $at[$base][$id] = true;
+                    continue;
+                }
+                foreach ($h['s'][$id] ?? [] as $r) {
+                    if ((empty($r->valid_to) || substr((string) $r->valid_to, 0, 10) >= $today) && (empty($r->valid_from) || substr((string) $r->valid_from, 0, 10) <= $until)) {
+                        $at[(int) ($r->location_id ?? 0) ?: $base][$id] = true;
+                    }
+                }
+            }
+            $q = $db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_exceptions'))->where($db->quoteName('scope') . ' = ' . $db->quote('operator'))
+                ->where($db->quoteName('kind') . ' = ' . $db->quote('open'))->where($db->quoteName('date_to') . ' >= :today')->where($db->quoteName('date_from') . ' <= :until')->whereIn($db->quoteName('scope_id'), $ids)
+                ->bind(':today', $today)->bind(':until', $until);
+            foreach ($db->setQuery($q)->loadObjectList() ?: [] as $x) {
+                self::roomPlace($x);
+                $at[(int) ($x->location_id ?? 0) ?: self::operatorPlace($db, self::operatorById($db, (int) $x->scope_id))][(int) $x->scope_id] = true;
+            }
+            $out = [];
+            foreach ($db->setQuery($db->getQuery(true)->select('*')->from($db->quoteName('#__webgbooking_locations'))->where($db->quoteName('state') . ' = 1')
+                ->order($db->quoteName('ordering') . ', ' . $db->quoteName('id')))->loadObjectList() ?: [] as $l) {
+                if (isset($at[(int) $l->id])) {
+                    $out[] = ['id' => (int) $l->id, 'slug' => (string) ($l->slug ?? ''), 'title' => mb_substr(trim(strip_tags((string) $l->title)), 0, 120),
+                        'address' => mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($l->address ?? '')))), 0, 200), 'ops' => array_keys($at[(int) $l->id])];
+                }
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
     }
 
     /**

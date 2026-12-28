@@ -595,7 +595,7 @@ trait StaffBooking
                 // the place follows the operator, unless the booking keeps its resource (it stays where that is)
                 $placeAt = fn(string $day, string $t): ?int => $this->placeAfter($db, $row, $rb, $cfg, $day, $t, $tz) ?: null;
                 // the times it could go to: with the resources it has, or with the ones it would need there
-                $timesOf = fn(string $day, array $c): array => empty($rb['plan']) ? $this->freeTimes($day, $tz, $now, $c, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id) : $this->candSlotsOne($day, $tz, $now, $c, $rb['plan']);
+                $timesOf = fn(string $day, array $c): array => $this->rowTimes($row, $rb, $day, $tz, $now, $c);
                 for ($d = $first; $d < $end; $d = $d->modify('+1 day')) {
                     $day   = $d->format('Y-m-d');
                     $times = $timesOf($day, $cfg);

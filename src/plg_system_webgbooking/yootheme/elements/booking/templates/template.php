@@ -40,6 +40,11 @@ if ($etypeId > 0) {
             unset($wopts['operator']);
         }
     }
+    // the same for a place where the service is held (by that operator, if one is fixed)
+    $plSlug = strtolower(trim((string) ($props['event_place'] ?? '')));
+    if ($saved && $plSlug !== '' && ($plId = WidgetConfig::placeId($saved, $plSlug, (int) ($wopts['operator'] ?? 0))) > 0) {
+        $wopts['place'] = $plId;
+    }
 }
 $w         = WidgetConfig::build($props, $wopts);
 $cardClass = $w['cardClass'];

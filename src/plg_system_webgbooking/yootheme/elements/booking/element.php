@@ -92,6 +92,13 @@ return [
             'options' => \WebG\Plugin\System\Webgbooking\Service\ElementKit::providers(Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR_NONE')),
             'show' => 'event_type',
         ],
+        'event_place' => [
+            'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_PLACE'),
+            'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_PLACE_DESC'),
+            'type' => 'select',
+            'options' => \WebG\Plugin\System\Webgbooking\Service\ElementKit::places(Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPERATOR_NONE')),
+            'show' => 'event_type',
+        ],
         'open_first' => [
             'label' => Text::_('PLG_SYSTEM_WEBGBOOKING_OPEN_FIRST_LABEL'),
             'description' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_OPEN_FIRST_DESC'),
@@ -449,7 +456,7 @@ return [
                 ],
                 [
                     'title' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_EVENT'),
-                    'fields' => ['event_type', 'event_operator', 'event_duration', 'event_buffer_before', 'event_buffer_after', 'event_location', 'avail_start', 'avail_end', 'avail_day_1', 'avail_day_2', 'avail_day_3', 'avail_day_4', 'avail_day_5', 'avail_day_6', 'avail_day_0', 'avail_days', 'avail_notice', 'avail_window', 'price_amount', 'price_currency', 'price_label', 'redirect_url'],
+                    'fields' => ['event_type', 'event_operator', 'event_place', 'event_duration', 'event_buffer_before', 'event_buffer_after', 'event_location', 'avail_start', 'avail_end', 'avail_day_1', 'avail_day_2', 'avail_day_3', 'avail_day_4', 'avail_day_5', 'avail_day_6', 'avail_day_0', 'avail_days', 'avail_notice', 'avail_window', 'price_amount', 'price_currency', 'price_label', 'redirect_url'],
                 ],
                 [
                     'title' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_FORM'),

@@ -72,6 +72,8 @@
 .wgb-booking .wgb-mount .wgb-acts .uk-button{background:#fff;color:#1f2937;border:1px solid #ccd3da;border-radius:6px;text-transform:none}
 .wgb-booking .wgb-mount .wgb-acts .uk-button:hover,.wgb-booking .wgb-mount .wgb-acts .uk-button:focus{background:#eef1f5;border-color:#6f7d8a}
 .wgb-booking .wgb-mount button.wgb-opsum{display:flex;align-items:center;gap:4px;background:none;border:0;padding:4px 0;font:inherit;font-size:14px;color:#4b5563;cursor:pointer;text-transform:none;letter-spacing:normal}
+.wgb-booking .wgb-mount button.wgb-place{height:auto;padding:10px 14px;line-height:1.35;text-align:left;text-transform:none;letter-spacing:normal;white-space:normal}
+.wgb-booking .wgb-mount .wgb-place-a{display:block;font-size:13px;opacity:.8}
 .wgb-booking .wgb-mount button.wgb-opsum:hover{color:#1f2937;text-decoration:underline}
 /* the panel that slides in is dark in many themes: what is inside the white box stays dark on white */
 .uk-offcanvas-bar .wgb-booking .wgb-mount .uk-input:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-textarea:not([aria-invalid="true"]),.uk-offcanvas-bar .wgb-booking .wgb-mount .uk-select{background-color:#fff;color:#1f2937;border-color:#ccd3da}

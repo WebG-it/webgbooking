@@ -24,6 +24,7 @@ Ogni prova stampa `PASS`/`FAIL` e chiude con `RESULT pass=N fail=M`. Alla fine: 
 | `t_core.py` | durata per elemento, buffer, sovrapposizioni fra eventi di durata diversa, luogo (Meet/telefono/scelta), telefono obbligatorio, evento Google senza Meet, email e `.ics`, gara di 8 prenotazioni parallele |
 | `t_flow.py` | riprogramma e annulla del cliente, annulla dall'admin (singolo, multiplo, dal dettaglio), messaggi, export |
 | `t_rem.py` | promemoria: tempi per elemento, nessun doppione (anche con processi in parallelo), annullate/passate/lontane, invio fallito che si ripete, riprogramma |
+| `t_v410_place.py` | la sede nella pagina pubblica: domanda, link `/prenota/<sede>/...`, elementi, pagina che sposta la visita, e la pagina guidata in jsdom (`js/wgb_place_flow.js`, `WGB_JSDOM` = cartella con jsdom) |
 | `t_lazy.py` | il Task Scheduler in modalita' lazy (una richiesta web qualsiasi, nessun cron) invia il promemoria |
 | `t_hooks.py` | webhook e riga Google Sheet con luogo, durata, evento |
 | `t_admin.py` | opzioni del componente (dalla 0.36.0; prima del plugin), attivita' pianificata e plugin task nell'admin |

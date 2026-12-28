@@ -49,6 +49,7 @@ use WebG\Plugin\System\Webgbooking\Mail\OperatorAgenda;
 use WebG\Plugin\System\Webgbooking\Service\ActivityLog;
 use WebG\Plugin\System\Webgbooking\Service\ChangePolicy;
 use WebG\Plugin\System\Webgbooking\Service\SideMenu;
+use WebG\Plugin\System\Webgbooking\Service\ElementKit;
 use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\GoogleCalendar;
 use WebG\Plugin\System\Webgbooking\Service\IcalFeeds;
@@ -207,6 +208,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $this->onlyOperator = max(0, (int) $input->getInt('operator', 0));
         // So does a chosen place: one that is not there, or is off, has no hours. The one signed with the event wins over the one asked for.
         $this->onlyLocation = (int) ($ev['lc'] ?? 0) ?: max(0, (int) $input->getInt('place', 0));
+
+        // The page that moves an appointment asks for the times THAT appointment can go to: the key of the booking comes in the body, never in the address.
+        if ($action === 'month' && ($token = (string) $input->post->getString('token', '')) !== '') {
+            $this->monthOfBooking($token, $input->getCmd('from', ''), $input->getCmd('to', ''));
+        }
 
         // Whole-month availability: the single source for selectable days + their slots.
         if ($action === 'month') {
@@ -928,7 +934,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $path = trim(substr($path, 9), '/');
             }
             $seg = EventTypes::pathBase((string) $this->params->get('direct_path', ''));
-            if (!preg_match('#^((?:[a-z]{2}(?:-[a-z]{2})?/)?' . preg_quote($seg, '#') . ')(?:/([A-Za-z0-9-]{2,80}))?(?:/([A-Za-z0-9-]{2,120}))?/?$#i', $path, $m)) {
+            if (!preg_match('#^((?:[a-z]{2}(?:-[a-z]{2})?/)?' . preg_quote($seg, '#') . ')(?:/([A-Za-z0-9-]{2,120}))?(?:/([A-Za-z0-9-]{2,120}))?(?:/([A-Za-z0-9-]{2,120}))?/?$#i', $path, $m)) {
                 return;
             }
             $slug = strtolower((string) ($m[2] ?? ''));
@@ -940,11 +946,35 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
                 return;
             }
-            $row = EventTypes::bySlug($slug);
-            if (!$row || $this->menuTaken(strtolower($m[1] . '/' . $slug))) {
+            if ($this->menuTaken(strtolower($m[1] . '/' . $slug))) {
                 return;
             }
-            $this->directEvent($row, strtolower((string) ($m[3] ?? '')));
+            $second = strtolower((string) ($m[3] ?? ''));
+            $third  = strtolower((string) ($m[4] ?? ''));
+            $row    = EventTypes::bySlug($slug);
+            if ($row) {
+                // the links of always: a service wins over a place with the same address
+                if ($third === '') {
+                    $this->directEvent($row, $second);
+                }
+
+                return;
+            }
+            // /prenota/<place>, /prenota/<place>/<service>, /prenota/<place>/<service>/<operator>: a site with one place has no such pages
+            if (!Planner::severalPlaces(Factory::getContainer()->get(DatabaseInterface::class))) {
+                return;
+            }
+            if ($second === '') {
+                if ((int) $this->params->get('direct_index', 1) === 1 && ($items = $this->placeServices($slug))) {
+                    $this->directIndex($slug, $items);
+                }
+
+                return;
+            }
+            $row = EventTypes::bySlug($second);
+            if ($row && WidgetConfig::placeId($row, $slug) > 0 && !$this->menuTaken(strtolower($m[1] . '/' . $slug . '/' . $second))) {
+                $this->directEvent($row, $third, $slug);
+            }
         } catch (\Throwable $e) {
             // never break the site for this
         }
@@ -953,7 +983,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** Entry point of the component's site view (index.php?option=com_webgbooking&view=book&event=<slug>), the address that works even without friendly URLs. */
     public function renderDirectPage(string $slug): void
     {
-        $slug = strtolower(trim($slug));
+        $slug  = strtolower(trim($slug));
+        $place = strtolower(trim((string) $this->getApplication()->getInput()->getString('place', '')));
+        if ($slug === '' && $place !== '') {
+            if ((int) $this->params->get('direct_index', 1) === 1 && ($items = $this->placeServices($place))) {
+                $this->directIndex($place, $items);
+            }
+            $this->directNotFound();
+        }
         if ($slug === '') {
             if ((int) $this->params->get('direct_index', 1) === 1) {
                 $this->directIndex();
@@ -964,7 +1001,13 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!$row) {
             $this->directNotFound();
         }
-        $this->directEvent($row, strtolower(trim((string) $this->getApplication()->getInput()->getString('operator', ''))));
+        $this->directEvent($row, strtolower(trim((string) $this->getApplication()->getInput()->getString('operator', ''))), $place);
+    }
+
+    /** The public services held at the place with this slug (none = there is no page of that place). @return list<object> */
+    private function placeServices(string $place): array
+    {
+        return array_values(array_filter(EventTypes::listed(), static fn(object $r): bool => WidgetConfig::placeId($r, $place) > 0));
     }
 
     private function directBase(): array
@@ -996,8 +1039,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         ]);
     }
 
-    /** $operatorSlug: the link /prenota/<service>/<operator>; an operator who does not take this service is a page not found, never another operator. */
-    private function directEvent(object $row, string $operatorSlug = ''): void
+    /** $operatorSlug: the link /prenota/<service>/<operator>; an operator who does not take this service is a page not found, never another operator. The same for a place. */
+    private function directEvent(object $row, string $operatorSlug = '', string $placeSlug = ''): void
     {
         $opts = ['etype' => (int) $row->id, 'page' => true];
         if ($operatorSlug !== '') {
@@ -1006,6 +1049,14 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 $this->directNotFound();
             }
             $opts['operator'] = $oid;
+        }
+        $labels = $this->directLabels();
+        if ($placeSlug !== '') {
+            $opts['place'] = WidgetConfig::placeId($row, $placeSlug, (int) ($opts['operator'] ?? 0));
+            if ($opts['place'] <= 0) {
+                $this->directNotFound();
+            }
+            $labels['place'] = Place::label($opts['place']);
         }
         $w = WidgetConfig::build(EventTypes::pageProps($row), $opts);
         $this->sendDirect(DirectPage::event($this->directBase() + [
@@ -1016,24 +1067,32 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'ways'        => (array) ($w['cfg']['ways'] ?? []),
             'price'       => !empty($w['cfg']['price']) ? (string) $w['cfg']['price']['text'] : '',
             'w'           => $w,
-            'labels'      => $this->directLabels(),
+            'labels'      => $labels,
         ]));
     }
 
-    private function directIndex(): void
+    /** The list of the public services; with a place, the ones held there ($rows), whose links keep it. */
+    private function directIndex(string $place = '', ?array $rows = null): void
     {
         $items = [];
-        foreach (EventTypes::listed() as $row) {
-            $w = WidgetConfig::build(EventTypes::pageProps($row), ['etype' => (int) $row->id, 'page' => true]);
+        $title = '';
+        foreach ($rows ?? EventTypes::listed() as $row) {
+            $pid = $place !== '' ? WidgetConfig::placeId($row, $place) : 0;
+            $w   = WidgetConfig::build(EventTypes::pageProps($row), ['etype' => (int) $row->id, 'page' => true] + ($pid > 0 ? ['place' => $pid] : []));
+            $title = $pid > 0 ? (string) ($w['cfg']['places'][0]['title'] ?? '') : '';
             $items[] = [
                 'title'       => (string) $row->title,
                 'description' => (string) ($row->description ?? ''),
                 'duration'    => (int) $w['cfg']['duration'],
                 'price'       => !empty($w['cfg']['price']) ? (string) $w['cfg']['price']['text'] : '',
-                'url'         => EventTypes::publicUrl((string) $row->slug, (string) $this->params->get('direct_path', '')),
+                'url'         => ElementKit::url((string) $row->slug, '', $place),
             ];
         }
-        $this->sendDirect(DirectPage::index($this->directBase() + ['items' => $items, 'labels' => $this->directLabels()]));
+        $labels = $this->directLabels();
+        if ($title !== '') {
+            $labels['index_title'] .= ' - ' . $title;
+        }
+        $this->sendDirect(DirectPage::index($this->directBase() + ['items' => $items, 'labels' => $labels]));
     }
 
     private function directNotFound(): void
@@ -6788,7 +6847,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
      * What a stored booking needs read before its lock: its operator and resource as candidates, and what they have busy. null = Google cannot be read.
      * "plan" is there when the resources it needs depend on the time it goes to (see planData): the move picks them again. null = it keeps the ones it has.
      */
-    private function rowBusy(object $row, string $date, string $next, \DateTimeZone $tz, ?array $dropOwn = null): ?array
+    private function rowBusy(object $row, string $date, string $next, \DateTimeZone $tz, ?array $dropOwn = null, bool $cache = false): ?array
     {
         $db   = Factory::getContainer()->get(DatabaseInterface::class);
         $cand = $this->candOfRow($db, $row);
@@ -6817,10 +6876,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
         }
         // a package that is off picks nothing: the booking keeps what it has until it is on again
-        $again = Planner::structureOn() && ($rooms || $stray || ($reqs && Planner::placesOpen($db) > 1));
+        $always = $stray || ($reqs && Planner::placesOpen($db) > 1);
+        $again  = Planner::structureOn() && ($rooms || $always);
         $reqs  = array_merge($reqs, $keep);
         $pool  = $this->resCands(array_merge($reqs, [['qty' => 1, 'resources' => array_filter($rooms, static fn($r) => (int) $r->state === 1)]]));
-        $by = $this->candBusy(array_merge([$cand], $again ? array_values($pool + array_column($res, null, 'key')) : $res), $date, $next, $tz, false);
+        $by = $this->candBusy(array_merge([$cand], $again ? array_values($pool + array_column($res, null, 'key')) : $res), $date, $next, $tz, $cache);
         if ($by === null) {
             return null;
         }
@@ -6835,7 +6895,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             foreach ($pool as $r) {
                 $local[$r['key']] = $this->localBookings($date, $next, $tz, (int) $row->id, 0, (int) $r['id']);
             }
-            $plan = ['ops' => [$cand], 'res' => $pool, 'reqs' => $reqs, 'busy' => $by, 'local' => $local, 'spotted' => true];
+            $plan = ['ops' => [$cand], 'res' => $pool, 'reqs' => $reqs, 'busy' => $by, 'local' => $local, 'spotted' => true, 'always' => $always];
         }
 
         return ['cand' => $cand, 'res' => $res, 'busy' => $by, 'plan' => $plan];
@@ -6953,6 +7013,75 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->respond(['days' => (object) [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
         }
         $this->respond(['days' => $days ?: (object) []]);
+    }
+
+    /** The month of the page that moves an appointment: the times its own check would accept, with its operator, its place and the resources it needs. */
+    private function monthOfBooking(string $token, string $from, string $to): void
+    {
+        $row = $this->bookingByToken($token);
+        if (!$row || $this->changeLocked($row)) {
+            $this->respond(['days' => (object) []]);
+        }
+        $days = $this->moveDays($row, $from, $to);
+        if ($days === null) {
+            $this->respond(['days' => (object) [], 'unavailable' => true, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_CAL_UNAVAILABLE')]);
+        }
+        $this->respond(['days' => $days ?: (object) []]);
+    }
+
+    /** Where the customer can move his booking, day by day (at most 62 days). null = the calendars could not be read. */
+    private function moveDays(object $row, string $from, string $to): ?array
+    {
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)) {
+            return [];
+        }
+        try {
+            $db    = Factory::getContainer()->get(DatabaseInterface::class);
+            $tz    = new \DateTimeZone($this->siteTz());
+            $now   = (new \DateTime('now', $tz))->getTimestamp();
+            $ev    = $this->eventFromRow($row);
+            $cfg   = $this->slotConfig($ev);
+            $this->onlyLocation = (int) ($ev['lc'] ?? 0);
+            $first = new \DateTimeImmutable(max($from, (new \DateTime('now', $tz))->format('Y-m-d')) . ' 00:00:00', $tz);
+            $last  = min(new \DateTimeImmutable($to . ' 00:00:00', $tz), $first->modify('+62 days'), (new \DateTimeImmutable('today', $tz))->modify('+' . $cfg['window'] . ' days'));
+            if ($first > $last) {
+                return [];
+            }
+            $cand = $this->candOfRow($db, $row);
+            $rb   = $this->rowBusy($row, $first->format('Y-m-d'), $last->modify('+1 day')->format('Y-m-d'), $tz, $this->ownBusy($row, $cand, $cand, $tz), true);
+            if ($rb === null) {
+                return null;
+            }
+            $out = [];
+            for ($d = $first; $d <= $last; $d = $d->modify('+1 day')) {
+                $day   = $d->format('Y-m-d');
+                $times = $this->rowTimes($row, $rb, $day, $tz, $now, $cfg);
+                if ($day === (string) $row->booking_date) {
+                    $times = array_diff($times, [(string) $row->booking_time]);
+                }
+                if ($times) {
+                    $out[$day] = array_values($times);
+                }
+            }
+
+            return $out;
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    /**
+     * The times of a day a stored booking could go to: with the resources it has, or with the ones it would need there (rowBusy: "plan"). What was read
+     * may cover many days, the move looks at one: on a day without rooms of the operator, a booking that keeps its resources keeps them here too.
+     */
+    private function rowTimes(object $row, array $rb, string $day, \DateTimeZone $tz, int $now, array $c): array
+    {
+        $plan = $rb['plan'];
+        if ($plan && !$plan['always'] && !Planner::rooms(Factory::getContainer()->get(DatabaseInterface::class), [(int) $rb['cand']['id']], $day, (new \DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d'))) {
+            $plan = null;
+        }
+
+        return !$plan ? $this->freeTimes($day, $tz, $now, $c, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id) : $this->candSlotsOne($day, $tz, $now, $c, $plan);
     }
 
     /** The first free day and time from now on (site zone), looked for two months at a time and no further than about six months. */
@@ -7453,7 +7582,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if ($this->rowLocation($row) === 'phone') {
             $meet = '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_LOCATION')) . '</td><td>' . $e(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)) . '</td></tr>';
         } elseif ($this->rowLocation($row) === 'place') {
-            $meet = '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_LOCATION')) . '</td><td>' . $e(Place::labelFor($row)) . '</td></tr>';
+            $meet = '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_LOCATION')) . '</td><td id="wgb-m-where">' . $e(Place::labelFor($row)) . '</td></tr>';
         } else {
             $meet = $row->meeting_url
                 ? '<tr><td>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EMAIL_MEET_BTN')) . '</td><td><a href="' . $e($row->meeting_url) . '">' . $e($row->meeting_url) . '</a></td></tr>'
@@ -7913,7 +8042,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 'date'    => $this->rowDateFmt($rv),
                 'time'    => !empty($rv->_tz) ? $this->mailTime($rv) : (string) $rv->booking_time,
                 'links'   => $this->afterLinks($row, false),
-            ]);
+            ] + ($this->rowLocation($row) === 'place' ? ['where' => Place::labelFor($row)] : []));
         } catch (\Throwable $e) {
             $this->respond(['ok' => false, 'message' => Text::_('PLG_SYSTEM_WEBGBOOKING_BOOK_ERR')]);
         }
