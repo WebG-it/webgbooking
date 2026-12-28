@@ -11,7 +11,7 @@ NET=${WGB_E2E_NET:-$PFX-$MAJ-net}; DBC=$PFX-$MAJ-db; JC=$PFX-$MAJ-j
 docker network create $NET >/dev/null 2>&1
 docker run -d --name $DBC --network $NET -e MARIADB_ROOT_PASSWORD=rootpw -e MARIADB_DATABASE=joomla -e MARIADB_USER=joomla -e MARIADB_PASSWORD=joomlapw --memory 512m "$MDB" >/dev/null
 sleep 12
-docker run -d --name $JC --network $NET -p $PORT:80 \
+docker run -d --name $JC --network $NET -p 127.0.0.1:$PORT:80 -p "[::1]:$PORT:80" \
   -e JOOMLA_DB_HOST=$DBC -e JOOMLA_DB_USER=joomla -e JOOMLA_DB_PASSWORD=joomlapw -e JOOMLA_DB_NAME=joomla -e JOOMLA_SITE_NAME=wgbtest \
   -e JOOMLA_ADMIN_USER=admin -e JOOMLA_ADMIN_USERNAME=admin -e JOOMLA_ADMIN_PASSWORD="$ADMINPW" -e JOOMLA_ADMIN_EMAIL=a@example.invalid \
   --memory 1g "$IMG" >/dev/null
