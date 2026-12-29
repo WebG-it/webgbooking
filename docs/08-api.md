@@ -68,7 +68,7 @@ Un pacchetto risponde sotto `packs/<pacchetto>/`. Senza il pacchetto quegli indi
 | GET, POST | `packs/studio/exceptions` | Giorni speciali da ieri in avanti; `filter[show]=all`, `filter[operator]`, `filter[place]` | Modificare gli orari; sito e sedi solo a chi li gestisce per tutti |
 | GET, PATCH, DELETE | `packs/studio/exceptions/<id>` | Un giorno speciale | come sopra |
 
-I giorni della settimana vanno da 0 (domenica) a 6. Operatori e sedi non si eliminano, si spengono con `enabled: false`. In una fascia degli orari e in un'apertura in piu' di un operatore `room_id` e' la stanza (`null` = nessuna): se la stanza appartiene a una sede, `place_id` e' quella; una sede diversa e' un errore. I calendari Google e l'indirizzo iCal di un operatore non sono mai nelle risposte.
+I giorni della settimana vanno da 0 (domenica) a 6. Operatori e sedi non si eliminano, si spengono con `enabled: false`. In una fascia degli orari e in un'apertura in piu' di un operatore `room_id` e' la stanza (`null` = nessuna): se la stanza appartiene a una sede, la fascia e' in quella sede (`place_id` negli orari, `only_place` nelle aperture in piu'); una sede diversa e' un errore. Se stanza o sede non prendono prenotazioni in quelle ore, la risposta lo dice in `meta.warnings`. I calendari Google e l'indirizzo iCal di un operatore non sono mai nelle risposte.
 
 ```
 curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
