@@ -25,6 +25,7 @@ Ogni prova stampa `PASS`/`FAIL` e chiude con `RESULT pass=N fail=M`. Alla fine: 
 | `t_flow.py` | riprogramma e annulla del cliente, annulla dall'admin (singolo, multiplo, dal dettaglio), messaggi, export |
 | `t_rem.py` | promemoria: tempi per elemento, nessun doppione (anche con processi in parallelo), annullate/passate/lontane, invio fallito che si ripete, riprogramma |
 | `t_v410_place.py` | la sede nella pagina pubblica: domanda, link `/prenota/<sede>/...`, elementi, pagina che sposta la visita, e la pagina guidata in jsdom (`js/wgb_place_flow.js`, `WGB_JSDOM` = cartella con jsdom) |
+| `t_v410_schedule_room.py` | la stanza negli orari e nelle aperture in piu' di un operatore (pacchetto Studio): scelta, rilettura, sede della stanza, stanza spenta, chiusa, cancellata, input ostile, API, utente di un solo operatore, modulo in jsdom (`WGB_JSDOM`) |
 | `t_lazy.py` | il Task Scheduler in modalita' lazy (una richiesta web qualsiasi, nessun cron) invia il promemoria |
 | `t_hooks.py` | webhook e riga Google Sheet con luogo, durata, evento |
 | `t_admin.py` | opzioni del componente (dalla 0.36.0; prima del plugin), attivita' pianificata e plugin task nell'admin |
