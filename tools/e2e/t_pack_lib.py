@@ -75,7 +75,7 @@ def ext_enable(folder, element, on):
 
 
 def php_errors():
-    return int(jx("grep -c -E 'PHP (Fatal|Parse|Warning|Notice|Deprecated)' /var/log/apache2/error.log 2>/dev/null || echo 0").strip().splitlines()[-1] or 0)
+    return len(php_error_lines())
 
 
 def add_user(username, block=0, group=6):

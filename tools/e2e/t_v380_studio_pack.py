@@ -44,11 +44,11 @@ def ext_enable(folder, element, on):
 
 def php_errors():
     """Lines with a PHP problem in the Apache log (count), to see that switching the package on and off adds none."""
-    return int(jx("grep -c -E 'PHP (Fatal|Parse|Warning|Notice|Deprecated)' /var/log/apache2/error.log 2>/dev/null || echo 0").strip().splitlines()[-1] or 0)
+    return len(php_error_lines())
 
 
 # ------------------------------------------------------------------ A. the package, built from the private repo
-r = subprocess.run([sys.executable, 'build.py'], cwd=ADV, capture_output=True, text=True)
+r = subprocess.run([sys.executable, 'build.py', 'studio'], cwd=ADV, capture_output=True, text=True)
 m = re.search(r'file\s+(.+\.zip)\s+sha256\s+([0-9a-f]{64})', r.stdout.replace('\r', ''), re.S)
 check('A1 the private repo builds plg_webgbooking_studio from its build.py', r.returncode == 0 and bool(m), r.stdout + r.stderr)
 zpath = m.group(1).strip()

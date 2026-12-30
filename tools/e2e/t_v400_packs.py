@@ -2,6 +2,7 @@
 """0.40.0, the page Packages and the licence library carried by the core, with a LOCAL manager and keys made for the test: nothing leaves the containers.
 The stack is the one of the kit of webg-license (private repository; its clone is given by WGB_LICENCE_DIR): a Joomla that is both the seller (the manager, answering as
 www.webg.it inside the test network) and the customer (WebG Booking and its library). Without that clone the suite says so and stops.
+WGB_PACKS_SUBNET=10.231.x.0/24 = where to put the network of the test, on a PC whose Docker has no free one left by itself.
 Usage: WGB_LICENCE_DIR=... WGB_ADVANCE_DIR=... python t_v400_packs.py [port] [--old zip-of-0.37.0] [--keep]"""
 import glob, io, json, os, re, shutil, sys, tempfile, zipfile
 
@@ -18,12 +19,18 @@ import t_packs as K                     # noqa: E402
 import lib, lib_packs                   # noqa: E402
 from lib import check, sh               # noqa: E402
 
+if os.environ.get('WGB_PACKS_SUBNET'):
+    _sh = lib.sh
+    lib.sh = lambda cmd, *a, **k: _sh(cmd[:3] + ['--subnet', os.environ['WGB_PACKS_SUBNET']] + cmd[3:] if cmd[:3] == ['docker', 'network', 'create'] else cmd, *a, **k)
 args = [a for a in sys.argv[1:] if not a.startswith('--')]
 PORT = int(args[0]) if args and args[0].isdigit() else 8097
 OLD = sys.argv[sys.argv.index('--old') + 1] if '--old' in sys.argv else ''
 newest = lambda d, p: sorted(glob.glob(os.path.join(d, 'dist', p)), key=lambda f: [int(x) for x in re.findall(r'\d+', os.path.basename(f))])[-1]
 CORE = newest(ROOT, 'pkg_webgbooking-*.zip')
 STUDIO = newest(ADV, 'plg_webgbooking_studio-*.zip')
+import subprocess                       # noqa: E402
+_b = subprocess.run([sys.executable, 'build.py', 'clinica'], cwd=ADV, capture_output=True, text=True)      # built now: never an old zip of dist/
+CLINICA = (re.findall(r'^file\s+(.+\.zip)\s*$', _b.stdout, re.M) or [''])[0]
 PAGE = '/administrator/index.php?option=com_webgbooking&view=packs'
 LIST = '/administrator/index.php?option=com_webgbooking&view=bookings'
 
@@ -44,8 +51,8 @@ def text(h):
     return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', re.sub(r'<(script|style).*?</\1>', ' ', h, flags=re.S)))
 
 
-def studio(st):
-    return st.sql("SELECT CONCAT(enabled,':',folder) FROM %sextensions WHERE type='plugin' AND element='studio'" % st.P)
+def studio(st, el='studio'):
+    return st.sql("SELECT CONCAT(enabled,':',folder) FROM %sextensions WHERE type='plugin' AND element='%s'" % (st.P, el))
 
 
 def php_errors(st):
@@ -114,20 +121,22 @@ def g_plain(st, z, S):
     check('N4 the library comes back with the next installation of the core', ver(st, 'pkg_webglicense') == '1.2.3', out[-200:])
 
 
-def g_studio_release(st, z, S):
-    """The manager offers the real Studio."""
-    st.jx('true')
-    name = os.path.basename(STUDIO)
+def release(st, path, product):
+    name = os.path.basename(path)
     v = re.search(r'(\d+\.\d+\.\d+)', name).group(1)
-    sh(['docker', 'cp', STUDIO, st.j + ':/tmp/' + name])
+    sh(['docker', 'cp', path, st.j + ':/tmp/' + name])
     st.jx('chmod 644 /tmp/' + name)
     K.ph(st, r"""
 $dir = Settings::storagePath(); if (!is_dir($dir)) { mkdir($dir, 0755, true); }
 copy('/tmp/' . getenv('N'), $dir . '/' . getenv('N'));
-$p = Catalog::product('webgbooking-advance-studio');
+$p = Catalog::product(getenv('P'));
 Repo::insert('releases', ['product_id' => (int) $p['id'], 'version' => getenv('V'), 'stability' => 'stable', 'file' => getenv('N'), 'sha256' => getenv('H'), 'size' => filesize($dir . '/' . getenv('N')), 'php_min' => '8.1', 'target' => '6\\.[0-9]+', 'state' => 1, 'created' => Repo::now()]);
-return 1;""", {'N': name, 'V': v, 'H': lib.sha256_of(STUDIO)})
-    S['studio_version'] = v
+return 1;""", {'N': name, 'V': v, 'H': lib.sha256_of(path), 'P': product})
+
+
+def g_studio_release(st, z, S):
+    """The manager offers the real Studio."""
+    release(st, STUDIO, 'webgbooking-advance-studio')
 
 
 def g_page(st, z, S):
@@ -188,6 +197,37 @@ def g_end(st, z, S):
     check('E5 renewed: writable again', K.ph(st, r"return \WebG\Plugin\System\Webgbooking\Service\Licence::readOnly('studio');") is False)
 
 
+def g_clinica(st, z, S):
+    """A licence with Studio and Clinica (as Clinica is sold): the two buttons, and Clinica that waits for Studio."""
+    check('K0 the package Clinica is built from its sources', bool(CLINICA), _b.stdout + _b.stderr)
+    if not CLINICA:
+        return
+    cli = S['cli']
+    release(st, CLINICA, 'webgbooking-advance-clinica')
+    key = K.ph(st, r"""$n = Repo::now();
+Repo::insert('plans', ['title' => 'Clinica with Studio', 'code' => 'adv-both', 'product_codes' => json_encode(['webgbooking-advance-studio', 'webgbooking-advance-clinica']), 'category_ids' => '[]', 'sites' => 3, 'months' => 12, 'price_cents' => 29000,
+    'currency' => 'EUR', 'vat_included' => 1, 'vat_rate' => 22, 'pick' => 0, 'visible' => 1, 'state' => 1, 'ordering' => 1, 'created' => $n, 'modified' => $n]);
+return Licenser::issue(['plan' => 'adv-both', 'email' => 'clinica@example.com', 'name' => 'Clinica Prova', 'months' => 12])['key'];""")
+    K.KEYS.append(key)
+    eid = st.sql("SELECT extension_id FROM %sextensions WHERE type='plugin' AND element='studio'" % st.P)
+    st.jx('cd /var/www/html && echo yes | HTTP_HOST=localhost php cli/joomla.php extension:remove %s 2>&1 | tail -1' % eid, user='www-data')
+    K.reset_day(st)
+    cli.page()
+    d = cli.call('activate', {'product': 'webgbooking', 'key': key, 'auto': '1'})
+    h = cli.page()
+    check('K1 the key of Clinica switches both on: two buttons', d['ok'] is True and studio(st) == '' and len(re.findall(r'data-wgl="install"', h)) == 2, (d, re.findall(r'data-wgl="install"[^>]*', h)))
+    d = cli.call('install', {'product': 'webgbooking', 'pack': 'clinica'})
+    check('K2 the page says to install Studio first; who tries Clinica anyway is refused', 'id="wgbStudioFirst"' in h and 'Install Studio first' in h and d['ok'] is False and studio(st, 'clinica') == '', d)
+    d = [cli.call('install', {'product': 'webgbooking', 'pack': p}) for p in ('studio', 'clinica')]
+    h = cli.page()
+    check('K3 Studio and then Clinica: both installed and switched on, no button left', all(x['ok'] is True for x in d) and studio(st) == studio(st, 'clinica') == '1:webgbooking' and 'data-wgl="install"' not in h and 'wgbStudioFirst' not in h, d)
+    r = K.ph(st, r"return [\WebG\Plugin\System\Webgbooking\Service\Licence::readOnly('clinica'), \WebG\Plugin\System\Webgbooking\Service\Capabilities::limits()];")
+    check('K4 with the attestation of the licence Clinica is on: places, rooms and equipment without a limit', r[0] is False and r[1] == {'operators': None, 'locations': None, 'resources': None}, r)
+    a = cli.s.req('/administrator/index.php?option=com_webgbooking&task=pack.display&pack=clinica')
+    check('K5 its page opens and nothing is missing', a[0] == 200 and 'nothing is missing' in a[1] and 'no valid licence' not in a[1], (a[0], text(a[1])[:300]))
+    S['key2'] = key
+
+
 def g_clean(st, z, S):
     zf = zipfile.ZipFile(CORE)
     names = [n for n in zf.namelist() if not n.startswith('libs/')]
@@ -197,7 +237,7 @@ def g_clean(st, z, S):
     e = php_errors(st)
     check('C2 no PHP error of ours in the log', not e, e[:4])
     logs = st.jx('cat /var/www/html/administrator/logs/*.php 2>/dev/null') + sh(['docker', 'logs', st.j])
-    check('C3 the key is in no log', S['key'] not in logs)
+    check('C3 the key is in no log', S['key'] not in logs and S.get('key2', S['key']) not in logs)
 
 
 def main():
@@ -210,7 +250,7 @@ def main():
         st.up(os.path.join(work, 'data'))
         st.sql("UPDATE %sextensions SET enabled=0 WHERE type='plugin' AND folder='behaviour' AND element IN ('compat','compat6')" % st.P)
         K.g_setup_static = lambda *a: None            # what the release files of the licence say is the matter of their own suite
-        for g in (g_library, g_plain, K.g_setup, g_studio_release, g_page, g_end, g_clean):
+        for g in (g_library, g_plain, K.g_setup, g_studio_release, g_page, g_end, g_clinica, g_clean):
             print('---- ' + g.__name__, flush=True)
             try:
                 g(st, z, S)

@@ -19,7 +19,7 @@ echo class_exists(AdminMenu::class) ? AdminMenu::render() : ''; // entries the p
     <dl>
         <?php foreach ($this::PACKS as $name => $title) : ?>
             <dt><?php echo $this->escape($title); ?></dt>
-            <dd><?php echo Text::_('COM_WEBGBOOKING_PACKS_WHAT_' . strtoupper($name)); ?></dd>
+            <dd><?php echo Text::_('COM_WEBGBOOKING_PACKS_WHAT_' . strtoupper($name)); ?><?php if ($name === 'clinica' && $this->studioFirst) : ?> <strong id="wgbStudioFirst"><?php echo Text::_('COM_WEBGBOOKING_PACKS_STUDIO_FIRST'); ?></strong><?php endif; ?></dd>
         <?php endforeach; ?>
     </dl>
     <?php if ($this->library) : ?>

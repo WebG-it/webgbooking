@@ -95,7 +95,7 @@ def state(sess, tk, id_, st, extra=None):
 
 
 def php_errors():
-    return int(jx("grep -c -E 'PHP (Fatal|Parse|Warning|Notice|Deprecated)' /var/log/apache2/error.log 2>/dev/null || echo 0").strip().splitlines()[-1] or 0)
+    return len(php_error_lines())
 
 
 def cfg_set(d):
@@ -126,7 +126,7 @@ def clean_ops():
 
 
 # ------------------------------------------------------------------ setup: the package from the private repo, the test kit as licence plugin
-r = subprocess.run([sys.executable, 'build.py'], cwd=ADV, capture_output=True, text=True)
+r = subprocess.run([sys.executable, 'build.py', 'studio'], cwd=ADV, capture_output=True, text=True)
 m = re.search(r'file\s+(.+\.zip)\s+sha256\s+([0-9a-f]{64})', r.stdout.replace('\r', ''), re.S)
 check('S0 the private repo builds the Studio package', r.returncode == 0 and bool(m), r.stdout + r.stderr)
 zdata = open(m.group(1).strip(), 'rb').read()

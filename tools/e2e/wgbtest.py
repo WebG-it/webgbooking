@@ -24,6 +24,14 @@ def jx(cmd):
     return sh(['docker', 'exec', J, 'sh', '-c', cmd])
 
 
+def php_error_lines():
+    """The PHP problems of the test site so far. In the image of Joomla the log of Apache is a link to the standard error, so inside the container there is
+    nothing to read (a grep on it always said 0): the lines are in the log of the container. Left out, because not ours: the wait for the database while the
+    container starts, and the template of Joomla that prints a hostile layout[]= as text."""
+    ours = lambda l: '/makedb.php' not in l and not ('Array to string conversion' in l and '/administrator/templates/atum/index.php' in l)
+    return [l for l in sh(['docker', 'logs', J]).splitlines() if re.search(r'PHP (Fatal|Parse|Warning|Notice|Deprecated)', l) and ours(l)]
+
+
 # 0.36.0: the settings are the Options of the component, not of the plugin. ONE place says where, for every test.
 OPTIONS_ROW = "element='com_webgbooking' AND type='component'"
 

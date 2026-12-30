@@ -15,7 +15,7 @@ r = book('hour', D1, '09:00', name='Paola Verdi', email='paola@example.invalid',
 check('S0 a booking to look at', r.get('ok') is True, r)
 bid = last_id()
 adm = admin_login()
-err0 = int(jx("grep -c -E 'PHP (Fatal|Parse|Warning|Notice|Deprecated)' /var/log/apache2/error.log 2>/dev/null || echo 0").strip().splitlines()[-1] or 0)
+err0 = len(php_error_lines())
 PH = re.compile(r'%(operator|customer|location|resource|service)s?(_l)?%')
 
 
@@ -112,6 +112,6 @@ check('D3 the email to the customer is the same in generic, clinic and courses (
 opt_set('sector', 'generic')
 for k in ('label_customer', 'label_customers'):
     opt_set(k, '')
-err1 = int(jx("grep -c -E 'PHP (Fatal|Parse|Warning|Notice|Deprecated)' /var/log/apache2/error.log 2>/dev/null || echo 0").strip().splitlines()[-1] or 0)
+err1 = len(php_error_lines())
 check('E1 no PHP error in the Apache log during the run', err1 == err0, (err0, err1))
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))
