@@ -357,6 +357,14 @@ book(None, D7, '11:00', email='f3@example.invalid', phone='0612345678', cfg=dire
 pay_in_mock(sid2)
 st, out = webhook(event('checkout.session.completed', sid2))
 check('F3 the hold lapsed and the SECOND resource was taken meanwhile (operator and room still free): needs_review, paid, nobody double booked', out.get('result') == 'review' and rowd(b2)['status'] == 'needs_review', (out, rowd(b2)))
+r = book(None, D7, '14:00', email='f4@example.invalid', phone='0612345678', cfg=labcfg)
+b4 = last_id()
+sid4 = dbrow(b4)['stripe_session_id']
+sql("UPDATE joom_webgbooking_bookings SET hold_until=DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE), status='expired', payment_status='expired' WHERE id=%d" % b4)
+sql('UPDATE joom_webgbooking_resources SET state=0 WHERE id=%d' % ROOM)
+pay_in_mock(sid4)
+st, out = webhook(event('checkout.session.completed', sid4))
+check('F4 the hold lapsed and the room was switched off meanwhile: needs_review, not confirmed', b4 > b2 and out.get('result') == 'review' and rowd(b4)['status'] == 'needs_review', (out, rowd(b4)))
 t_pay_lib.init()
 
 # ============================================================ G. the lock of the second resource

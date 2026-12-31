@@ -2330,7 +2330,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 if ($rb === null) {
                     $outcome = 'review'; // cannot prove the slot is free: a person decides
                     $why     = 'unknown';
-                } elseif (!$this->freeFor((string) $row->booking_date, (string) $row->booking_time, $tz, 0, $cfg, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id)) {
+                } elseif (array_filter($rb['res'], static fn($r) => (int) $r['obj']->state !== 1)  // switched off meanwhile
+                    || !$this->freeFor((string) $row->booking_date, (string) $row->booking_time, $tz, 0, $cfg, $rb['cand'], $rb['res'], $rb['busy'], (int) $row->id)) {
                     $outcome = 'review';
                     $why     = 'slot';
                 }
