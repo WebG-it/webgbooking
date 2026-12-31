@@ -1,6 +1,6 @@
 # JED Checker report: WebG Booking 0.40.0
 
-Checker: joomla-extensions/jedchecker develop, commit 3feba61 (14 rules). Joomla 6.2.2, PHP 8.4.28. Package: pkg_webgbooking-0.40.0.zip.
+Checker: joomla-extensions/jedchecker develop, commit 3feba61 (14 rules). Joomla 6.2.0, PHP 8.4.28. Package: pkg_webgbooking-0.40.0.zip.
 
 **0 errors, 12 warnings, 0 compatibility notes, 0 rule exceptions.**
 

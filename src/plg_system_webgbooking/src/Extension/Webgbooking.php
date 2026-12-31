@@ -6876,7 +6876,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
         }
         // a package that is off picks nothing: the booking keeps what it has until it is on again
-        $always = $stray || ($reqs && Planner::placesOpen($db) > 1);
+        // nor does one stay with something that has been switched off meanwhile: what the service asks for is picked again, or the time is refused
+        $off    = array_filter($res, static fn($r) => (int) $r['obj']->state !== 1) !== [];
+        $always = $stray || $off || ($reqs && Planner::placesOpen($db) > 1);
         $again  = Planner::structureOn() && ($rooms || $always);
         $reqs  = array_merge($reqs, $keep);
         $pool  = $this->resCands(array_merge($reqs, [['qty' => 1, 'resources' => array_filter($rooms, static fn($r) => (int) $r->state === 1)]]));
