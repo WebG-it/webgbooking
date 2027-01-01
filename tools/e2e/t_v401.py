@@ -118,6 +118,8 @@ if HAVE_PW:
         b.close()
 
 # ------------------------------------------------------------------------------------------------ T/D: tone and dates in Italian
+# a second run on the same container must find the slots free: the bookings of a previous run go
+sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email LIKE 'paziente@example.invalid' OR customer_email LIKE 'due%@example.invalid' OR customer_email LIKE 'op%@example.invalid'")
 site_lang('it-IT')
 opt_set('sector', 'clinic')
 opt_set('it_tone', 'lei')
@@ -194,6 +196,40 @@ foreach (['del 8 gennaio 2027','Il 1 marzo','al 11 aprile','dal 8 maggio','del 1
 out = jx("cat > /tmp/el.php <<'PHPEOF'\n<?php " + php + "\nPHPEOF\nphp /tmp/el.php")
 exp = "dell'8 gennaio 2027|L'1 marzo|all'11 aprile|dall'8 maggio|del 18 gennaio|del 8|on 8 January|chiama al 8 800 123|sull'11 dicembre|Dell'1 luglio|"
 check('D4 Elision: 1, 8, 11 before a month, capitals kept; 18, no month, English and phone numbers untouched', out.strip() == exp, out)
+
+# O1-O2: the doctor's row in the box of the email appears only with two or more active operators
+OPS = 'joom_webgbooking_operators'
+saved = sql('SELECT id,state FROM %s' % OPS)
+sql("DELETE FROM %s WHERE slug='v401-extra'" % OPS)
+sql('UPDATE %s SET state=0 WHERE is_default=0' % OPS)
+sql('UPDATE %s SET state=1 WHERE is_default=1' % OPS)
+deftitle = sql('SELECT title FROM %s WHERE is_default=1 LIMIT 1' % OPS)
+sql("UPDATE %s SET title='Dott. Primo Prova' WHERE is_default=1" % OPS)
+opt_set('it_tone', 'lei')
+opt_set('sector', 'clinic')
+site_lang('it-IT')
+
+
+def op_mail(t, mail):
+    st, b, cfg = page_widget('/index.php/prenota/molti-orari')
+    since = len(mails())
+    r = book('', D.isoformat(), t, name='Paziente Op', email=mail, cfg=cfg, extra={'lang': 'it-IT'})
+    bk = sql("SELECT operator_id FROM joom_webgbooking_bookings WHERE customer_email='%s' ORDER BY id DESC LIMIT 1" % mail)
+    title = sql('SELECT title FROM %s WHERE id=%d' % (OPS, int(bk or 0))) if bk else ''
+    c = next((m for m in last_mails(since) if mail in m['rcpt']), None)
+    return r, title, plain(c and c['html'])
+
+
+r, title, txt = op_mail('12:00', 'op1@example.invalid')
+check('O2 one active operator: the doctor is not written in the box of the email', r.get('ok') is True and title != '' and title not in txt, (r, title, txt[:300]))
+sql("INSERT INTO %s (title,slug,use_site_hours,state,ordering,is_default) VALUES ('Dott. Secondo Prova','v401-extra',1,1,9,0)" % OPS)
+r, title, txt = op_mail('12:30', 'op2@example.invalid')
+check('O1 two active operators: the doctor of the booking is in the box of the email', r.get('ok') is True and title != '' and title in txt, (r, title, txt[:300]))
+sql("DELETE FROM %s WHERE slug='v401-extra'" % OPS)
+sql("UPDATE %s SET title='%s' WHERE is_default=1" % (OPS, deftitle.replace("'", "''")))
+for line in saved.splitlines():
+    i, stt = line.split('\t')
+    sql('UPDATE %s SET state=%s WHERE id=%s' % (OPS, stt, i))
 
 opt_set('it_tone', '')
 opt_set('sector', 'generic')

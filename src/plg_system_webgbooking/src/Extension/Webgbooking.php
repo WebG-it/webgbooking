@@ -6134,7 +6134,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         // With a guest the description (which the guest reads in the invite) carries nothing personal of the customer: no phone number,
         // notes or answers, and no link to move or cancel. What the guest needs is what the appointment is and how to join.
         if ($this->rowLocation($row) === 'phone') {
-            $L[] = $guest !== '' ? Text::_($P . 'GCAL_D_PHONE_CALL') : Text::sprintf($P . 'LOC_PHONE_AT', $ph);
+            $L[] = $guest !== '' ? Text::_($P . 'GCAL_D_PHONE_CALL') : Text::sprintf($P . 'GCAL_D_PHONE_AT', $ph);
         } else {
             $url = $meetUrl !== '' ? $meetUrl : (string) ($row->meeting_url ?? '');
             if ($this->rowLocation($row) === 'place') {
