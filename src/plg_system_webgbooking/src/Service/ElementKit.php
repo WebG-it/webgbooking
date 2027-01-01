@@ -181,7 +181,8 @@ final class ElementKit
             return '';
         }
         $e   = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
-        $id  = 'wgbf-' . preg_replace('/[^a-z0-9]/', '', strtolower($id));
+        static $n = 0;
+        $id  = 'wgbf-' . preg_replace('/[^a-z0-9]/', '', strtolower($id)) . '-' . (++$n);   // two lists in one page: two fields, two ids
         $ph  = trim((string) ($props['search_placeholder'] ?? '')) ?: $placeholder;
         $out = '<div class="uk-margin wgb-find" data-wgb-find-box>'
             . '<label class="uk-form-label" for="' . $e($id) . '">' . $e($label) . '</label>'

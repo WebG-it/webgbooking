@@ -2,7 +2,8 @@
    server. A card stays if every word written is in its words (data-wgb-find), without looking at capitals and accents. */
 (function(){
   'use strict';
-  function norm(s){s=String(s||'').toLowerCase();try{s=s.normalize('NFD').replace(/[̀-ͯ]/g,'');}catch(e){}return s.replace(/[^a-z0-9]+/g,' ').trim();}
+  if(window.__wgbFind)return;window.__wgbFind=1;   /* the customizer writes the tag again at each render: one copy is enough */
+  function norm(s){s=String(s||'').toLowerCase();try{s=s.normalize('NFD').replace(/[\u0300-\u036f]/g,'');}catch(e){}return s.replace(/[^a-z0-9]+/g,' ').trim();}
   function bind(box){
     if(box.__wgbFind)return;box.__wgbFind=true;
     var input=box.querySelector('[data-wgb-find-input]'),none=box.querySelector('[data-wgb-find-none]'),root=box.parentNode;

@@ -144,7 +144,7 @@ final class DirectPage
             . '<meta name="color-scheme" content="light dark">'
             . '<title>' . self::e($docTitle) . '</title>'
             . (trim((string) ($a['description'] ?? '')) !== '' ? '<meta name="description" content="' . self::e($a['description']) . '">' : '')
-            . (preg_match('#^https?://#i', (string) ($a['canonical'] ?? '')) ? '<link rel="canonical" href="' . self::e($a['canonical']) . '">' : '')
+
             . '<link rel="stylesheet" href="' . self::e($asset . '/uikit/css/uikit.min.css?' . $ver) . '">'
             . '<link rel="stylesheet" href="' . self::e($asset . '/wgb.css?' . $ver) . '">'
             . '<link rel="stylesheet" href="' . self::e($asset . '/direct.css?' . $ver) . '">'
@@ -210,7 +210,7 @@ final class DirectPage
 
         $inner = '<div class="bk-grid"><section class="bk-info">' . $info . '</section><section class="bk-widget" aria-label="' . self::e($L['intro']) . '">' . $widget . '</section></div>';
 
-        // 0.40.0: the person of a link /prenota/<service>/<person> in the title of the page, a description and the canonical address
+        // 0.40.0: the person of a link /prenota/<service>/<person> in the title of the page, and a description
         $who  = trim((string) ($v['operator'] ?? ''));
         $head = (string) $v['title'] . ($who !== '' ? ' - ' . $who : '') . ($name !== '' ? ' - ' . $name : '');
         $desc = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) $v['description'])));
@@ -218,7 +218,7 @@ final class DirectPage
             $desc = trim((string) ($v['meta_fallback'] ?? ''));
         }
 
-        return self::shell($brand, (string) $v['lang'], $head, $inner, ['asset' => $v['asset'], 'ver' => $v['ver'], 'description' => mb_substr($desc, 0, 160), 'canonical' => (string) ($v['canonical'] ?? '')]);
+        return self::shell($brand, (string) $v['lang'], $head, $inner, ['asset' => $v['asset'], 'ver' => $v['ver'], 'description' => mb_substr($desc, 0, 160)]);
     }
 
     /**

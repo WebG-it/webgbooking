@@ -134,4 +134,15 @@ check('P1 Italian: "lunedì 4 gennaio 2027"', long_day(it, 2027, 1, 4) == 'luned
 check('P2 English: "Monday, 4 January 2027"', long_day(en, 2027, 1, 4) == 'Monday, 4 January 2027', long_day(en, 2027, 1, 4))
 check('P3 the date without the weekday: "4 gennaio 2027" and "4 January 2027"', long_day(it, 2027, 1, 4, False) == '4 gennaio 2027' and long_day(en, 2027, 1, 4, False) == '4 January 2027')
 check('P4 the two files have the same keys for months and formats', all(('PLG_SYSTEM_WEBGBOOKING_MAIL_MONTHLONG_%d' % i) in it and ('PLG_SYSTEM_WEBGBOOKING_MAIL_MONTHLONG_%d' % i) in en for i in range(1, 13)) and 'PLG_SYSTEM_WEBGBOOKING_MAIL_DATE_MID' in it and 'PLG_SYSTEM_WEBGBOOKING_MAIL_DATE_MID' in en)
+# the PHP function itself, in the container, booted by Joomla (the plugin namespace comes from the autoloader of the site)
+php = ("define('_JEXEC',1);define('JPATH_BASE','/var/www/html');require JPATH_BASE.'/includes/defines.php';require JPATH_BASE.'/includes/framework.php';"
+       "foreach(['it-IT','en-GB'] as $l){$s=parse_ini_file(JPATH_PLUGINS.'/system/webgbooking/language/'.$l.'/plg_system_webgbooking.ini');"
+       "echo \\WebG\\Plugin\\System\\Webgbooking\\Extension\\Webgbooking::longDay(new DateTime('2027-01-04'),fn($k)=>$s[$k]??$k),'|',"
+       "\\WebG\\Plugin\\System\\Webgbooking\\Extension\\Webgbooking::longDay(new DateTime('2027-01-04'),fn($k)=>$s[$k]??$k,false),'|';}"
+       "echo \\WebG\\Plugin\\System\\Webgbooking\\Extension\\Webgbooking::longDay(new DateTime('2027-01-04'),fn($k)=>$k);")
+open('/tmp/wgb_longday.php', 'w').write('<?php ' + php)
+sh(['docker', 'cp', '/tmp/wgb_longday.php', J + ':/tmp/wgb_longday.php'])
+out = jx('php /tmp/wgb_longday.php 2>&1')
+check('P5 the PHP longDay: "lunedì 4 gennaio 2027", "4 gennaio 2027", "Monday, 4 January 2027", "4 January 2027", and without the names the format of before',
+      out.strip().endswith('lunedì 4 gennaio 2027|4 gennaio 2027|Monday, 4 January 2027|4 January 2027|PLG_SYSTEM_WEBGBOOKING_MAIL_DAY_1 04/01/2027'), out[-300:])
 print('RESULT pass=%d fail=%d' % (RES['pass'], RES['fail']))

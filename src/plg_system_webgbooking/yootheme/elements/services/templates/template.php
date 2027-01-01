@@ -33,7 +33,8 @@ $who  = static function (int $id) use ($find): array {
         return [];
     }
     try {
-        return array_map(static fn($o) => (string) $o->title, \WebG\Plugin\System\Webgbooking\Availability\Planner::operators(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $id));
+        // only the names the booking page shows too (two or more people): one alone is never named
+        return array_column(\WebG\Plugin\System\Webgbooking\Availability\Planner::publicOperators(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $id), 'title');
     } catch (\Throwable $e) {
         return [];
     }

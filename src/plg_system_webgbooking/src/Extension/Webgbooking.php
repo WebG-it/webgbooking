@@ -981,7 +981,6 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $opts = ['etype' => (int) $row->id, 'page' => true];
         $who  = '';
-        $url  = EventTypes::publicUrl((string) $row->slug, (string) $this->params->get('direct_path', ''));
         if ($operatorSlug !== '') {
             $oid = Planner::operatorIdBySlug(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->id, $operatorSlug);
             if ($oid <= 0) {
@@ -991,7 +990,6 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             foreach (Planner::publicOperators(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->id) as $o) {
                 if ((int) $o['id'] === $oid) {
                     $who = (string) $o['title'];
-                    $url .= str_contains($url, '?') ? '' : '/' . rawurlencode((string) $o['slug']);
                 }
             }
         }
@@ -1006,7 +1004,6 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'w'           => $w,
             'labels'      => $this->directLabels(),
             'operator'    => $who,
-            'canonical'   => $url,
             'meta_fallback' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_DIRECT_META', (string) $row->title, (string) ($this->mailBrand()['name'] ?? '')),
         ]));
     }
@@ -4539,6 +4536,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!$tos) {
             return;
         }
+        $dateFmt = $this->rowDateFmt($row);   // 0.40.0: {date} of a subject written by hand, as the customer sees it ("4 gennaio 2027")
         $sSubTpl = (string) ($row->_staffSubject ?? '');
         $sSub    = $moved
             ? $this->staffSubject($row, 'moved')
@@ -4910,7 +4908,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     {
         $app  = $this->getApplication();
         $prev = $app->getLanguage();
-        $same = $prev->getTag() === $tag;
+        // Text reads Factory::$language: from the command line (cron) useSiteLanguage() changed only that one, so that is the one compared and put back
+        $prevF = Factory::$language ?? $prev;
+        $same = $prevF->getTag() === $tag && $prev->getTag() === $tag;
         $oldForced = $this->forcedTag;
         $this->forcedTag = $tag;
         try {
@@ -4930,7 +4930,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 if (method_exists($app, 'loadLanguage')) {
                     $app->loadLanguage($prev);
                 }
-                Factory::$language = $prev;
+                Factory::$language = $prevF;
                 Labels::reset();
             }
         }
