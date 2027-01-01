@@ -17,11 +17,15 @@ from t_admin_lib import admin_login as _login, post_pairs as post_multi
 def admin_login():
     s = _login()
     out = s.get(BASE + '/administrator/index.php?option=com_webgbooking&view=bookings')
-    return s, 'com_login' not in out and 'view=bookings' in out, out
+    return s, 'option=com_webgbooking' in out and 'name="passwd"' not in out, re.sub(r'\s+', ' ', out)[-300:]
 
 reset_env()
 IT_MONTHS = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre']
 IT_DAYS = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato']
+
+
+def lang_of(id_):
+    return sql('SELECT IFNULL(lang, \'NULL\') FROM joom_webgbooking_bookings WHERE id=%d' % id_).strip()
 
 
 def site_lang(tag):
@@ -40,13 +44,13 @@ check('L0 booking with lang=it-IT accepted', r.get('ok') is True, r)
 id_it = last_id()
 # the container has no Italian site language pack: the plugin accepts only a language the site knows, else the one of the request
 known_it = 'it-IT' in jx('ls /var/www/html/language')
-check('L1 the language of the page is kept on the booking when the site has it (else the one of the request)', row(id_it)['lang'] == ('it-IT' if known_it else 'en-GB'), (row(id_it)['lang'], known_it))
-r = book('hour', D, '10:00', email='xx@example.invalid', name='Made Up', extra={'lang': "x'); DROP--"})
+check('L1 the language of the page is kept on the booking when the site has it (else the one of the request)', lang_of(id_it) == ('it-IT' if known_it else 'en-GB'), (lang_of(id_it), known_it))
+r = book('hour', D, '11:00', email='xx@example.invalid', name='Made Up', extra={'lang': "x'); DROP--"})
 id_x = last_id()
-check('L2 a made-up language is never written: the language of the request', r.get('ok') is True and row(id_x)['lang'] == 'en-GB', row(id_x)['lang'])
-r = book('hour', D, '11:00', email='none@example.invalid', name='No Lang')
+check('L2 a made-up language is never written: the language of the request', r.get('ok') is True and lang_of(id_x) == 'en-GB', (r, lang_of(id_x)))
+r = book('hour', D, '13:00', email='none@example.invalid', name='No Lang')
 id_n = last_id()
-check('L3 nothing sent = the language of the request', r.get('ok') is True and row(id_n)['lang'] == 'en-GB', row(id_n)['lang'])
+check('L3 nothing sent = the language of the request', r.get('ok') is True and lang_of(id_n) == 'en-GB', lang_of(id_n))
 
 # ---------------------------------------------------------------- L4-L7 cancelled from the panel, customer Italian, staff site language
 site_lang('en-GB')
@@ -135,7 +139,7 @@ check('P2 English: "Monday, 4 January 2027"', long_day(en, 2027, 1, 4) == 'Monda
 check('P3 the date without the weekday: "4 gennaio 2027" and "4 January 2027"', long_day(it, 2027, 1, 4, False) == '4 gennaio 2027' and long_day(en, 2027, 1, 4, False) == '4 January 2027')
 check('P4 the two files have the same keys for months and formats', all(('PLG_SYSTEM_WEBGBOOKING_MAIL_MONTHLONG_%d' % i) in it and ('PLG_SYSTEM_WEBGBOOKING_MAIL_MONTHLONG_%d' % i) in en for i in range(1, 13)) and 'PLG_SYSTEM_WEBGBOOKING_MAIL_DATE_MID' in it and 'PLG_SYSTEM_WEBGBOOKING_MAIL_DATE_MID' in en)
 # the PHP function itself, in the container, booted by Joomla (the plugin namespace comes from the autoloader of the site)
-php = ("define('_JEXEC',1);define('JPATH_BASE','/var/www/html');require JPATH_BASE.'/includes/defines.php';require JPATH_BASE.'/includes/framework.php';"
+php = ("define('_JEXEC',1);define('JPATH_BASE','/var/www/html');require JPATH_BASE.'/includes/defines.php';require JPATH_BASE.'/includes/framework.php';JLoader::registerNamespace('WebG\\\\Plugin\\\\System\\\\Webgbooking',JPATH_PLUGINS.'/system/webgbooking/src');"
        "foreach(['it-IT','en-GB'] as $l){$s=parse_ini_file(JPATH_PLUGINS.'/system/webgbooking/language/'.$l.'/plg_system_webgbooking.ini');"
        "echo \\WebG\\Plugin\\System\\Webgbooking\\Extension\\Webgbooking::longDay(new DateTime('2027-01-04'),fn($k)=>$s[$k]??$k),'|',"
        "\\WebG\\Plugin\\System\\Webgbooking\\Extension\\Webgbooking::longDay(new DateTime('2027-01-04'),fn($k)=>$s[$k]??$k,false),'|';}"

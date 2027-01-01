@@ -6,7 +6,8 @@ def rome(plus_min=0):
 r = book('def', day(9), '09:00', email='lang@example.invalid', name='Lingua')
 bid = last_id()
 d, t = rome(50)
-sql("UPDATE joom_webgbooking_bookings SET booking_date='%s', booking_time='%s', reminders_sent='[1440]' WHERE id=%d" % (d, t, bid))
+# 0.40.0: a booking keeps the language it was made in; one without (made before 0.40.0) follows the SITE language, which is what this checks
+sql("UPDATE joom_webgbooking_bookings SET booking_date='%s', booking_time='%s', reminders_sent='[1440]', lang=NULL WHERE id=%d" % (d, t, bid))
 print(sql("SELECT params FROM joom_extensions WHERE element='com_languages'"))
 sql("UPDATE joom_extensions SET params=JSON_SET(params,'$.site','it-IT') WHERE element='com_languages'")
 since = len(mails())
