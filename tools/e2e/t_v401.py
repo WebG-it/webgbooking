@@ -26,10 +26,10 @@ def q(v):
     return "'" + str(v).replace('\\', '\\\\').replace("'", "''") + "'"
 
 
-def ins(slug, title, start, end, step, dur='30'):
+def ins(slug, title, start, end, step, dur='30', loc='meet'):
     sql("DELETE FROM %s WHERE slug=%s" % (TBL, q(slug)))
     sql("INSERT INTO %s (slug,title,description,state,listed,duration,location,avail_start,avail_end,avail_days,grid_step,allow_guest,custom_fields,created,modified) "
-        "VALUES (%s,%s,%s,1,1,%s,'meet',%s,%s,'1,2,3,4,5',%s,0,'',NOW(),NOW())" % (TBL, q(slug), q(title), q('Una visita di prova per la griglia degli orari.'), q(dur), q(start), q(end), q(step)))
+        "VALUES (%s,%s,%s,1,1,%s,%s,%s,%s,'1,2,3,4,5',%s,0,'',NOW(),NOW())" % (TBL, q(slug), q(title), q('Una visita di prova per la griglia degli orari.'), q(dur), q(loc), q(start), q(end), q(step)))
 
 
 def site_lang(tag):
@@ -59,6 +59,7 @@ reset_env()
 fake_italian()
 ins("molti-orari", "Visita con molti orari", "08:00", "19:00", "15", dur="15")
 ins('pochi-orari', 'Visita con pochi orari', '09:00', '10:30', '30')
+ins('telefonica', 'Visita telefonica', '09:00', '13:00', '30', loc='phone')
 
 # ------------------------------------------------------------------------------------------------ B: layout of many times
 try:
@@ -119,7 +120,7 @@ if HAVE_PW:
 
 # ------------------------------------------------------------------------------------------------ T/D: tone and dates in Italian
 # a second run on the same container must find the slots free: the bookings of a previous run go
-sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email LIKE 'paziente@example.invalid' OR customer_email LIKE 'due%@example.invalid' OR customer_email LIKE 'op%@example.invalid'")
+sql("DELETE FROM joom_webgbooking_bookings WHERE customer_email LIKE 'paziente@example.invalid' OR customer_email LIKE 'due%@example.invalid' OR customer_email LIKE 'op%@example.invalid' OR customer_name='Paziente Tel'")
 site_lang('it-IT')
 opt_set('sector', 'clinic')
 opt_set('it_tone', 'lei')
@@ -196,6 +197,19 @@ foreach (['del 8 gennaio 2027','Il 1 marzo','al 11 aprile','dal 8 maggio','del 1
 out = jx("cat > /tmp/el.php <<'PHPEOF'\n<?php " + php + "\nPHPEOF\nphp /tmp/el.php")
 exp = "dell'8 gennaio 2027|L'1 marzo|all'11 aprile|dall'8 maggio|del 18 gennaio|del 8|on 8 January|chiama al 8 800 123|sull'11 dicembre|Dell'1 luglio|"
 check('D4 Elision: 1, 8, 11 before a month, capitals kept; 18, no month, English and phone numbers untouched', out.strip() == exp, out)
+
+# P1-P2: a visit by phone, with Lei the customer reads "La chiamiamo noi", the staff email is not turned into Lei
+st, b, cfg = page_widget('/index.php/prenota/telefonica')
+since = len(mails())
+r = book('', D.isoformat(), '09:30', name='Paziente Tel', email='paziente@example.invalid', phone='+39 333 1234567', cfg=cfg, extra={'lang': 'it-IT'})
+ms = last_mails(since)
+cust = next((m for m in ms if 'paziente@example.invalid' in m['rcpt']), None)
+staff = next((m for m in ms if 'paziente@example.invalid' not in m['rcpt']), None)
+ctxt = plain(cust and cust['html'])
+stxt2 = plain(staff and staff['html'])
+check('P1 phone visit with Lei: the customer email says "La chiamiamo noi al numero" and not "Ti chiamo io"', r.get('ok') is True and 'La chiamiamo noi al numero' in ctxt and 'Ti chiamo io' not in ctxt, (r, ctxt[:400]))
+check('P2 phone visit: the staff email is not turned into Lei ("La chiamiamo noi")', staff is not None and 'La chiamiamo noi' not in stxt2 and '1234567' in stxt2, stxt2[-400:])
+sql("DELETE FROM joom_webgbooking_bookings WHERE customer_name='Paziente Tel'")
 
 # O1-O2: the doctor's row in the box of the email appears only with two or more active operators
 OPS = 'joom_webgbooking_operators'

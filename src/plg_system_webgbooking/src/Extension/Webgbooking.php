@@ -4707,7 +4707,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         $kind = $this->rowLocation($orig);
         $loc  = match ($kind) {
-            'phone' => Text::sprintf($P . 'LOC_PHONE_AT', (string) $orig->customer_phone),
+            'phone' => Text::sprintf($P . ($who === 'staff' ? 'GCAL_D_PHONE_AT' : 'LOC_PHONE_AT'), (string) $orig->customer_phone),
             'place' => Place::labelFor($orig),
             default => Text::_($P . 'LOC_MEET'),
         };
@@ -5495,7 +5495,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_DURATION'), Text::sprintf('PLG_SYSTEM_WEBGBOOKING_MAIL_DURATION_VALUE', $this->rowDuration($row))];
         if ($this->rowLocation($row) === 'phone') {
-            $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), $who === 'guest' ? Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_WHERE_PHONE') : Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)];
+            $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), $who === 'guest' ? Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_WHERE_PHONE') : Text::sprintf($who === 'staff' ? 'PLG_SYSTEM_WEBGBOOKING_GCAL_D_PHONE_AT' : 'PLG_SYSTEM_WEBGBOOKING_LOC_PHONE_AT', (string) $row->customer_phone)];
         } elseif ($this->rowLocation($row) === 'place') {
             $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_WHERE'), Place::labelFor($row)];
         } else {
