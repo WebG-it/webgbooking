@@ -59,9 +59,11 @@
 .wgb-booking .wgb-two{display:flex;flex-wrap:wrap;gap:16px 20px;align-items:flex-start}
 .wgb-booking .wgb-two-cal{flex:3 1 240px;min-width:0}
 .wgb-booking .wgb-two-slots{flex:2 1 150px;min-width:0}
-/* 0.40.0: a day with many times puts them under the month, across the whole width (wgb.js manyTimes) */
-.wgb-booking .wgb-two.wgb-many .wgb-two-cal{flex:1 1 100%;max-width:420px;margin-left:auto;margin-right:auto}
-.wgb-booking .wgb-two.wgb-many .wgb-two-slots{flex:1 1 100%}
+/* 0.40.1: a day with many times (wgb.js manyTimes): where there is room the month and the times stand side by side and the times
+   take all the rest of the width, in as many columns as fit, so the two columns end at about the same height; where there is no
+   room (phone, narrow column) the times go under the month, across the whole width, and the month stays centred */
+.wgb-booking .wgb-two.wgb-many .wgb-two-cal{flex:1 1 300px;max-width:400px;margin-left:auto;margin-right:auto}
+.wgb-booking .wgb-two.wgb-many .wgb-two-slots{flex:3 1 360px}
 .wgb-booking .wgb-day{font-weight:700;font-size:15px;line-height:22px;color:#1f2937}
 .wgb-booking .wgb-day::first-letter{text-transform:uppercase}
 .wgb-booking .wgb-mount .wgb-two .wgb-slot{padding-left:4px;padding-right:4px}

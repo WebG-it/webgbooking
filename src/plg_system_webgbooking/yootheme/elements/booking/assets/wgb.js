@@ -215,7 +215,7 @@
       if(!sl.length)return '<div class="uk-alert uk-alert-warning" role="status" uk-alert>'+esc(L.noSlots)+'</div>';
       /* never more columns than the chosen ones, fewer where there is no room */
       /* 0.40.0: many times (manyTimes()) take the whole width under the month, in as many columns as fit: no empty column next to a very long one */
-      var g=cfg.openFirst&&manyTimes()?'repeat(auto-fill,minmax(76px,1fr))':cfg.openFirst?'repeat(auto-fill,minmax(max(72px,calc((100% - '+((cols-1)*6)+'px)/'+cols+')),1fr))':'repeat('+cols+',1fr)';
+      var g=cfg.openFirst&&manyTimes()?'repeat(auto-fill,minmax(68px,1fr))':cfg.openFirst?'repeat(auto-fill,minmax(max(72px,calc((100% - '+((cols-1)*6)+'px)/'+cols+')),1fr))':'repeat('+cols+',1fr)';
       return '<div style="display:grid;grid-template-columns:'+g+';gap:6px">'+sl.map(function(t){return '<button type="button" class="'+slotBtn+' wgb-slot" data-time="'+esc(t)+'">'+esc(t)+'</button>';}).join('')+'</div>';
     }
     /* the form says which answer is wrong, next to it: key => message, in the order of the page */
@@ -306,6 +306,8 @@
         h.push('<div class="uk-alert uk-alert-success" uk-alert>'+esc(L.done)+'</div>');
       }
       mount.innerHTML=h.join('');
+      /* 0.40.1: on a direct page (/prenota/...) a day with many times gives the booking the whole width of the card, under the description: the month and the times side by side, no empty column under a short text. Once set it stays, so the page does not jump at every day. */
+      var bg=root.closest&&root.closest('.bk-grid');if(bg&&mount.querySelector('.wgb-many'))bg.classList.add('bk-wide');
       // a long day in the narrow column would take a second line and move the times below it: the month in short
       var dl=mount.querySelector('.wgb-two .wgb-day');if(dl&&dl.offsetHeight>30)dl.textContent=dayShort(isoDate(st.date),'short');
       focusAfter();

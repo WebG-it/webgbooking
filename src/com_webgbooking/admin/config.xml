@@ -319,6 +319,11 @@
             <option value="courses">COM_WEBGBOOKING_SECTOR_COURSES</option>
             <option value="custom">COM_WEBGBOOKING_SECTOR_CUSTOM</option>
         </field>
+        <field name="it_tone" type="list" default="" label="COM_WEBGBOOKING_TONE_LABEL" description="COM_WEBGBOOKING_TONE_DESC">
+            <option value="">COM_WEBGBOOKING_TONE_AUTO</option>
+            <option value="lei">COM_WEBGBOOKING_TONE_LEI</option>
+            <option value="tu">COM_WEBGBOOKING_TONE_TU</option>
+        </field>
         <field name="label_operator" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_OPERATOR" />
         <field name="label_operators" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_OPERATORS" />
         <field name="label_customer" type="text" default="" showon="sector:custom" label="COM_WEBGBOOKING_LABEL_OPT_CUSTOMER" />

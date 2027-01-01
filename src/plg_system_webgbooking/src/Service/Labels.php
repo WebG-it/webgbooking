@@ -120,6 +120,7 @@ final class Labels
             // the presets are in the language files of the component (installed in administrator/components/com_webgbooking/language, found from the site as well)
             $l->load('com_webgbooking', JPATH_ADMINISTRATOR . '/components/com_webgbooking');
             $l->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
+            Tone::apply($l);
         } catch (\Throwable $e) {
         }
     }

@@ -51,6 +51,8 @@
   .bk-rule .bk-head{margin:0 40px}
   .bk-content{padding:12px 40px 36px}
   .bk-grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:34px;align-items:start}
+  /* 0.40.1: a day with many times (wgb.js adds bk-wide): the description on top, the booking across the whole card */
+  .bk-grid.bk-wide{grid-template-columns:minmax(0,1fr);gap:20px}
   .bk-title{font-size:30px;line-height:36px}
   .bk-foot{padding:26px 40px 28px}
   .bk-evs{grid-template-columns:1fr 1fr}

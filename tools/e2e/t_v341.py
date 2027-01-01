@@ -302,6 +302,10 @@ for tag, dur, price in (('en-GB', 'Duration (minutes)', 'Price'), ('it-IT', 'Dur
     check('L1 the builder element in %s: labels come from the language files (no unresolved key)' % tag, d.get('unresolved') == [] and d.get('duration_label') == dur and d.get('price_label') == price, (d.get('unresolved', [])[:3], d.get('duration_label')))
     check('L2 ...and the customer-email body has no fixed Italian default in %s (the translated default template of the plugin applies)' % tag, d.get('body_default') in (None, ''), d.get('body_default'))
 d = json.loads(jx("php /tmp/mock/elcheck.php ini").strip().splitlines()[-1])
+# 0.40.1: plg_system_webgbooking_lei.ini (the formal Italian) is a layer of it-IT only: it must parse, with keys of the Italian file
+lei = d.pop('plg_system_webgbooking_lei.ini', None)
+it_keys = set(d.get('plg_system_webgbooking.ini', {}).get('it-IT_keys', []))
+check('L3b the formal Italian layer parses with the Joomla parser, it-IT only, every key in the Italian file', lei is not None and lei['langs'] == ['it-IT'] and lei.get('it-IT', 0) > 100 and set(lei.get('it-IT_keys', [])) <= it_keys, lei and (lei['langs'], lei.get('it-IT'), sorted(set(lei.get('it-IT_keys', [])) - it_keys)[:3]))
 bad = [n for n, r in d.items() if sorted(r['langs']) != ['en-GB', 'it-IT'] or r.get('en-GB') != r.get('it-IT') or r.get('en-GB', 0) < 1 or sorted(r.get('en-GB_keys', [])) != sorted(r.get('it-IT_keys', []))]
 check('L3 every language file of the package parses with Joomla own parser and has the same keys in en-GB and it-IT (%d files)' % len(d), d and not bad, bad)
 check('L4 quotes inside a string are written the Joomla 5/6 way (backslash-quote) and read back as quotes', any(r.get('quote_ok') for r in d.values()), '')

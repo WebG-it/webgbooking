@@ -27,6 +27,7 @@ final class ElementKit
     {
         try {
             Factory::getApplication()->getLanguage()->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
+            Tone::apply(Factory::getApplication()->getLanguage());
         } catch (\Throwable $e) {
         }
     }

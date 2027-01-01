@@ -25,6 +25,7 @@ use Joomla\CMS\Language\Language;
 use Joomla\CMS\Language\LanguageFactoryInterface;
 use Joomla\CMS\Language\Text;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
+use WebG\Plugin\System\Webgbooking\Service\Tone;
 
 final class EmailTemplates
 {
@@ -110,6 +111,7 @@ final class EmailTemplates
             $lang = Factory::getContainer()->get(LanguageFactoryInterface::class)->createLanguage($tag, false);
             $lang->load('plg_system_webgbooking', JPATH_ADMINISTRATOR);
             $lang->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
+            Tone::apply($lang);              // 0.40.1: the formal Italian, when it is chosen
             $cache[$tag] = $lang;
         }
 

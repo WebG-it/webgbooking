@@ -105,6 +105,21 @@ def main():
                     if f.endswith('.ini'):
                         files.setdefault(f, {})[lang] = os.path.join(ld, f)
             for f, per in sorted(files.items()):
+                if f.endswith('_lei.ini'):
+                    # 0.40.1: the formal Italian (Tone::OVERLAY) is a layer on top of the Italian file: only it-IT, only keys of the base, none empty
+                    basef = f[:-len('_lei.ini')] + '.ini'
+                    if set(per) != {'it-IT'} or basef not in files or 'it-IT' not in files[basef]:
+                        problems.append('%s: %s must exist only for it-IT, next to %s' % (d, f, basef))
+                        continue
+                    lk, bk = ini_keys(per['it-IT']), ini_keys(files[basef]['it-IT'])
+                    for kk, vv in lk.items():
+                        if kk not in bk:
+                            problems.append('%s/it-IT/%s: key %s is not in %s' % (d, f, kk, basef))
+                        elif not vv.strip():
+                            problems.append('%s/it-IT/%s: key %s is empty' % (d, f, kk))
+                        elif sorted(re.findall(r'%\d\$[sd]|%[sd]', vv)) != sorted(re.findall(r'%\d\$[sd]|%[sd]', bk[kk])):
+                            problems.append('%s/it-IT/%s: key %s has other %%s placeholders than %s' % (d, f, kk, basef))
+                    continue
                 if set(per) != set(LANGS):
                     problems.append('%s: %s exists only for %s' % (d, f, ','.join(per)))
                     continue

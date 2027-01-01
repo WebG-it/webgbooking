@@ -53,9 +53,11 @@ use WebG\Plugin\System\Webgbooking\Service\Events;
 use WebG\Plugin\System\Webgbooking\Service\GoogleCalendar;
 use WebG\Plugin\System\Webgbooking\Service\IcalFeeds;
 use WebG\Plugin\System\Webgbooking\Service\InPerson;
+use WebG\Plugin\System\Webgbooking\Service\Elision;
 use WebG\Plugin\System\Webgbooking\Service\Labels;
 use WebG\Plugin\System\Webgbooking\Service\Place;
 use WebG\Plugin\System\Webgbooking\Service\StaffScope;
+use WebG\Plugin\System\Webgbooking\Service\Tone;
 
 final class Webgbooking extends CMSPlugin implements SubscriberInterface
 {
@@ -112,6 +114,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
     public function onAfterInitialise(): void
     {
+        // 0.40.1: the formal Italian (Lei) on top of the plugin strings, when it is chosen in the Options
+        Tone::apply($this->getApplication()->getLanguage());
+
         // Direct booking address (/prenota/<slug>): answered here, before Joomla routes the request.
         $this->directRoute();
 
@@ -3146,7 +3151,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     /** One-pass {placeholder} replacement: a value that itself contains "{cancel_url}" is NOT expanded again. */
     private static function fillTpl(string $tpl, array $map): string
     {
-        return (string) preg_replace_callback('/\{[a-z_]+\}/', static fn(array $m): string => (string) ($map[$m[0]] ?? $m[0]), $tpl);
+        // 0.40.1: "del 8 gennaio" -> "dell'8 gennaio" (Elision touches only an Italian date)
+        return Elision::it((string) preg_replace_callback('/\{[a-z_]+\}/', static fn(array $m): string => (string) ($map[$m[0]] ?? $m[0]), $tpl));
     }
 
     /** Verify the signed per-element actions config from the form token. Returns the array or []. */
@@ -4752,6 +4758,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return $html ? nl2br(htmlspecialchars($val, ENT_QUOTES, 'UTF-8'), false) : $val;
         }, $s);
 
+        $s = Elision::it($s);                    // 0.40.1: "del 8 gennaio" -> "dell'8 gennaio", also in the texts a site wrote itself
+
         // a word left empty ({with_host} when the host is not named) leaves no space before the comma that follows it
         return $html ? $s : trim((string) preg_replace(['/\s{2,}/u', '/\s+,/u'], [' ', ','], $s));
     }
@@ -5478,7 +5486,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_SERVICE'), $svc];
         }
         if (($who === 'customer' || $who === 'guest') && ($op = $this->mailOperator($row)) !== '') {
-            $rows[] = [Labels::text('PLG_SYSTEM_WEBGBOOKING_MAIL_L_OPERATOR'), $op];   // 0.40.1: who sees the customer ("Qualsiasi medico" assigns one)
+            $rows[] = [Labels::text('PLG_SYSTEM_WEBGBOOKING_MAIL_L_OPERATOR'), $op];   // 0.40.1: who sees the customer (with any doctor the site assigns one)
         }
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_DATE'), $this->mailDay((string) $row->booking_date)];
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_TIME'), $this->mailTime($row)];
@@ -8000,10 +8008,12 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     $app->setLanguage($cur);
                 }
                 Factory::$language = $cur;
+                Labels::reset();                 // the words of the sector were perhaps read in the language of before
             }
 
             $cur->load('plg_system_webgbooking', JPATH_ADMINISTRATOR, null, true);
             $cur->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking', null, true);
+            Tone::apply($cur);
         } catch (\Throwable $e) {
         }
     }

@@ -72,6 +72,7 @@ abstract class ApiBase extends BaseController
             return null;
         }
         $this->app->getLanguage()->load('plg_system_webgbooking', JPATH_PLUGINS . '/system/webgbooking');
+        \WebG\Plugin\System\Webgbooking\Service\Tone::apply($this->app->getLanguage());
 
         return $this->app->bootPlugin('webgbooking', 'system');
     }
