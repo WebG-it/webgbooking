@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.2, 01-01-2027 (pacchetto, componente e plugin): la ricerca per specialita', pulsanti uguali nei due toni
+
+**Chi ha la 0.40.0 o 0.40.1** aggiorna da "Trova aggiornamenti": nessun cambio a prenotazioni, orari od opzioni salvate. Poi svuotare la cache del sito (cambia `find.js`).
+
+1. **Ricerca per specialita'.** Ogni prestazione ha il campo **Parole chiave per la ricerca** (nel pannello e nell'API, mai visibile sul sito): la ricerca nelle schede trova la prestazione anche con quelle parole ("oto", "otorino", "ORL"), e con il nome di chi la svolge anche quando e' uno solo (escluso il calendario predefinito da solo). Le parole chiave e i nomi non compaiono nelle schede ma stanno nel codice della pagina: niente note riservate. Le parole di una, due o tre lettere valgono come inizio di parola, da quattro in su come parte di parola; maiuscole e accenti non contano.
+2. **Pulsanti in italiano.** "Prenota ora", "Verifica la disponibilità" (prima "Vedi disponibilità") e "Prenota", uguali con il tu e con il Lei. Vale per i testi pronti: chi ha scritto il testo del pulsante lo ritrova com'e'.
+
 ## 0.40.1, 01-01-2027 (pacchetto, componente e plugin): il Lei per gli studi medici, orari bilanciati, "dell'8 gennaio", il medico nelle email
 
 Correzioni chieste da Marco dopo la prova della 0.40.0 sul sito di uno studio medico. **Chi ha la 0.40.0** aggiorna da "Trova aggiornamenti": nessun cambio a prenotazioni, orari proposti od opzioni salvate. Dopo l'aggiornamento svuotare la cache del sito (YOOtheme, Cloudflare): cambiano `wgb.js`, `wgb.css` e `direct.css` (versione degli asset alzata).

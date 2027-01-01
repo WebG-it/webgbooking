@@ -189,6 +189,8 @@ check('T10 automatic with Generico = informal, as before', r.get('ok') and 'Il t
 r, txt, lab = confirm_text('lei', 'clinic', lang='en-GB', t='11:30')
 check('T11 lei never touches English', r.get('ok') and 'Your appointment is confirmed' in txt and not FORMAL.search(txt), (r, txt[:300]))
 ov = jx('cat /var/www/html/plugins/system/webgbooking/language/it-IT/plg_system_webgbooking_lei.ini')
+it = jx('cat /var/www/html/plugins/system/webgbooking/language/it-IT/plg_system_webgbooking.ini')
+check('T13 the three buttons are the same in both tones: "Prenota ora", "Verifica la disponibilità", "Prenota"', all(('PLG_SYSTEM_WEBGBOOKING_%s="%s"' % (k, v)) in it and ('PLG_SYSTEM_WEBGBOOKING_%s=' % k) not in ov for k, v in (('BOOK_NOW', 'Prenota ora'), ('DEFAULT_BUTTON', 'Verifica la disponibilità'), ('DIRECT_BOOK', 'Prenota'))), ov[:200])
 check('T12 the formal file is installed with the plugin', 'PLG_SYSTEM_WEBGBOOKING_EM_CUSTOMER_CONFIRMED_TITLE="Il Suo appuntamento è confermato"' in ov, ov[:200])
 
 # Elision, pure cases

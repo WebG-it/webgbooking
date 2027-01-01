@@ -66,7 +66,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     use ExternalBooking;
 
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
-    public const ASSET_VER = '0.40.1';
+    public const ASSET_VER = '0.40.2';
 
     protected $autoloadLanguage = true;
 

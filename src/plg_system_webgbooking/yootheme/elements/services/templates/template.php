@@ -26,15 +26,20 @@ $tag  = ElementKit::headingTag($props);
 $lang = Factory::getApplication()->getLanguage()->getTag();
 $text = trim((string) ($props['button_text'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_BOOK');
 $el   = $this->el('div', ['class' => ['wgb-services']]);
-// 0.40.0: the search field; a service is found also by the names of the people who take it
+// 0.40.0: the search field; a service is found also by the names of the people who take it. 0.40.2: also by its keywords and its
+// category, and by the name of the person when only one takes it (never the default calendar of a site without people)
 $find = ElementKit::search($props, 'svc' . ($attrs['id'] ?? spl_object_id($this)), trim((string) ($props['search_label'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SEARCH_SERVICES_LABEL'), Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SEARCH_SERVICES_PH'));
 $who  = static function (int $id) use ($find): array {
     if ($find === '') {
         return [];
     }
     try {
-        // only the names the booking page shows too (two or more people): one alone is never named
-        return array_column(\WebG\Plugin\System\Webgbooking\Availability\Planner::publicOperators(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $id), 'title');
+        $ops = \WebG\Plugin\System\Webgbooking\Availability\Planner::operators(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $id);
+        if (\count($ops) === 1 && !empty($ops[0]->is_default)) {
+            return [];
+        }
+
+        return array_map(static fn(object $o): string => (string) ($o->title ?? ''), $ops);
     } catch (\Throwable $e) {
         return [];
     }
@@ -53,7 +58,7 @@ $who  = static function (int $id) use ($find): array {
             ]);
             $about   = trim((string) ($r->description ?? ''));
             ?>
-            <div<?= $find !== '' ? ElementKit::findAttr(array_merge([$r->title, $about], $who((int) $r->id))) : '' ?>>
+            <div<?= $find !== '' ? ElementKit::findAttr(array_merge([$r->title, (string) ($r->keywords ?? ''), (string) ($r->category ?? '')], $who((int) $r->id), [$about])) : '' ?>>
                 <div class="<?= ElementKit::cardClass($props) ?> uk-flex uk-flex-column">
                     <<?= $tag ?> class="el-title uk-card-title uk-margin-remove-bottom"><?= $e($r->title) ?></<?= $tag ?>>
                     <?php if ($meta !== '') : ?><div class="el-meta uk-text-meta uk-margin-small-top"><?= $meta ?></div><?php endif ?>

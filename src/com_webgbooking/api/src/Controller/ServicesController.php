@@ -25,7 +25,7 @@ use WebG\Plugin\System\Webgbooking\Service\Labels;
 class ServicesController extends ApiBase
 {
     /** The names of the web services => the fields of the form. */
-    private const TEXT = ['title' => 'title', 'slug' => 'slug', 'description' => 'description', 'location' => 'location', 'duration' => 'duration', 'buffer_before' => 'buffer_before', 'buffer_after' => 'buffer_after',
+    private const TEXT = ['title' => 'title', 'slug' => 'slug', 'description' => 'description', 'keywords' => 'keywords', 'location' => 'location', 'duration' => 'duration', 'buffer_before' => 'buffer_before', 'buffer_after' => 'buffer_after',
         'avail_start' => 'avail_start', 'avail_end' => 'avail_end', 'avail_notice' => 'avail_notice', 'avail_window' => 'avail_window', 'price' => 'price_amount', 'currency' => 'price_currency',
         'price_label' => 'price_label', 'custom_fields' => 'custom_fields', 'staff_to' => 'staff_to', 'redirect_url' => 'redirect_url', 'ordering' => 'ordering'];
     private const FLAG = ['enabled' => 'state', 'listed' => 'listed', 'inperson' => 'inperson', 'confirm_manual' => 'confirm_manual', 'allow_guest' => 'allow_guest', 'show_newsletter' => 'show_newsletter'];

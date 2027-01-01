@@ -57,6 +57,7 @@ class EventtypeTable extends Table
         }
 
         $this->description = trim(strip_tags((string) $this->description));
+        $this->keywords    = mb_substr(trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) ($this->keywords ?? '')))), 0, 500);
         $this->state       = (int) $this->state === 1 ? 1 : 0;
         $this->listed      = (int) $this->listed === 1 ? 1 : 0;
         foreach (['confirm_manual', 'allow_guest', 'show_newsletter'] as $f) {

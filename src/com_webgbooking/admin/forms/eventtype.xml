@@ -23,6 +23,9 @@
         <field name="description" type="textarea" rows="6" filter="string"
             label="COM_WEBGBOOKING_ET_F_DESCRIPTION"
             description="COM_WEBGBOOKING_ET_F_DESCRIPTION_DESC" />
+        <field name="keywords" type="text" maxlength="500" filter="string"
+            label="COM_WEBGBOOKING_ET_F_KEYWORDS"
+            description="COM_WEBGBOOKING_ET_F_KEYWORDS_DESC" />
         <field name="ordering" type="number" default="0" min="0" filter="integer"
             label="COM_WEBGBOOKING_ET_F_ORDERING"
             description="COM_WEBGBOOKING_ET_F_ORDERING_DESC" />

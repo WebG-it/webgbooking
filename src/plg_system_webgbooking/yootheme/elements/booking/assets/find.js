@@ -1,5 +1,6 @@
 /* WebG Booking 0.40.0: the search field of the lists of cards (services, providers). The cards are already in the page: nothing is asked to the
-   server. A card stays if every word written is in its words (data-wgb-find), without looking at capitals and accents. */
+   server. A card stays if every word written is in its words (data-wgb-find), without looking at capitals and accents.
+   0.40.2: a word of one to three letters must be the start of a word ("oto" finds "otorino", not "botox"); from four letters on, any part. */
 (function(){
   'use strict';
   if(window.__wgbFind)return;window.__wgbFind=1;   /* the customizer writes the tag again at each render: one copy is enough */
@@ -12,7 +13,7 @@
     var words=cards.map(function(c){return ' '+norm(c.getAttribute('data-wgb-find'))+' ';});
     function run(){
       var q=norm(input.value).split(' ').filter(Boolean),shown=0;
-      cards.forEach(function(c,i){var ok=q.every(function(w){return words[i].indexOf(w)!==-1;});c.hidden=!ok;if(ok)shown++;});
+      cards.forEach(function(c,i){var ok=q.every(function(w){return words[i].indexOf(w.length<4?' '+w:w)!==-1;});c.hidden=!ok;if(ok)shown++;});
       if(none)none.hidden=shown>0||!q.length;
     }
     input.addEventListener('input',run);

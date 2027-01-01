@@ -498,6 +498,8 @@ return new class () implements InstallerScriptInterface {
             // meetings in person beside the usual way: off for who updates
             'inperson' => 'TINYINT NOT NULL DEFAULT 0',
             'inperson_places' => 'TEXT NULL',
+            // 0.40.2: words the search of the service cards finds a service by, never shown (speciality, synonyms)
+            'keywords' => 'VARCHAR(500) NULL',
         ];
         foreach ($svcCols as $name => $def) {
             try {

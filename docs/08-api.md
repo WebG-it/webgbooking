@@ -51,7 +51,7 @@ curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/js
 | PATCH | `services/<id>` | Cambia solo i campi mandati | Modificare; per `enabled` Modificare lo stato |
 | DELETE | `services/<id>` | Elimina | Eliminare |
 
-Campi di un servizio: `title`, `slug`, `description`, `enabled`, `listed`, `duration`, `buffer_before`, `buffer_after`, `location`, `avail_start`, `avail_end`, `avail_days`, `avail_notice`, `avail_window`, `inperson`, `inperson_places`, `price`, `currency`, `price_label`, `custom_fields`, `staff_to`, `redirect_url`, `confirm_manual`, `allow_guest`, `show_newsletter`, `ordering`. Le regole sono quelle del modulo.
+Campi di un servizio: `title`, `slug`, `description`, `keywords` (parole per la ricerca nelle schede, fino a 500 caratteri; non compaiono nelle schede ma stanno nel codice della pagina), `enabled`, `listed`, `duration`, `buffer_before`, `buffer_after`, `location`, `avail_start`, `avail_end`, `avail_days`, `avail_notice`, `avail_window`, `inperson`, `inperson_places`, `price`, `currency`, `price_label`, `custom_fields`, `staff_to`, `redirect_url`, `confirm_manual`, `allow_guest`, `show_newsletter`, `ordering`. Le regole sono quelle del modulo.
 
 ### Con un pacchetto installato
 
