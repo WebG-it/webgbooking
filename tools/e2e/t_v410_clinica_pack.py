@@ -78,7 +78,7 @@ check('A3 manifest: plugin of the group webgbooking, its namespace, key prefix, 
       'type="plugin" group="webgbooking" method="upgrade"' in xml and 'WebG\\Plugin\\Webgbooking\\Clinica</namespace>' in xml and '<dlid prefix="key=" suffix=""/>' in xml
       and 'https://www.webg.it/index.php?option=com_webglicense&amp;task=updates.xml&amp;product=webgbooking-advance-clinica&amp;format=raw' in xml)
 listed = {f for f in re.findall(r'<(?:folder|filename)[^>]*>([^<]+)</', xml)} | {'clinica.xml', 'script.php'}
-check('A4 every file of the zip is named by the manifest', all(n.split('/')[0] in listed for n in z.namelist()), z.namelist())
+check('A4 every file of the zip is named by the manifest', all(n.split('/')[0] in listed or (n.startswith('media/') and 'folder="media"' in xml and n.split('/')[1] in listed) for n in z.namelist()), z.namelist())
 keys = [(s, ini(z, IT, s), ini(z, EN, s)) for s in (False, True)]
 check('A5 Italian and English have the same keys and the same places for the numbers', all(set(a) == set(b) and a and all(sorted(re.findall(r'%\d\$s', a[k])) == sorted(re.findall(r'%\d\$s', b[k])) for k in a) for _, a, b in keys))
 used = set()
