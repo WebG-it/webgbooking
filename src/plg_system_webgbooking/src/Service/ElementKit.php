@@ -169,4 +169,52 @@ final class ElementKit
             '${builder.advanced}',
         ]]];
     }
+
+    /**
+     * 0.40.0. The search field of a list of cards (services, providers): the visitor writes what he needs ("cardiologica", a surname) and the
+     * cards that do not match hide. Only on the page: no request to the server, the cards are already there. $label is the visible label.
+     * Each card to filter carries data-wgb-find="<words>" (see findAttr). Empty string when the element has the search switched off.
+     */
+    public static function search(array $props, string $id, string $label, string $placeholder): string
+    {
+        if (empty($props['show_search'])) {
+            return '';
+        }
+        $e   = static fn($s) => htmlspecialchars((string) $s, ENT_QUOTES, 'UTF-8');
+        $id  = 'wgbf-' . preg_replace('/[^a-z0-9]/', '', strtolower($id));
+        $ph  = trim((string) ($props['search_placeholder'] ?? '')) ?: $placeholder;
+        $out = '<div class="uk-margin wgb-find" data-wgb-find-box>'
+            . '<label class="uk-form-label" for="' . $e($id) . '">' . $e($label) . '</label>'
+            . '<div class="uk-inline uk-width-1-1 uk-margin-small-top"><span class="uk-form-icon" uk-icon="icon: search" aria-hidden="true"></span>'
+            . '<input class="uk-input uk-form-large" type="search" id="' . $e($id) . '" placeholder="' . $e($ph) . '" autocomplete="off" data-wgb-find-input></div>'
+            . '<p class="uk-text-meta uk-margin-small-top" role="status" aria-live="polite" data-wgb-find-none hidden>' . $e(Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SEARCH_NONE')) . '</p>'
+            . '</div>';
+        if (empty($GLOBALS['__wgbFind'])) {
+            $GLOBALS['__wgbFind'] = true;
+            $src  = \Joomla\CMS\Uri\Uri::root(true) . '/plugins/system/webgbooking/yootheme/elements/booking/assets/find.js?' . \WebG\Plugin\System\Webgbooking\Extension\Webgbooking::ASSET_VER;
+            $out .= '<script src="' . $e($src) . '" defer></script>';
+        }
+
+        return $out;
+    }
+
+    /** The words a card is found by: written once, lower case and without accents in the browser. */
+    public static function findAttr(array $words): string
+    {
+        $txt = trim((string) preg_replace('/\s+/u', ' ', strip_tags(implode(' ', array_map('strval', $words)))));
+
+        return ' data-wgb-find="' . htmlspecialchars(mb_substr($txt, 0, 2000), ENT_QUOTES, 'UTF-8') . '"';
+    }
+
+    /** The two fields of the search, for the element panels. */
+    public static function searchFields(): array
+    {
+        $t = static fn(string $k): string => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_' . $k);
+
+        return [
+            'show_search'        => ['label' => $t('SEARCH'), 'description' => $t('SEARCH_DESC'), 'type' => 'checkbox', 'text' => $t('SEARCH_SHOW')],
+            'search_label'       => ['label' => $t('SEARCH_LABEL'), 'type' => 'text', 'show' => 'show_search'],
+            'search_placeholder' => ['label' => $t('SEARCH_PLACEHOLDER'), 'type' => 'text', 'show' => 'show_search'],
+        ];
+    }
 }

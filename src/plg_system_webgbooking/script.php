@@ -164,6 +164,9 @@ return new class () implements InstallerScriptInterface {
                 'gcal_etag'             => 'VARCHAR(190) NULL',
                 // and the calendar the event is in (NULL = the one of the Google connection, as for every booking of before): the operator may change calendar later
                 'gcal_calendar'         => 'VARCHAR(190) NULL',
+                // 0.40.0: the language of the page the customer booked from (it-IT, en-GB...): the emails to the customer speak it, from any screen or the cron.
+                // NULL = booked before: the language of the site, as until now.
+                'lang'                  => 'VARCHAR(7) NULL',
             ];
             foreach ($newCols as $name => $def) {
                 try {

@@ -137,7 +137,7 @@
         .then(function(r){return r.json();})
         .then(function(tk){
           var fd=new FormData();fd.append('action','book');if(tk&&tk.token)fd.append(tk.token,'1');
-          var sel=curSel();if(st.op>0)fd.append('operator',String(st.op));if(st.way)fd.append('way',st.way);fd.append('date',sel.sd);fd.append('time',sel.st);if(sel.ms)fd.append('ts',String(Math.floor(sel.ms/1000)));if(st.tz)fd.append('tz',st.tz);
+          var sel=curSel();if(st.op>0)fd.append('operator',String(st.op));if(st.way)fd.append('way',st.way);fd.append('date',sel.sd);fd.append('time',sel.st);if(sel.ms)fd.append('ts',String(Math.floor(sel.ms/1000)));if(st.tz)fd.append('tz',st.tz);if(cfg.locale)fd.append('lang',String(cfg.locale));
           fd.append('name',st.form.name);fd.append('email',st.form.email);
           fd.append('phone',st.form.phone);fd.append('notes',st.form.notes);fd.append('guest',st.form.guest||'');
           fd.append('location',effLoc());fd.append('privacy',st.form.privacy?'1':'0');fd.append('website',st.form.website||'');fd.append('newsletter',st.form.news?'1':'0');fd.append('form',cfg.form||'');
@@ -209,11 +209,13 @@
     function dayShort(k,m){var d=new Date(k+'T00:00:00');try{return d.toLocaleDateString(loc,{weekday:'long',day:'numeric',month:m||'long'});}catch(e){return fmtFull(d,loc);}}
     function callUs(){if(!cfg.phone||!L.callUs)return '';var a='<a href="tel:'+esc(String(cfg.phone).replace(/[^\d+]/g,''))+'">'+esc(cfg.phone)+'</a>';return ' '+esc(L.callUs).replace('%s',function(){return a;});}
     function timeLine(){return esc(L.stepTime)+(durTxt()?' · '+durTxt()+' '+esc(L.minShort||'min'):'')+(cfg.location&&(st.way||cfg.location!=='choice')?' · '+esc(locLabel()):'')+(payTxt()?' · '+esc(payTxt()):'');}
+    function manyTimes(){return (st.daySlots||[]).length>12;}
     function slotGrid(){
       var sl=st.daySlots||[];
       if(!sl.length)return '<div class="uk-alert uk-alert-warning" role="status" uk-alert>'+esc(L.noSlots)+'</div>';
       /* never more columns than the chosen ones, fewer where there is no room */
-      var g=cfg.openFirst?'repeat(auto-fill,minmax(max(72px,calc((100% - '+((cols-1)*6)+'px)/'+cols+')),1fr))':'repeat('+cols+',1fr)';
+      /* 0.40.0: many times (manyTimes()) take the whole width under the month, in as many columns as fit: no empty column next to a very long one */
+      var g=cfg.openFirst&&manyTimes()?'repeat(auto-fill,minmax(76px,1fr))':cfg.openFirst?'repeat(auto-fill,minmax(max(72px,calc((100% - '+((cols-1)*6)+'px)/'+cols+')),1fr))':'repeat('+cols+',1fr)';
       return '<div style="display:grid;grid-template-columns:'+g+';gap:6px">'+sl.map(function(t){return '<button type="button" class="'+slotBtn+' wgb-slot" data-time="'+esc(t)+'">'+esc(t)+'</button>';}).join('')+'</div>';
     }
     /* the form says which answer is wrong, next to it: key => message, in the order of the page */
@@ -243,7 +245,7 @@
         h.push(wayMenu());
         if(st.none)h.push('<div class="uk-alert uk-alert-warning" role="status" uk-alert>'+esc((L.noneFree||'').replace('%d',cfg.window||30))+callUs()+'</div>');
         if(st.first&&L.firstFree)h.push('<button type="button" class="uk-button uk-button-'+(cfg.btnStyle||'primary')+' uk-width-1-1 wgb-first" data-act="first">'+esc(L.firstFree).replace('%1$s',function(){return esc(dayShort(st.first.k));}).replace('%2$s',function(){return esc(st.first.t);})+'</button>');
-        if(cfg.openFirst)h.push('<div class="wgb-two"><div class="wgb-two-cal">');
+        if(cfg.openFirst)h.push('<div class="wgb-two'+(st.date&&!st.calErr&&!st.refresh&&manyTimes()?' wgb-many':'')+'"><div class="wgb-two-cal">');
         h.push('<div class="wgb-cal-nav"><button class="uk-icon-button" uk-icon="chevron-left" type="button" data-act="prev" aria-label="'+esc(L.prevMonth)+'"></button><strong>'+esc(monthLabel(st.view,loc))+'</strong><button class="uk-icon-button" uk-icon="chevron-right" type="button" data-act="next" aria-label="'+esc(L.nextMonth)+'"></button></div>');
         if(st.monthLoading){h.push('<div class="uk-text-center uk-padding" role="status"><span uk-spinner></span> <span class="wgb-sr">'+esc(L.loading||'')+'</span></div>');}
         else if(st.calErr){

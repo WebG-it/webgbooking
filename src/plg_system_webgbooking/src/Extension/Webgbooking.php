@@ -263,6 +263,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $guest   = ($guest !== '' && Labels::guests() && filter_var($guest, FILTER_VALIDATE_EMAIL)) ? $guest : '';
         $custTz  = $this->cleanTz($input->post->getString('tz', ''));
         $shownTs = (int) $input->post->getInt('ts', 0);
+        $bookTag = $this->visitorMailTag(mb_substr($input->post->getString('lang', ''), 0, 7));
 
         // Honeypot: bots fill the hidden field. Pretend success and drop the submission.
         if (trim((string) $input->post->getString('website', '')) !== '') {
@@ -548,6 +549,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     }
                     if (Planner::hasColumn($db, 'origin')) {
                         $row->origin = 'web';
+                    }
+                    if (Planner::hasColumn($db, 'lang')) {
+                        $row->lang = $bookTag;       // 0.40.0: the emails to this customer speak the language of the page he booked from
                     }
                     foreach (Planner::utcRange($db, $date, $time, $vtz, (int) $evC['dur']) as $col => $val) {
                         $row->$col = $val;
@@ -976,12 +980,20 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     private function directEvent(object $row, string $operatorSlug = ''): void
     {
         $opts = ['etype' => (int) $row->id, 'page' => true];
+        $who  = '';
+        $url  = EventTypes::publicUrl((string) $row->slug, (string) $this->params->get('direct_path', ''));
         if ($operatorSlug !== '') {
             $oid = Planner::operatorIdBySlug(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->id, $operatorSlug);
             if ($oid <= 0) {
                 $this->directNotFound();
             }
             $opts['operator'] = $oid;
+            foreach (Planner::publicOperators(Factory::getContainer()->get(DatabaseInterface::class), (int) $row->id) as $o) {
+                if ((int) $o['id'] === $oid) {
+                    $who = (string) $o['title'];
+                    $url .= str_contains($url, '?') ? '' : '/' . rawurlencode((string) $o['slug']);
+                }
+            }
         }
         $w = WidgetConfig::build(EventTypes::pageProps($row), $opts);
         $this->sendDirect(DirectPage::event($this->directBase() + [
@@ -993,6 +1005,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             'price'       => !empty($w['cfg']['price']) ? (string) $w['cfg']['price']['text'] : '',
             'w'           => $w,
             'labels'      => $this->directLabels(),
+            'operator'    => $who,
+            'canonical'   => $url,
+            'meta_fallback' => Text::sprintf('PLG_SYSTEM_WEBGBOOKING_DIRECT_META', (string) $row->title, (string) ($this->mailBrand()['name'] ?? '')),
         ]));
     }
 
@@ -2077,7 +2092,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $this->useSiteLanguage();
             $mf      = Factory::getContainer()->get(MailerFactoryInterface::class);
             $dateFmt = (new \DateTime($row->booking_date))->format('d/m/Y');
-            $this->sendComposed($mf, $row->customer_email, $this->composeEmail('customer_link', $row, ['manageUrl' => $this->manageUrl($row)]));
+            $this->asCustomer($row, fn() => $this->sendComposed($mf, $row->customer_email, $this->composeEmail('customer_link', $row, ['manageUrl' => $this->manageUrl($row)])));
 
             return true;
         } catch (\Throwable $ex) {
@@ -2376,7 +2391,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             $P    = 'PLG_SYSTEM_WEBGBOOKING_';
             $mf   = Factory::getContainer()->get(MailerFactoryInterface::class);
             $gone = \in_array($why, ['slot', 'past'], true);
-            $this->sendComposed($mf, $row->customer_email, $this->composeEmail($gone ? 'customer_late_gone' : 'customer_late_check', $row, ['manageUrl' => '']));
+            $this->asCustomer($row, fn() => $this->sendComposed($mf, $row->customer_email, $this->composeEmail($gone ? 'customer_late_gone' : 'customer_late_check', $row, ['manageUrl' => ''])));
         } catch (\Throwable $x) {
             $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_MAIL_FAILED', 'late payment', (int) $row->id));
         }
@@ -4380,7 +4395,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
 
             if ($parts === 'all' || $parts === 'customer') {
                 try {
-                    $this->notifyCustomer($row, $reschedule, $mf, $manageUrl, $dateFmt);
+                    $this->asCustomer($row, fn() => $this->notifyCustomer($row, $reschedule, $mf, $manageUrl, $dateFmt));
                 } catch (\Throwable $e) {
                     $ok = false;
                     $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_MAIL_FAILED', 'customer', (int) $row->id));
@@ -4388,7 +4403,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
             if ($parts === 'all' || $parts === 'guest') {
                 try {
-                    $this->notifyGuest($row, $reschedule, $mf, $dateFmt);
+                    $this->asCustomer($row, fn() => $this->notifyGuest($row, $reschedule, $mf, $dateFmt));
                 } catch (\Throwable $e) {
                     $ok = false;
                     $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_MAIL_FAILED', 'guest', (int) $row->id));
@@ -4396,7 +4411,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             }
             if ($parts === 'all' || $parts === 'staff') {
                 try {
-                    $this->notifyStaff($row, $mf, $manageUrl, $dateFmt, $admin, $reschedule);
+                    $this->asStaff(fn() => $this->notifyStaff($row, $mf, $manageUrl, $dateFmt, $admin, $reschedule));
                 } catch (\Throwable $e) {
                     $ok = false;
                     $this->wlog(Text::sprintf('PLG_SYSTEM_WEBGBOOKING_LOG_MAIL_FAILED', 'staff', (int) $row->id));
@@ -4739,7 +4754,8 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             return $html ? nl2br(htmlspecialchars($val, ENT_QUOTES, 'UTF-8'), false) : $val;
         }, $s);
 
-        return $html ? $s : trim((string) preg_replace('/\s{2,}/u', ' ', $s));
+        // a word left empty ({with_host} when the host is not named) leaves no space before the comma that follows it
+        return $html ? $s : trim((string) preg_replace(['/\s{2,}/u', '/\s+,/u'], [' ', ','], $s));
     }
 
     /** The blocks an email can have: token => spec for the layout. Missing data = no block. */
@@ -4904,6 +4920,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     $app->loadLanguage($lang);
                 }
                 Factory::$language = $lang;
+                Labels::reset();                 // "medico" / "doctor": the words of the sector follow the language too
             }
 
             return $fn();
@@ -4914,6 +4931,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     $app->loadLanguage($prev);
                 }
                 Factory::$language = $prev;
+                Labels::reset();
             }
         }
     }
@@ -5270,7 +5288,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (!$tos) {
                 return;
             }
-            $this->sendComposed($mf, $tos, $this->composeEmail('staff_' . $kind, $row, ['manageUrl' => $this->manageUrl($row)]));
+            $this->asStaff(fn() => $this->sendComposed($mf, $tos, $this->composeEmail('staff_' . $kind, $row, ['manageUrl' => $this->manageUrl($row)])));
         } catch (\Throwable $e) {
         }
     }
@@ -5356,10 +5374,11 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     }
 
     /** "dd/mm/YYYY" of a row as shown (site zone, or the customer's for a view made by custView). */
+    /** The date for people ({date}): "4 gennaio 2027", "4 January 2027" in the language of the email (0.40.0; until 0.39.0 "04/01/2027"). */
     private function rowDateFmt(object $row): string
     {
         try {
-            return (new \DateTime((string) $row->booking_date))->format('d/m/Y');
+            return self::longDay(new \DateTime((string) $row->booking_date), static fn(string $k): string => Text::_($k), false);
         } catch (\Throwable $e) {
             return (string) $row->booking_date;
         }
@@ -5381,16 +5400,35 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
     }
 
-    /** "Wednesday 21/10/2026" in the language of the site (weekday names are plugin strings: no dependency on a core language pack). */
+    /**
+     * The day written out in the language of the email: "lunedì 4 gennaio 2027", "Monday, 4 January 2027" (0.40.0; until 0.39.0 "lunedì 04/01/2027").
+     * Weekday and month names and the order are plugin strings: no dependency on a core language pack or on intl.
+     */
     private function mailDay(string $date): string
     {
         try {
-            $dt = new \DateTime($date);
-
-            return Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_DAY_' . $dt->format('w')) . ' ' . $dt->format('d/m/Y');
+            return self::longDay(new \DateTime($date), static fn(string $k): string => Text::_($k));
         } catch (\Throwable $e) {
             return $date;
         }
+    }
+
+    /** The long day with the strings of $t (a translator: key => text). Pure, for the tests. */
+    public static function longDay(\DateTimeInterface $dt, callable $t, bool $weekday = true): string
+    {
+        $P   = 'PLG_SYSTEM_WEBGBOOKING_';
+        $key = $P . ($weekday ? 'MAIL_DATE_LONG' : 'MAIL_DATE_MID');
+        $fmt = (string) $t($key);
+        $day = (string) $t($P . 'MAIL_DAY_' . $dt->format('w'));
+        $mon = (string) $t($P . 'MAIL_MONTHLONG_' . $dt->format('n'));
+        if ($mon === $P . 'MAIL_MONTHLONG_' . $dt->format('n')) {
+            return $weekday ? $day . ' ' . $dt->format('d/m/Y') : $dt->format('d/m/Y');   // a language file without the names: the format of before
+        }
+        if ($fmt === $key || substr_count($fmt, '%') < ($weekday ? 4 : 3)) {
+            $fmt = $weekday ? '%1$s %2$s %3$s %4$s' : '%2$s %3$s %4$s';
+        }
+
+        return sprintf($fmt, $day, $dt->format('j'), $mon, $dt->format('Y'));
     }
 
     /** "15:00 (Central European Summer Time)": the time with the readable name of its zone (the abbreviation and identifier when this PHP has no intl). */
@@ -7802,7 +7840,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if ($tos && $staff) {
                 try {
                     $row->_byAdmin = $byAdmin;
-                    $this->sendComposed($mf, $tos, $this->composeEmail($byAdmin ? ($tell ? 'staff_cancelled_admin' : 'staff_cancelled_quiet') : 'staff_cancelled', $row, ['manageUrl' => $this->manageUrl($row)]));
+                    $this->asStaff(fn() => $this->sendComposed($mf, $tos, $this->composeEmail($byAdmin ? ($tell ? 'staff_cancelled_admin' : 'staff_cancelled_quiet') : 'staff_cancelled', $row, ['manageUrl' => $this->manageUrl($row)])));
                 } catch (\Throwable $e) {
                 }
             }
@@ -7810,7 +7848,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
             if (!$tell) {
                 return false;
             }
-            $this->sendComposed($mf, $row->customer_email, $this->composeEmail($byAdmin ? 'customer_cancelled_staff' : 'customer_cancelled', $row, ['manageUrl' => '']), $this->buildIcs($row, 'CANCEL'), 'CANCEL');
+            $this->asCustomer($row, fn() => $this->sendComposed($mf, $row->customer_email, $this->composeEmail($byAdmin ? 'customer_cancelled_staff' : 'customer_cancelled', $row, ['manageUrl' => '']), $this->buildIcs($row, 'CANCEL'), 'CANCEL'));
             $sent = true;
         } catch (\Throwable $e) {
         }
@@ -7849,6 +7887,72 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                 Factory::$language = $this->lang;
             }
         };
+    }
+
+    /**
+     * 0.40.0. A language the emails can speak: a tag of the form xx-XX for which this plugin has its strings. '' otherwise.
+     * (A site language without our file would write the names of the strings: the site or English is better.)
+     */
+    public static function mailTagOk(string $tag): string
+    {
+        $tag = trim($tag);
+        if (!preg_match('/^[a-z]{2,3}-[A-Z]{2}$/', $tag)) {
+            return '';
+        }
+        foreach ([JPATH_PLUGINS . '/system/webgbooking/language/', JPATH_ADMINISTRATOR . '/language/'] as $dir) {
+            if (is_file($dir . $tag . '/plg_system_webgbooking.ini')) {
+                return $tag;
+            }
+        }
+
+        return '';
+    }
+
+    /** The default language of the site, if the emails can speak it, else English. */
+    private function siteMailTag(): string
+    {
+        try {
+            $tag = (string) ComponentHelper::getParams('com_languages')->get('site', 'en-GB');
+        } catch (\Throwable $e) {
+            $tag = 'en-GB';
+        }
+
+        return self::mailTagOk($tag) ?: 'en-GB';
+    }
+
+    /** The language of the customer of this booking: the one of the page he booked from; the site one for a booking made before 0.40.0 or by the staff. */
+    private function customerMailTag(object $row): string
+    {
+        return self::mailTagOk((string) ($row->lang ?? '')) ?: $this->siteMailTag();
+    }
+
+    /** The language the visitor books in: the one of the page (sent by the widget), when the site has it; else the one of this request. */
+    private function visitorMailTag(string $posted): string
+    {
+        $tag = self::mailTagOk($posted);
+        if ($tag !== '') {
+            try {
+                $known = array_keys(\Joomla\CMS\Language\LanguageHelper::getKnownLanguages(JPATH_SITE));
+            } catch (\Throwable $e) {
+                $known = [];
+            }
+            if (\in_array($tag, $known, true)) {
+                return $tag;
+            }
+        }
+
+        return self::mailTagOk($this->langTag()) ?: $this->siteMailTag();
+    }
+
+    /** Write to the customer in his language, to the staff in the one of the site: $fn runs with those strings, then the language is again the one there was. */
+    private function asCustomer(object $row, callable $fn)
+    {
+        return $this->inLanguage($this->customerMailTag($row), $fn);
+    }
+
+    private function asStaff(callable $fn)
+    {
+        return $this->inLanguage($this->siteMailTag(), $fn);
     }
 
     /** Make the plugin strings follow the SITE default language (the scheduler may run in a CLI/other context). */
@@ -7970,7 +8074,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
                     continue; // another process claimed it, or it was cancelled meanwhile
                 }
 
-                if ($this->sendReminder($row, $plan, min($due))) {
+                if ($this->asCustomer($row, fn() => $this->sendReminder($row, $plan, min($due)))) {
                     $res['sent']++;
                 } else {
                     $res['failed']++;

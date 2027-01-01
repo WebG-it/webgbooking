@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.40.0, 27-12-2026 (pacchetto, componente e plugin): il calendario si collega con un link, pagina Pacchetti, Google a due vie con Studio
+## 0.40.0, 01-01-2027 (pacchetto, componente e plugin): email nella lingua di chi prenota, date per esteso, orari su tutta la larghezza, ricerca delle prestazioni, il calendario si collega con un link, pagina Pacchetti, Google a due vie con Studio
 
 **Chi ha la 0.37.0 o successive** aggiorna da "Trova aggiornamenti": prenotazioni, orari proposti, email, pagamenti e collegamento Google restano quelli di prima. Nessuna prenotazione viene toccata dall'aggiornamento. Chi non collega nessun link e non ha pacchetti non vede cambiare niente. **WebG Booking Studio 1.1 richiede questa versione.**
 
@@ -15,6 +15,12 @@
 9. **Pagine e email piu' leggibili.** Al telefono le tabelle del pannello stanno nello schermo, in modo scuro testi e riquadri si leggono, un elenco senza risultati lo dice.
 10. **Cambio di ora in primavera.** Le ore che quel giorno non esistono non vengono piu' proposte: prima lo stesso istante si poteva prenotare due volte. Tutti gli altri giorni restano identici.
 11. **Email.** Promemoria e link spediti dall'attivita' pianificata scrivono il fuso orario nella lingua del sito; tolto "per il domenica".
+12. **Le email parlano la lingua di chi ha prenotato** (01-01-2027). La prenotazione ricorda la lingua della pagina da cui e' stata fatta: conferma, spostamento, annullo, promemoria e link della videochiamata vanno al cliente in quella lingua, anche quando partono dal pannello (chi lavora in inglese annulla, il cliente riceve l'italiano), dall'attivita' pianificata o da Google. Le email allo staff sono nella lingua del sito. Le prenotazioni fatte prima di questa versione, e quelle inserite dallo staff, usano la lingua del sito. Una lingua per cui WebG Booking non ha i testi usa la lingua del sito.
+13. **Date scritte per esteso.** Nelle email e nella pagina di gestione la data e' "lunedi' 4 gennaio 2027" in italiano e "Monday, 4 January 2027" in inglese (prima "lunedi' 04/01/2027"); il segnaposto `{date}` da' "4 gennaio 2027", `{day}` il giorno con il nome. Gli oggetti italiani pronti diventano "Confermato: visita con Studio, lunedi' 4 gennaio 2027 alle 10:00". **Chi aveva scritto testi propri** li ritrova uguali, con la data nel formato nuovo.
+14. **Tanti orari, tutta la larghezza.** Quando un giorno ha piu' di 12 orari liberi, nella pagina che si apre sul primo giorno libero gli orari passano sotto il calendario e occupano tutta la larghezza, in quante colonne ci stanno: niente piu' una colonna vuota accanto a una lunghissima. Con pochi orari la pagina resta come prima; al telefono una colonna sotto l'altra come prima.
+15. **Cerca la prestazione.** L'elemento YOOtheme "Servizi" ha un campo di ricerca facoltativo (spento di base): chi visita scrive la visita o il problema e restano solo le schede giuste; trova anche per nome di chi la svolge. Titolo e testo d'esempio si cambiano nell'elemento. Serve solo la pagina, nessuna richiesta al server.
+16. **"Qualsiasi medico disponibile".** Con un settore scelto nelle Opzioni (studio medico, barbiere, corsi, parole proprie) la scelta di chi prende il servizio dice "Qualsiasi medico disponibile" (o la parola del settore) al posto di "Primo disponibile": mostra gli orari di tutti insieme e la prenotazione va a chi e' libero in quell'orario, come prima. Senza settore resta "Primo disponibile".
+17. **Pagine dirette.** `/prenota/<servizio>/<persona>` ha il nome della persona nel titolo della pagina e sotto il titolo; ogni pagina diretta ha una descrizione (quella del servizio, o una frase pronta) e l'indirizzo canonico. Le pagine restano `noindex`.
 
 ## 0.39.0, 27-12-2026 (pacchetto, componente e plugin): agenda, permessi di Joomla, API, pagina di prenotazione nuova
 

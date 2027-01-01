@@ -480,7 +480,10 @@ final class WidgetConfig
         $anyOk = \count(array_unique($texts)) <= 1;
         $cfg['hold'] = max(30, min(1440, (int) $pp->get('stripe_hold_minutes', 30)));
         $cfg['labels']['stepOperator'] = Text::_('PLG_SYSTEM_WEBGBOOKING_STEP_OPERATOR');
-        $cfg['labels']['anyOperator']  = Text::_('PLG_SYSTEM_WEBGBOOKING_ANY_OPERATOR');
+        // 0.40.0: with a sector chosen the choice names the people ("Qualsiasi medico disponibile"); generic sites keep "First available"
+        $cfg['labels']['anyOperator']  = \WebG\Plugin\System\Webgbooking\Service\Labels::sector() === 'generic'
+            ? Text::_('PLG_SYSTEM_WEBGBOOKING_ANY_OPERATOR')
+            : \WebG\Plugin\System\Webgbooking\Service\Labels::text('PLG_SYSTEM_WEBGBOOKING_ANY_OPERATOR_W');
         $cfg['labels']['changeOperator'] = Text::_('PLG_SYSTEM_WEBGBOOKING_CHANGE_OPERATOR');
         $base = [
             ['id' => 'day', 'label' => $cfg['labels']['stepDay']],

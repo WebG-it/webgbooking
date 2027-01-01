@@ -26,9 +26,22 @@ $tag  = ElementKit::headingTag($props);
 $lang = Factory::getApplication()->getLanguage()->getTag();
 $text = trim((string) ($props['button_text'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_DIRECT_BOOK');
 $el   = $this->el('div', ['class' => ['wgb-services']]);
+// 0.40.0: the search field; a service is found also by the names of the people who take it
+$find = ElementKit::search($props, 'svc' . ($attrs['id'] ?? spl_object_id($this)), trim((string) ($props['search_label'] ?? '')) ?: Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SEARCH_SERVICES_LABEL'), Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SEARCH_SERVICES_PH'));
+$who  = static function (int $id) use ($find): array {
+    if ($find === '') {
+        return [];
+    }
+    try {
+        return array_map(static fn($o) => (string) $o->title, \WebG\Plugin\System\Webgbooking\Availability\Planner::operators(Factory::getContainer()->get(\Joomla\Database\DatabaseInterface::class), $id));
+    } catch (\Throwable $e) {
+        return [];
+    }
+};
 
 ?>
 <?= $el($props, $attrs) ?>
+    <?= $find ?>
     <div class="<?= ElementKit::gridClass($props) ?>" uk-grid>
         <?php foreach ($rows as $r) :
             [$price] = WidgetConfig::priceCfg(EventTypes::props($r));
@@ -39,7 +52,7 @@ $el   = $this->el('div', ['class' => ['wgb-services']]);
             ]);
             $about   = trim((string) ($r->description ?? ''));
             ?>
-            <div>
+            <div<?= $find !== '' ? ElementKit::findAttr(array_merge([$r->title, $about], $who((int) $r->id))) : '' ?>>
                 <div class="<?= ElementKit::cardClass($props) ?> uk-flex uk-flex-column">
                     <<?= $tag ?> class="el-title uk-card-title uk-margin-remove-bottom"><?= $e($r->title) ?></<?= $tag ?>>
                     <?php if ($meta !== '') : ?><div class="el-meta uk-text-meta uk-margin-small-top"><?= $meta ?></div><?php endif ?>

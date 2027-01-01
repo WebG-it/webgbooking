@@ -44,8 +44,8 @@ return [
         'show_duration'    => ['type' => 'checkbox', 'text' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SHOW_DURATION')],
         'show_price'       => ['type' => 'checkbox', 'text' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_SHOW_PRICE')],
         'button_text'      => ['label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_BUTTON_TEXT'), 'type' => 'text', 'source' => true],
-    ] + ElementKit::cards() + ElementKit::button() + ElementKit::general(),
-    'fieldset'  => ElementKit::fieldset(['only', 'show_description', 'show_duration', 'show_price', 'button_text'], [
+    ] + ElementKit::searchFields() + ElementKit::cards() + ElementKit::button() + ElementKit::general(),
+    'fieldset'  => ElementKit::fieldset(['only', 'show_description', 'show_duration', 'show_price', 'button_text', 'show_search', 'search_label', 'search_placeholder'], [
         ['label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_CONTAINER'), 'fields' => ['columns', 'card_style', 'title_element']],
         ['label' => Text::_('PLG_SYSTEM_WEBGBOOKING_EL_BUTTON'), 'fields' => ['button_style', 'button_size', 'button_fullwidth']],
     ]),

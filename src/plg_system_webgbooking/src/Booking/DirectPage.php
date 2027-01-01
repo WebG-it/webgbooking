@@ -68,6 +68,7 @@ final class DirectPage
             'phone' => '<path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/>',
             'pin'   => '<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.500C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/>',
             'tag'   => '<path d="M3 12V4h8l10 10-8 8z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
+            'user'  => '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         ];
 
         return '<svg class="bk-ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' . ($paths[$name] ?? '') . '</svg>';
@@ -142,6 +143,8 @@ final class DirectPage
             . '<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">'
             . '<meta name="color-scheme" content="light dark">'
             . '<title>' . self::e($docTitle) . '</title>'
+            . (trim((string) ($a['description'] ?? '')) !== '' ? '<meta name="description" content="' . self::e($a['description']) . '">' : '')
+            . (preg_match('#^https?://#i', (string) ($a['canonical'] ?? '')) ? '<link rel="canonical" href="' . self::e($a['canonical']) . '">' : '')
             . '<link rel="stylesheet" href="' . self::e($asset . '/uikit/css/uikit.min.css?' . $ver) . '">'
             . '<link rel="stylesheet" href="' . self::e($asset . '/wgb.css?' . $ver) . '">'
             . '<link rel="stylesheet" href="' . self::e($asset . '/direct.css?' . $ver) . '">'
@@ -185,6 +188,9 @@ final class DirectPage
         } else {
             $meta[] = self::icon('video') . '<span>' . self::e($L['meet']) . '</span>';
         }
+        if (trim((string) ($v['operator'] ?? '')) !== '') {
+            array_unshift($meta, self::icon('user') . '<span>' . self::e($v['operator']) . '</span>');
+        }
         if ((string) $v['price'] !== '') {
             $meta[] = self::icon('tag') . '<span>' . self::e($v['price']) . '</span>';
         }
@@ -204,7 +210,15 @@ final class DirectPage
 
         $inner = '<div class="bk-grid"><section class="bk-info">' . $info . '</section><section class="bk-widget" aria-label="' . self::e($L['intro']) . '">' . $widget . '</section></div>';
 
-        return self::shell($brand, (string) $v['lang'], (string) $v['title'] . ($name !== '' ? ' - ' . $name : ''), $inner, ['asset' => $v['asset'], 'ver' => $v['ver']]);
+        // 0.40.0: the person of a link /prenota/<service>/<person> in the title of the page, a description and the canonical address
+        $who  = trim((string) ($v['operator'] ?? ''));
+        $head = (string) $v['title'] . ($who !== '' ? ' - ' . $who : '') . ($name !== '' ? ' - ' . $name : '');
+        $desc = trim((string) preg_replace('/\s+/u', ' ', strip_tags((string) $v['description'])));
+        if ($desc === '') {
+            $desc = trim((string) ($v['meta_fallback'] ?? ''));
+        }
+
+        return self::shell($brand, (string) $v['lang'], $head, $inner, ['asset' => $v['asset'], 'ver' => $v['ver'], 'description' => mb_substr($desc, 0, 160), 'canonical' => (string) ($v['canonical'] ?? '')]);
     }
 
     /**
