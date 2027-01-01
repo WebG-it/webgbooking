@@ -28,7 +28,7 @@ final class Elision
             return $text;
         }
 
-        return (string) preg_replace_callback(self::RE, static function (array $m): string {
+        $r = preg_replace_callback(self::RE, static function (array $m): string {
             $a = self::ART[mb_strtolower($m[1])];
             // keep the capital of a sentence that starts with it: "Il 8" -> "L'8", "Del 1" -> "Dell'1"
             if (mb_substr($m[1], 0, 1) !== mb_strtolower(mb_substr($m[1], 0, 1))) {
@@ -37,5 +37,8 @@ final class Elision
 
             return $a . $m[2];
         }, $text);
+
+        // a failure of PCRE (limits on a huge text) leaves the text as it was, never an empty email
+        return \is_string($r) ? $r : $text;
     }
 }
