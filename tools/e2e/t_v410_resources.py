@@ -348,7 +348,7 @@ set_rules(dict(base, **{'core.create': {str(g): 1}, 'core.edit': {str(g): 1}}))
 add_user('wgbc5', group=g)
 low = login('wgbc5', PW)
 a = [raw(low, 'GET', C())[0], raw(low, 'GET', C('needs'))[0], raw(low, 'GET', C(extra='&layout=edit&id=%d' % R1))[0], save(R1, s=low, title='x')[0][0], close(R1, s=low)[0][0], need(sP, 'any', s=low)[0][0]]
-check('G6 who may not change the structure: 403 everywhere, no entry in the menu', a == [403] * 6 and snap() == was and 'pack=clinica' not in low.get(BASE + P + '&view=bookings'), a)
+check('G6 who may not change the structure: 403 everywhere, no entry in the menu', a == [403] * 6 and snap() == was and 'view=rooms' not in low.get(BASE + P + '&view=bookings'), a)
 struct = re.search(r"ACL_STRUCTURE\s*=\s*'([^']+)'", open(os.path.join(HERE, '..', '..', 'src', 'plg_system_webgbooking', 'src', 'Service', 'StaffScope.php'), encoding='utf-8').read()).group(1)
 set_rules(dict(base, **{struct: {str(g): 1}}))
 low = login('wgbc5', PW)
