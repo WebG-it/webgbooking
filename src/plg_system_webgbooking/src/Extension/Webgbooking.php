@@ -64,7 +64,7 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
     use ExternalBooking;
 
     /** Cache-buster for the bundled front-end assets (wgb.css/js, UIkit). Bump when those change. */
-    public const ASSET_VER = '0.40.0';
+    public const ASSET_VER = '0.40.1';
 
     protected $autoloadLanguage = true;
 
@@ -5234,6 +5234,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         if (!empty($row->guest_email)) {
             $rows[] = [Text::_($P . 'MAIL_L_EXTRA_GUESTS'), (string) $row->guest_email];
         }
+        if (($op = $this->mailOperator($row)) !== '') {
+            $rows[] = [Labels::text($P . 'MAIL_L_OPERATOR'), $op];
+        }
         $rows[] = [Text::_($P . 'MAIL_L_WHEN'), $this->mailDay((string) $row->booking_date) . ', ' . $this->mailTime($row)];
         $rows[] = [Text::_($P . 'MAIL_L_DURATION'), Text::sprintf($P . 'MAIL_DURATION_VALUE', $this->rowDuration($row))];
         $rows[] = $this->staffWhere($row);
@@ -5443,6 +5446,29 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         }
     }
 
+    /**
+     * 0.40.1. The name of the person who takes the booking, for the appointment box: only when the site has two or more active people
+     * (with one, as until now, the box does not name anyone). '' when the booking has no person or the name cannot be read.
+     */
+    private function mailOperator(object $row): string
+    {
+        $id = (int) ($row->operator_id ?? 0);
+        if ($id <= 0) {
+            return '';
+        }
+        try {
+            $db = Factory::getContainer()->get(DatabaseInterface::class);
+            $n  = (int) $db->setQuery($db->getQuery(true)->select('COUNT(*)')->from($db->quoteName('#__webgbooking_operators'))->where($db->quoteName('state') . ' = 1'))->loadResult();
+            if ($n < 2) {
+                return '';
+            }
+
+            return mb_substr(trim((string) $db->setQuery($db->getQuery(true)->select($db->quoteName('title'))->from($db->quoteName('#__webgbooking_operators'))->where($db->quoteName('id') . ' = ' . $id))->loadResult()), 0, 190);
+        } catch (\Throwable $e) {
+            return '';
+        }
+    }
+
     /** Rows of the appointment box. $who: customer | guest | staff. A value may be [text, url]. */
     private function mailRows(object $row, string $who = 'customer'): array
     {
@@ -5450,6 +5476,9 @@ final class Webgbooking extends CMSPlugin implements SubscriberInterface
         $svc  = trim((string) ($row->event_name ?? ''));
         if ($svc !== '') {
             $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_SERVICE'), $svc];
+        }
+        if (($who === 'customer' || $who === 'guest') && ($op = $this->mailOperator($row)) !== '') {
+            $rows[] = [Labels::text('PLG_SYSTEM_WEBGBOOKING_MAIL_L_OPERATOR'), $op];   // 0.40.1: who sees the customer ("Qualsiasi medico" assigns one)
         }
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_DATE'), $this->mailDay((string) $row->booking_date)];
         $rows[] = [Text::_('PLG_SYSTEM_WEBGBOOKING_MAIL_L_TIME'), $this->mailTime($row)];

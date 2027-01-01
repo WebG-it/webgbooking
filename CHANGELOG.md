@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.40.1, 01-01-2027 (pacchetto, componente e plugin): nelle email il nome di chi riceve il cliente
+
+**Chi ha la 0.40.0** aggiorna da "Trova aggiornamenti": nessun cambio a prenotazioni, orari o pagine.
+
+1. **Con chi e' l'appuntamento.** Quando il sito ha due o piu' persone attive (medici, fornitori), il riquadro dell'appuntamento nelle email al cliente, all'ospite e allo staff dice chi lo riceve ("Medico: Dott. Rossi", con la parola del settore). Serve soprattutto con "Qualsiasi medico disponibile", dove la persona la sceglie il sito. Con una persona sola le email restano come prima.
+
 ## 0.40.0, 01-01-2027 (pacchetto, componente e plugin): email nella lingua di chi prenota, date per esteso, orari su tutta la larghezza, ricerca delle prestazioni, il calendario si collega con un link, pagina Pacchetti, Google a due vie con Studio
 
 **Chi ha la 0.37.0 o successive** aggiorna da "Trova aggiornamenti": prenotazioni, orari proposti, email, pagamenti e collegamento Google restano quelli di prima. Nessuna prenotazione viene toccata dall'aggiornamento. Chi non collega nessun link e non ha pacchetti non vede cambiare niente. **WebG Booking Studio 1.1 richiede questa versione.**
