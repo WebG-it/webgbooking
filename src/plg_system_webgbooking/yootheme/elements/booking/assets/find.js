@@ -21,8 +21,9 @@
   function bind(box){
     var input=box.querySelector('[data-wgb-find-input]');
     if(!input||!box.parentNode)return;
-    if(!box.__wgbFind){box.__wgbFind=true;input.addEventListener('input',function(){run(box);});}
-    if(input.value)run(box);
+    var fresh=!box.__wgbFind;   /* a field just written (customizer) shows again what the old one had hidden in the lists that follow */
+    if(fresh){box.__wgbFind=true;input.addEventListener('input',function(){run(box);});}
+    if(fresh||input.value)run(box);
   }
   function boot(){Array.prototype.forEach.call(document.querySelectorAll('[data-wgb-find-box]'),bind);}
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',boot);else boot();
