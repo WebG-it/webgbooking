@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.40.3, 02-01-2027 (pacchetto, componente e plugin): la ricerca delle prestazioni porta con se' le schede delle persone
+
+**Chi ha la 0.40.x** aggiorna da "Trova aggiornamenti": nessun cambio a prenotazioni, orari od opzioni salvate. Poi svuotare la cache del sito (cambia `find.js`).
+
+1. **Un campo solo per prestazioni e persone.** Con WebG Booking Advance: Studio 1.1.1, nell'elemento YOOtheme "Fornitori" si puo' accendere **Segui la ricerca delle prestazioni della pagina**: scrivendo nel campo dell'elemento Servizi si filtrano insieme le schede delle prestazioni e quelle di chi le svolge. "Nessun risultato" compare solo se restano vuote entrambe. Senza l'opzione non cambia niente.
+2. La ricerca rilegge le schede a ogni battuta: nel customizer di YOOtheme vale anche per quelle ridisegnate dopo.
+
 ## 0.40.2, 01-01-2027 (pacchetto, componente e plugin): la ricerca per specialita', pulsanti uguali nei due toni
 
 **Chi ha la 0.40.0 o 0.40.1** aggiorna da "Trova aggiornamenti": nessun cambio a prenotazioni, orari od opzioni salvate. Poi svuotare la cache del sito (cambia `find.js`).

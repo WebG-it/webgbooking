@@ -205,7 +205,17 @@ final class ElementKit
     {
         $txt = trim((string) preg_replace('/\s+/u', ' ', strip_tags(implode(' ', array_map('strval', $words)))));
 
-        return ' data-wgb-find="' . htmlspecialchars(mb_substr($txt, 0, 2000), ENT_QUOTES, 'UTF-8') . '"';
+        return ' data-wgb-find="' . htmlspecialchars(mb_substr($txt, 0, 6000), ENT_QUOTES, 'UTF-8') . '"';
+    }
+
+    /**
+     * 0.40.3. Marks a second list of cards of the same page (the providers of a package) that follows the search field of the services:
+     * its cards carry findAttr() and have no field of their own. The script is the one of the services search: without that field on the
+     * page the cards simply stay all there. A package also reads the presence of this method to know that the nucleus can do it.
+     */
+    public static function followAttr(): string
+    {
+        return ' data-wgb-find-follow';
     }
 
     /** The two fields of the search, for the element panels. */
