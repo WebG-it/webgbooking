@@ -7,14 +7,14 @@
         <element>pkg_webgbooking</element>
         <type>package</type>
         <client>site</client>
-        <version>0.40.2</version>
+        <version>0.40.3</version>
         <maintainer>Marco Galassi (WebG)</maintainer>
         <maintainerurl>https://www.webg.it</maintainerurl>
         <infourl title="WebG Booking">https://github.com/WebG-it/webgbooking</infourl>
         <downloads>
-            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webgbooking/main/dist/pkg_webgbooking-0.40.2.zip</downloadurl>
+            <downloadurl type="full" format="zip">https://raw.githubusercontent.com/WebG-it/webgbooking/main/dist/pkg_webgbooking-0.40.3.zip</downloadurl>
         </downloads>
-        <sha256>b52cc8c1db2324fec019cf368beffcfb115002f4c91c81ddcb4be5eab6ae6f5d</sha256>
+        <sha256>68dc5195ec77afcf99ca3ed44514f84c526f2f7e7fa190dbbb958585f1afe260</sha256>
         <tags>
             <tag>stable</tag>
         </tags>
